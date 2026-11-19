@@ -1,0 +1,283 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.HealthStatus
+import com.example.data.model.ScanRecord
+import com.example.i18n.AppLanguage
+import com.example.i18n.UiStrings
+import com.example.ui.components.DiagnosisDetailContent
+import com.example.ui.viewmodel.FollowUpUiState
+import com.example.ui.viewmodel.UiState
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HistoryScreen(
+    strings: UiStrings,
+    language: AppLanguage,
+    scansState: UiState<List<ScanRecord>>,
+    selectedScan: ScanRecord?,
+    followUpState: FollowUpUiState,
+    onSelectScan: (ScanRecord?) -> Unit,
+    onDeleteScan: (String) -> Unit,
+    onAskFollowUp: (ScanRecord, String) -> Unit,
+    onStartScan: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var statusFilter by remember { mutableStateOf<HealthStatus?>(null) }
+    var deleteCandidateId by remember { mutableStateOf<String?>(null) }
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Text(
+                    text = strings.historyTitle,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = statusFilter == null,
+                            onClick = { statusFilter = null },
+                            label = { Text(strings.historyFilterAll) },
+                            modifier = Modifier.testTag("history_filter_all")
+                        )
+                    }
+                    items(HealthStatus.entries) { status ->
+                        FilterChip(
+                            selected = statusFilter == status,
+                            onClick = { statusFilter = status },
+                            label = { Text(status.label(strings)) },
+                            modifier = Modifier.testTag("history_filter_${status.wireName.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            when (scansState) {
+                UiState.Loading -> item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(36.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                }
+                is UiState.Error -> item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = scansState.message,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+                is UiState.Success -> {
+                    val filtered = if (statusFilter == null) {
+                        scansState.data
+                    } else {
+                        scansState.data.filter { it.statusEnum() == statusFilter }
+                    }
+                    if (filtered.isEmpty()) {
+                        item {
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.img_empty_scan),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(130.dp)
+                                            .clip(RoundedCornerShape(20.dp))
+                                    )
+                                    Text(
+                                        text = strings.historyEmptyTitle,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = strings.historyEmptySubtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Button(
+                                        onClick = onStartScan,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .height(50.dp)
+                                            .testTag("history_start_scan_button")
+                                    ) {
+                                        Text(strings.historyStartScanBtn)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(filtered, key = { it.id.ifBlank { it.hashCode().toString() } }) { scan ->
+                            RecentScanCard(
+                                scan = scan,
+                                strings = strings,
+                                language = language,
+                                onClick = { onSelectScan(scan) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (selectedScan != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { onSelectScan(null) },
+            sheetState = sheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { onSelectScan(null) }) {
+                        Text(strings.close)
+                    }
+                    if (selectedScan.id.isNotBlank()) {
+                        IconButton(
+                            onClick = { deleteCandidateId = selectedScan.id },
+                            modifier = Modifier.testTag("history_delete_scan_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = strings.delete,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                DiagnosisDetailContent(
+                    scan = selectedScan,
+                    strings = strings,
+                    language = language,
+                    followUpState = followUpState,
+                    onAskFollowUp = { q -> onAskFollowUp(selectedScan, q) }
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+
+    if (deleteCandidateId != null) {
+        AlertDialog(
+            onDismissRequest = { deleteCandidateId = null },
+            title = { Text(strings.historyDeleteConfirmTitle) },
+            text = { Text(strings.historyDeleteConfirmBody) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = deleteCandidateId
+                        deleteCandidateId = null
+                        if (id != null) {
+                            onDeleteScan(id)
+                            onSelectScan(null)
+                        }
+                    }
+                ) {
+                    Text(strings.delete, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidateId = null }) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
+}

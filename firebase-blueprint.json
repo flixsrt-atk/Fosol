@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "Farm": {
+      "title": "Farm",
+      "description": "A user-owned farm or plot group managed inside HealthyCropping.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Google user UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Farm or plot name (1 to 80 characters)."
+        },
+        "location": {
+          "type": "string",
+          "description": "Village, union, or upazila name (0 to 100 characters)."
+        },
+        "primaryCrop": {
+          "type": "string",
+          "enum": ["COFFEE", "CACAO", "BANANA", "OTHER"],
+          "description": "Primary crop grown on this farm."
+        },
+        "plotCount": {
+          "type": "integer",
+          "description": "Number of plots or blocks (1 to 100)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional field notes (0 to 300 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "location",
+        "primaryCrop",
+        "plotCount",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Scan": {
+      "title": "Scan",
+      "description": "Crop disease AI diagnosis record saved for a farmer.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Google user UID."
+        },
+        "cropType": {
+          "type": "string",
+          "enum": ["COFFEE", "CACAO", "BANANA", "OTHER"],
+          "description": "Target crop category."
+        },
+        "cropDisplayName": {
+          "type": "string",
+          "description": "Localized crop name shown in UI."
+        },
+        "farmId": {
+          "type": "string",
+          "description": "Optional linked Farm document ID."
+        },
+        "farmName": {
+          "type": "string",
+          "description": "Optional linked Farm display name."
+        },
+        "diseaseName": {
+          "type": "string",
+          "description": "Detected disease or healthy state title."
+        },
+        "scientificName": {
+          "type": "string",
+          "description": "Scientific pathogen name if applicable."
+        },
+        "healthStatus": {
+          "type": "string",
+          "enum": ["HEALTHY", "MILD", "SEVERE"],
+          "description": "Triage severity status."
+        },
+        "confidencePercent": {
+          "type": "integer",
+          "description": "Model confidence percentage (0 to 100)."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Farmer-friendly diagnosis summary."
+        },
+        "symptoms": {
+          "type": "array",
+          "description": "Observed symptom bullets (up to 10)."
+        },
+        "immediateActions": {
+          "type": "array",
+          "description": "Recommended immediate treatment actions (up to 10)."
+        },
+        "preventionTips": {
+          "type": "array",
+          "description": "Preventive agronomic practices (up to 10)."
+        },
+        "languageCode": {
+          "type": "string",
+          "enum": ["bn", "en"],
+          "description": "Language in which the scan result was generated."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "cropType",
+        "cropDisplayName",
+        "diseaseName",
+        "scientificName",
+        "healthStatus",
+        "confidencePercent",
+        "summary",
+        "symptoms",
+        "immediateActions",
+        "preventionTips",
+        "languageCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/farms/{farmId}": {
+      "schema": {
+        "$ref": "#/entities/Farm"
+      },
+      "description": "User-owned farms and plot counts."
+    },
+    "/users/{userId}/scans/{scanId}": {
+      "schema": {
+        "$ref": "#/entities/Scan"
+      },
+      "description": "User-owned crop disease scan history and advisory records."
+    }
+  }
+}

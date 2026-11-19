@@ -1,0 +1,8 @@
+{
+  "name": "Remix সুস্থ ফসল",
+  "description": "সহজ বাংলায় ফসলের রোগ শনাক্তকরণ ও কৃষি পরামর্শ অ্যাপ (HealthyCropping-এর বাংলা-প্রথম সহজলভ্য অ্যান্ড্রয়েড ডিজাইন)",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

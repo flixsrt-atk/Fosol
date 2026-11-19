@@ -1,0 +1,99 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidFarm(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.location is string && data.location.size() <= 100 &&
+             data.primaryCrop in ['COFFEE', 'CACAO', 'BANANA', 'OTHER'] &&
+             data.plotCount is int && data.plotCount >= 1 && data.plotCount <= 100 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidScan(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.cropType in ['COFFEE', 'CACAO', 'BANANA', 'OTHER'] &&
+             data.cropDisplayName is string && data.cropDisplayName.size() >= 1 && data.cropDisplayName.size() <= 80 &&
+             (!('farmId' in data) || (data.farmId is string && data.farmId.size() <= 128)) &&
+             (!('farmName' in data) || (data.farmName is string && data.farmName.size() <= 80)) &&
+             data.diseaseName is string && data.diseaseName.size() >= 1 && data.diseaseName.size() <= 120 &&
+             data.scientificName is string && data.scientificName.size() <= 120 &&
+             data.healthStatus in ['HEALTHY', 'MILD', 'SEVERE'] &&
+             data.confidencePercent is int && data.confidencePercent >= 0 && data.confidencePercent <= 100 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1000 &&
+             data.symptoms is list && data.symptoms.size() <= 10 && (data.symptoms.size() == 0 || data.symptoms[0] is string) &&
+             data.immediateActions is list && data.immediateActions.size() <= 10 && (data.immediateActions.size() == 0 || data.immediateActions[0] is string) &&
+             data.preventionTips is list && data.preventionTips.size() <= 10 && (data.preventionTips.size() == 0 || data.preventionTips[0] is string) &&
+             data.languageCode in ['bn', 'en'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/farms/{farmId} {
+      allow get: if isOwner(userId) && isValidId(farmId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(farmId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'location', 'primaryCrop', 'plotCount', 'notes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'location', 'primaryCrop', 'plotCount', 'notes', 'createdAt', 'updatedAt']) &&
+                       isValidFarm(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(farmId) &&
+                       isValidFarm(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'location', 'primaryCrop', 'plotCount', 'notes', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(farmId);
+    }
+
+    match /users/{userId}/scans/{scanId} {
+      allow get: if isOwner(userId) && isValidId(scanId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(scanId) &&
+                       incoming().keys().hasAll(['userId', 'cropType', 'cropDisplayName', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'farmId', 'farmName', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
+                       isValidScan(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(scanId) &&
+                       isValidScan(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['farmId', 'farmName', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(scanId);
+    }
+  }
+}

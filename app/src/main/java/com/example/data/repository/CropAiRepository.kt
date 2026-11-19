@@ -1,0 +1,190 @@
+package com.example.data.repository
+
+import android.graphics.Bitmap
+import android.util.Log
+import com.example.data.model.CropDiagnosisResult
+import com.example.data.model.CropType
+import com.example.data.model.HealthStatus
+import com.example.data.model.ScanRecord
+import com.example.i18n.AppLanguage
+import com.google.firebase.Firebase
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+
+private const val TAG = "CropAiRepository"
+private const val MODEL_NAME = "gemini-3.8-flash"
+
+class CropAiRepository {
+
+    private val diagnosisSchema = Schema.obj(
+        properties = mapOf(
+            "diseaseName" to Schema.string(description = "Common disease name or Healthy Leaf/Pod in requested language"),
+            "scientificName" to Schema.string(description = "Scientific pathogen name if diseased, or empty string if healthy"),
+            "healthStatus" to Schema.enumeration(
+                values = listOf("HEALTHY", "MILD", "SEVERE"),
+                description = "Overall triage severity"
+            ),
+            "confidencePercent" to Schema.integer(description = "Integer confidence between 0 and 100"),
+            "summary" to Schema.string(description = "2-3 simple farmer-friendly sentences explaining what was found"),
+            "symptoms" to Schema.array(
+                items = Schema.string(),
+                description = "Up to 4 visual symptoms observed in the photo"
+            ),
+            "immediateActions" to Schema.array(
+                items = Schema.string(),
+                description = "Up to 4 clear, practical immediate care steps"
+            ),
+            "preventionTips" to Schema.array(
+                items = Schema.string(),
+                description = "Up to 4 preventive field hygiene steps"
+            ),
+            "agronomistNote" to Schema.string(description = "Short note on when to contact a local agriculture officer")
+        )
+    )
+
+    private val structuredModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = MODEL_NAME,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = diagnosisSchema
+                temperature = 0.2f
+            }
+        )
+    }
+
+    private val chatModel by lazy {
+        Firebase.ai.generativeModel(modelName = MODEL_NAME)
+    }
+
+    suspend fun diagnoseCropImage(
+        bitmap: Bitmap,
+        cropType: CropType,
+        language: AppLanguage
+    ): Result<CropDiagnosisResult> {
+        return try {
+            val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 1024)
+            val cropContext = when (cropType) {
+                CropType.COFFEE -> "Coffee (leaf underside / foliage)"
+                CropType.CACAO -> "Cacao (pod / fruit)"
+                CropType.BANANA -> "Banana (leaf)"
+                CropType.OTHER -> "Agricultural crop (rice, vegetable, or fruit)"
+            }
+            val langInstruction = if (language == AppLanguage.BANGLA) {
+                "Respond strictly in natural, easy-to-understand Bangla (বাংলা) suitable for rural farmers (except scientificName in Latin). Keep sentences short and practical."
+            } else {
+                "Respond in clear, simple English suitable for farmers (except scientificName in Latin)."
+            }
+
+            val prompt = """
+                You are an expert tropical & South Asian plant pathologist and field agronomist (inspired by HealthyCropping / ICAFE / CATIE / CORBANA / BARI manuals).
+                Analyze the provided crop photo. Selected crop context: $cropContext.
+                If the photo is blurry or does not show a plant clearly, still give an honest cautious assessment with MILD status and lower confidencePercent, advising a clearer daylight photo.
+                $langInstruction
+            """.trimIndent()
+
+            val response = withTimeout(60_000L) {
+                structuredModel.generateContent(
+                    content {
+                        image(scaledBitmap)
+                        text(prompt)
+                    }
+                )
+            }
+
+            val jsonText = response.text ?: throw IllegalStateException("Empty AI response")
+            val json = JSONObject(jsonText)
+
+            val result = CropDiagnosisResult(
+                diseaseName = json.optString("diseaseName").ifBlank {
+                    if (language == AppLanguage.BANGLA) "প্রাথমিক পর্যবেক্ষণ" else "Initial Observation"
+                },
+                scientificName = json.optString("scientificName", ""),
+                healthStatus = HealthStatus.fromWire(json.optString("healthStatus", "MILD")),
+                confidencePercent = json.optInt("confidencePercent", 75).coerceIn(0, 100),
+                summary = json.optString("summary", ""),
+                symptoms = json.optJSONArray("symptoms").toStringList(limit = 6),
+                immediateActions = json.optJSONArray("immediateActions").toStringList(limit = 6),
+                preventionTips = json.optJSONArray("preventionTips").toStringList(limit = 6),
+                agronomistNote = json.optString("agronomistNote", "")
+            )
+            Result.success(result)
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Crop diagnosis timed out", e)
+            val msg = if (language == AppLanguage.BANGLA) {
+                "পরীক্ষায় সময় বেশি লাগছে (৬০ সেকেন্ড)। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"
+            } else {
+                "Analysis timed out after 60 seconds. Please check your connection and try again."
+            }
+            Result.failure(Exception(msg, e))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Crop diagnosis failed", e)
+            Result.failure(e)
+        }
+    }
+
+    fun askAgronomistStream(
+        scan: ScanRecord,
+        question: String,
+        language: AppLanguage
+    ): Flow<String> = flow {
+        val langNote = if (language == AppLanguage.BANGLA) {
+            "উত্তর সহজ, স্পষ্ট বাংলায় (বুলেট পয়েন্টসহ) দিন যাতে কৃষক সহজে বুঝতে পারেন।"
+        } else {
+            "Answer in clear, concise, farmer-friendly English with short bullet points."
+        }
+        val prompt = """
+            You are a helpful field agronomist assisting a farmer after a crop scan.
+            Scan Context:
+            - Crop: ${scan.cropDisplayName} (${scan.cropType})
+            - Finding: ${scan.diseaseName} (${scan.scientificName})
+            - Severity: ${scan.healthStatus}
+            - Summary: ${scan.summary}
+
+            Farmer's follow-up question: "$question"
+            $langNote
+            Always remind the farmer to consult a local agriculture officer before applying strong chemical pesticides.
+        """.trimIndent()
+
+        val accumulated = StringBuilder()
+        withTimeout(60_000L) {
+            chatModel.generateContentStream(prompt).collect { chunk ->
+                val text = chunk.text.orEmpty()
+                if (text.isNotEmpty()) {
+                    accumulated.append(text)
+                    emit(accumulated.toString())
+                }
+            }
+        }
+    }
+
+    private fun scaleBitmapForAi(source: Bitmap, maxDim: Int): Bitmap {
+        val width = source.width
+        val height = source.height
+        if (width <= maxDim && height <= maxDim) return source
+        val ratio = minOf(maxDim.toFloat() / width, maxDim.toFloat() / height)
+        val targetW = (width * ratio).toInt().coerceAtLeast(1)
+        val targetH = (height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    }
+
+    private fun org.json.JSONArray?.toStringList(limit: Int): List<String> {
+        if (this == null) return emptyList()
+        val list = mutableListOf<String>()
+        for (i in 0 until minOf(length(), limit)) {
+            val v = optString(i).trim()
+            if (v.isNotEmpty()) list.add(v)
+        }
+        return list
+    }
+}
