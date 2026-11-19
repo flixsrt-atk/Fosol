@@ -73,20 +73,22 @@ class CropAiRepository {
         return try {
             val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 1024)
             val cropContext = when (cropType) {
-                CropType.COFFEE -> "Coffee (leaf underside / foliage)"
-                CropType.CACAO -> "Cacao (pod / fruit)"
-                CropType.BANANA -> "Banana (leaf)"
-                CropType.OTHER -> "Agricultural crop (rice, vegetable, or fruit)"
+                CropType.RICE -> "Rice / Paddy (ধান - Boro, Aman, or Aus leaf, stem, or panicle)"
+                CropType.WHEAT -> "Wheat (গম - leaf, stem, or spike)"
+                CropType.POTATO -> "Potato (আলু - foliage or tuber)"
+                CropType.VEGETABLES -> "Vegetables (শাকসবজি - e.g., tomato, brinjal/eggplant, chili, okra, or cucurbits)"
+                CropType.BANANA -> "Banana or Tropical Fruit (কলা, আম বা পেঁপে - leaf or fruit)"
+                CropType.OTHER -> "Bangladeshi field crop (e.g., jute, mustard, maize, pulse, or fruit)"
             }
             val langInstruction = if (language == AppLanguage.BANGLA) {
-                "Respond strictly in natural, easy-to-understand Bangla (বাংলা) suitable for rural farmers (except scientificName in Latin). Keep sentences short and practical."
+                "Respond strictly in natural, easy-to-understand Bangla (বাংলা) suitable for Bangladeshi rural farmers (except scientificName in Latin). Keep sentences short and practical."
             } else {
-                "Respond in clear, simple English suitable for farmers (except scientificName in Latin)."
+                "Respond in clear, simple English suitable for Bangladeshi farmers (except scientificName in Latin)."
             }
 
             val prompt = """
-                You are an expert tropical & South Asian plant pathologist and field agronomist (inspired by HealthyCropping / ICAFE / CATIE / CORBANA / BARI manuals).
-                Analyze the provided crop photo. Selected crop context: $cropContext.
+                You are an expert Bangladeshi plant pathologist and field agronomist aligned with BRRI (Bangladesh Rice Research Institute), BARI (Bangladesh Agricultural Research Institute), and DAE (Department of Agricultural Extension) crop manuals.
+                Analyze the provided crop photo for Bangladesh's climate and farming conditions. Selected crop context: $cropContext.
                 If the photo is blurry or does not show a plant clearly, still give an honest cautious assessment with MILD status and lower confidencePercent, advising a clearer daylight photo.
                 $langInstruction
             """.trimIndent()
@@ -144,7 +146,7 @@ class CropAiRepository {
             "Answer in clear, concise, farmer-friendly English with short bullet points."
         }
         val prompt = """
-            You are a helpful field agronomist assisting a farmer after a crop scan.
+            You are a helpful Bangladeshi field agronomist (aligned with BRRI, BARI, and Upazila DAE advisory practices) assisting a farmer after a crop scan.
             Scan Context:
             - Crop: ${scan.cropDisplayName} (${scan.cropType})
             - Finding: ${scan.diseaseName} (${scan.scientificName})
@@ -153,7 +155,7 @@ class CropAiRepository {
 
             Farmer's follow-up question: "$question"
             $langNote
-            Always remind the farmer to consult a local agriculture officer before applying strong chemical pesticides.
+            Always remind the farmer to consult a local Upazila agriculture officer (উপজেলা কৃষি অফিসার / উপসহকারী কৃষি কর্মকর্তা) before applying strong chemical pesticides.
         """.trimIndent()
 
         val accumulated = StringBuilder()

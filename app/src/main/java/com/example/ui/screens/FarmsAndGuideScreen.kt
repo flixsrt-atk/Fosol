@@ -494,7 +494,7 @@ private fun FarmEditorDialog(
 ) {
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var location by remember { mutableStateOf(existing?.location.orEmpty()) }
-    var primaryCrop by remember { mutableStateOf(existing?.cropEnum() ?: CropType.COFFEE) }
+    var primaryCrop by remember { mutableStateOf(existing?.cropEnum() ?: CropType.RICE) }
     var plotCountText by remember { mutableStateOf((existing?.plotCount ?: 1L).toString()) }
     var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
     var validationError by remember { mutableStateOf<String?>(null) }

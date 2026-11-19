@@ -22,10 +22,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.EnergySavingsLeaf
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Grass
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalFlorist
@@ -138,8 +139,10 @@ private fun LanguageOptionChip(
 }
 
 fun cropIconFor(cropType: CropType): ImageVector = when (cropType) {
-    CropType.COFFEE -> Icons.Rounded.Coffee
-    CropType.CACAO -> Icons.Rounded.Spa
+    CropType.RICE -> Icons.Rounded.Grass
+    CropType.WHEAT -> Icons.Rounded.Grain
+    CropType.POTATO -> Icons.Rounded.Spa
+    CropType.VEGETABLES -> Icons.Rounded.Eco
     CropType.BANANA -> Icons.Rounded.EnergySavingsLeaf
     CropType.OTHER -> Icons.Rounded.LocalFlorist
 }

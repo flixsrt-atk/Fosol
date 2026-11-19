@@ -19,7 +19,7 @@
         },
         "primaryCrop": {
           "type": "string",
-          "enum": ["COFFEE", "CACAO", "BANANA", "OTHER"],
+          "enum": ["RICE", "WHEAT", "POTATO", "VEGETABLES", "BANANA", "OTHER"],
           "description": "Primary crop grown on this farm."
         },
         "plotCount": {
@@ -63,7 +63,7 @@
         },
         "cropType": {
           "type": "string",
-          "enum": ["COFFEE", "CACAO", "BANANA", "OTHER"],
+          "enum": ["RICE", "WHEAT", "POTATO", "VEGETABLES", "BANANA", "OTHER"],
           "description": "Target crop category."
         },
         "cropDisplayName": {

@@ -52,9 +52,9 @@ test("Unauthenticated user cannot read or write farms or scans", async () => {
       .doc("farm_1")
       .set({
         userId: ALICE_UID,
-        name: "উত্তর জমি",
+        name: "উত্তর ধানের জমি",
         location: "বগুড়া",
-        primaryCrop: "BANANA",
+        primaryCrop: "RICE",
         plotCount: 3,
         notes: "",
         createdAt: new Date(Date.now() - 1000),
@@ -75,9 +75,9 @@ test("Authenticated owner: valid Farm create, list, partial update, and delete s
   await assertSucceeds(
     farmsRef.doc("farm_1").set({
       userId: ALICE_UID,
-      name: "সবুজ কলা বাগান",
-      location: "নরসিংদী",
-      primaryCrop: "BANANA",
+      name: "সবুজ বোরো ধানের জমি",
+      location: "বগুড়া",
+      primaryCrop: "RICE",
       plotCount: 4,
       notes: "উঁচু জমি",
       createdAt: created,
@@ -88,7 +88,8 @@ test("Authenticated owner: valid Farm create, list, partial update, and delete s
   // Partial update preserving createdAt and userId
   await assertSucceeds(
     farmsRef.doc("farm_1").update({
-      name: "নতুন কলা বাগান",
+      name: "নতুন গমের জমি",
+      primaryCrop: "WHEAT",
       plotCount: 5,
       updatedAt: new Date(Date.now() - 1000),
     })
@@ -101,7 +102,7 @@ test("Authenticated owner: valid Farm create, list, partial update, and delete s
       userId: ALICE_UID,
       name: "Ghost Field Farm",
       location: "Bogura",
-      primaryCrop: "COFFEE",
+      primaryCrop: "POTATO",
       plotCount: 1,
       notes: "",
       createdAt: created,
@@ -122,8 +123,8 @@ test("Authenticated owner: valid Farm create, list, partial update, and delete s
     farmsRef.doc("farm_3").set({
       userId: ALICE_UID,
       name: "Future Farm",
-      location: "Sylhet",
-      primaryCrop: "COFFEE",
+      location: "Rajshahi",
+      primaryCrop: "WHEAT",
       plotCount: 2,
       notes: "",
       createdAt: new Date(Date.now() + 60000),
@@ -140,20 +141,20 @@ test("Authenticated owner: valid Scan create (with and without optional farm fie
   const created = new Date(Date.now() - 10000);
   const scansRef = aliceDb.collection("users").doc(ALICE_UID).collection("scans");
 
-  // Scan without optional farmId/farmName (filtered out via Kotlin filterValues)
+  // Scan without optional farm fields (filtered out via Kotlin filterValues)
   await assertSucceeds(
     scansRef.doc("scan_1").set({
       userId: ALICE_UID,
-      cropType: "COFFEE",
-      cropDisplayName: "কফি পাতা",
-      diseaseName: "কফির মরিচা রোগ",
-      scientificName: "Hemileia vastatrix",
+      cropType: "RICE",
+      cropDisplayName: "ধান",
+      diseaseName: "ধানের ব্লাস্ট রোগ",
+      scientificName: "Pyricularia oryzae",
       healthStatus: "MILD",
       confidencePercent: 88,
-      summary: "পাতার নিচে কমলা রঙের গুঁড়ো দেখা যাচ্ছে।",
-      symptoms: ["পাতার নিচে কমলা দাগ"],
-      immediateActions: ["আক্রান্ত পাতা ছাঁটাই করুন"],
-      preventionTips: ["বাতাস চলাচলের ব্যবস্থা রাখুন"],
+      summary: "পাতায় চোখের আকৃতির ছাই রঙের দাগ দেখা যাচ্ছে।",
+      symptoms: ["পাতায় চোখের মতো দাগ"],
+      immediateActions: ["সুষম পটাশ সার ব্যবহার করুন"],
+      preventionTips: ["ইউরিয়া সার পরিমিত দিন"],
       languageCode: "bn",
       createdAt: created,
       updatedAt: created,
@@ -164,17 +165,17 @@ test("Authenticated owner: valid Scan create (with and without optional farm fie
   await assertSucceeds(
     scansRef.doc("scan_2").set({
       userId: ALICE_UID,
-      cropType: "BANANA",
-      cropDisplayName: "কলা পাতা",
+      cropType: "WHEAT",
+      cropDisplayName: "গম",
       farmId: "farm_1",
-      farmName: "নরসিংদী বাগান",
-      diseaseName: "সুস্থ পাতা",
+      farmName: "দিনাজপুর গমের মাঠ",
+      diseaseName: "সুস্থ শীষ",
       scientificName: "",
       healthStatus: "HEALTHY",
       confidencePercent: 95,
-      summary: "পাতা সম্পূর্ণ সুস্থ আছে।",
+      summary: "গম গাছ সম্পূর্ণ সুস্থ আছে।",
       symptoms: [],
-      immediateActions: ["নিয়মিত পরিচর্যা চালিয়ে যান"],
+      immediateActions: ["নিয়মিত পরিচর্যা চালিয়ে যান"],
       preventionTips: ["পানি নিষ্কাশন ঠিক রাখুন"],
       languageCode: "bn",
       createdAt: created,
@@ -189,7 +190,7 @@ test("Authenticated owner: valid Scan create (with and without optional farm fie
   await assertSucceeds(
     scansRef.doc("scan_1").update({
       farmId: "farm_1",
-      farmName: "নরসিংদী বাগান",
+      farmName: "বগুড়া ধানের জমি",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
@@ -198,11 +199,31 @@ test("Authenticated owner: valid Scan create (with and without optional farm fie
   await assertFails(
     scansRef.doc("scan_3").set({
       userId: ALICE_UID,
-      cropType: "CACAO",
-      cropDisplayName: "কোকো ফল",
+      cropType: "POTATO",
+      cropDisplayName: "আলু",
       diseaseName: "Test",
       scientificName: "",
       healthStatus: "CRITICAL_UNKNOWN",
+      confidencePercent: 80,
+      summary: "Test",
+      symptoms: [],
+      immediateActions: [],
+      preventionTips: [],
+      languageCode: "bn",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject invalid cropType enum
+  await assertFails(
+    scansRef.doc("scan_4").set({
+      userId: ALICE_UID,
+      cropType: "UNKNOWN_CROP",
+      cropDisplayName: "Unknown",
+      diseaseName: "Test",
+      scientificName: "",
+      healthStatus: "MILD",
       confidencePercent: 80,
       summary: "Test",
       symptoms: [],
@@ -224,8 +245,8 @@ test("Cross-user isolation: Alice cannot read, list, create, update, or delete B
     await bobDb.collection("farms").doc("bob_farm").set({
       userId: BOB_UID,
       name: "Bob Farm",
-      location: "Sylhet",
-      primaryCrop: "COFFEE",
+      location: "Rangpur",
+      primaryCrop: "POTATO",
       plotCount: 2,
       notes: "",
       createdAt: created,
@@ -233,8 +254,8 @@ test("Cross-user isolation: Alice cannot read, list, create, update, or delete B
     });
     await bobDb.collection("scans").doc("bob_scan").set({
       userId: BOB_UID,
-      cropType: "CACAO",
-      cropDisplayName: "Cacao Pod",
+      cropType: "VEGETABLES",
+      cropDisplayName: "Vegetables",
       diseaseName: "Healthy",
       scientificName: "",
       healthStatus: "HEALTHY",

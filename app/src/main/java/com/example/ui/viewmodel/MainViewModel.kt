@@ -87,7 +87,7 @@ class MainViewModel(
             initialValue = UiState.Loading
         )
 
-    private val _selectedCrop = MutableStateFlow(CropType.COFFEE)
+    private val _selectedCrop = MutableStateFlow(CropType.RICE)
     val selectedCrop: StateFlow<CropType> = _selectedCrop.asStateFlow()
 
     private val _selectedFarmId = MutableStateFlow<String?>(null)

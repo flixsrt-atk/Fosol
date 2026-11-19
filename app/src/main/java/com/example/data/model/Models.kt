@@ -9,21 +9,27 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
 
 enum class CropType(val wireName: String) {
-    COFFEE("COFFEE"),
-    CACAO("CACAO"),
+    RICE("RICE"),
+    WHEAT("WHEAT"),
+    POTATO("POTATO"),
+    VEGETABLES("VEGETABLES"),
     BANANA("BANANA"),
     OTHER("OTHER");
 
     fun label(strings: UiStrings): String = when (this) {
-        COFFEE -> strings.cropCoffee
-        CACAO -> strings.cropCacao
+        RICE -> strings.cropRice
+        WHEAT -> strings.cropWheat
+        POTATO -> strings.cropPotato
+        VEGETABLES -> strings.cropVegetables
         BANANA -> strings.cropBanana
         OTHER -> strings.cropOther
     }
 
     fun photoTip(strings: UiStrings): String = when (this) {
-        COFFEE -> strings.cropTipCoffee
-        CACAO -> strings.cropTipCacao
+        RICE -> strings.cropTipRice
+        WHEAT -> strings.cropTipWheat
+        POTATO -> strings.cropTipPotato
+        VEGETABLES -> strings.cropTipVegetables
         BANANA -> strings.cropTipBanana
         OTHER -> strings.cropTipOther
     }
@@ -58,7 +64,7 @@ data class FarmRecord(
     val userId: String = "",
     val name: String = "",
     val location: String = "",
-    val primaryCrop: String = CropType.COFFEE.wireName,
+    val primaryCrop: String = CropType.RICE.wireName,
     val plotCount: Long = 1L,
     val notes: String = "",
     val createdAt: Timestamp? = null,
@@ -92,7 +98,7 @@ data class FarmRecord(
 data class ScanRecord(
     @DocumentId val id: String = "",
     val userId: String = "",
-    val cropType: String = CropType.COFFEE.wireName,
+    val cropType: String = CropType.RICE.wireName,
     val cropDisplayName: String = "",
     val farmId: String? = null,
     val farmName: String? = null,
@@ -165,32 +171,74 @@ data class DiseaseGuideEntry(
 object AgronomyGuideCatalog {
     val entries: List<DiseaseGuideEntry> = listOf(
         DiseaseGuideEntry(
-            id = "coffee_rust",
-            cropType = CropType.COFFEE,
+            id = "rice_blast",
+            cropType = CropType.RICE,
             severity = HealthStatus.SEVERE,
-            titleBn = "কফির পাতার মরিচা রোগ",
-            titleEn = "Coffee Leaf Rust",
-            scientificName = "Hemileia vastatrix",
-            cropLabelBn = "কফি",
-            cropLabelEn = "Coffee",
-            symptomsBn = "পাতার নিচের দিকে হলুদ-কমলা রঙের গুঁড়ো গুঁড়ো দাগ দেখা যায় এবং পাতা দ্রুত ঝরে পড়ে।",
-            symptomsEn = "Powdery yellow-orange spots appear on the underside of coffee leaves, causing premature leaf drop.",
-            controlBn = "আক্রান্ত পাতা ছাঁটাই করে পুড়িয়ে ফেলুন, গাছের ভেতর আলো-বাতাস চলাচল বাড়ান এবং প্রয়োজনে অনুমোদিত কপার-ভিত্তিক ছত্রাকনাশক ব্যবহার করুন।",
-            controlEn = "Prune for airflow, remove severely infected leaves, and apply approved copper-based fungicides at early onset."
+            titleBn = "ধানের ব্লাস্ট ও গিঁট পচা রোগ",
+            titleEn = "Rice Blast & Neck Blast",
+            scientificName = "Pyricularia oryzae",
+            cropLabelBn = "ধান",
+            cropLabelEn = "Rice",
+            symptomsBn = "পাতায় চোখের আকৃতির ছাই রঙের দাগ দেখা যায় যার চারপাশ বাদামি; শীষের গোড়া কালো হয়ে চিটা হতে পারে।",
+            symptomsEn = "Diamond/eye-shaped gray-centered lesions with brown margins on leaves; blackened panicle necks cause empty grains.",
+            controlBn = "ইউরিয়া সার কমিয়ে সুষম পটাশ দিন, জমিতে ২-৩ ইঞ্চি পানি ধরে রাখুন এবং প্রাথমিক অবস্থায় অনুমোদিত ছত্রাকনাশক স্প্রে করুন।",
+            controlEn = "Reduce excess urea, apply balanced potash, maintain standing water, and spray approved fungicides at early onset."
         ),
         DiseaseGuideEntry(
-            id = "cacao_frosty_pod",
-            cropType = CropType.CACAO,
+            id = "rice_blb",
+            cropType = CropType.RICE,
+            severity = HealthStatus.MILD,
+            titleBn = "ধানের পাতা পোড়া (বিএলবি) রোগ",
+            titleEn = "Rice Bacterial Leaf Blight",
+            scientificName = "Xanthomonas oryzae pv. oryzae",
+            cropLabelBn = "ধান",
+            cropLabelEn = "Rice",
+            symptomsBn = "পাতার আগা ও কিনারা থেকে ঢেউ খেলানো হলদে-সাদা দাগ নিচের দিকে নামতে থাকে ও পাতা শুকিয়ে খড়ের মতো হয়।",
+            symptomsEn = "Water-soaked wavy yellow-white streaks start at leaf tips/margins and dry out leaves into straw color.",
+            controlBn = "ইউরিয়া উপরি প্রয়োগ সাময়িক বন্ধ রাখুন, বিঘাপ্রতি ৫ কেজি পটাশ দিন এবং জমির অতিরিক্ত পানি সরিয়ে দিন।",
+            controlEn = "Pause nitrogen top-dressing, apply extra potassium, and drain stagnant flood water after heavy wind or rain."
+        ),
+        DiseaseGuideEntry(
+            id = "wheat_blast",
+            cropType = CropType.WHEAT,
             severity = HealthStatus.SEVERE,
-            titleBn = "কোকোর ফ্রস্টি পড পচা রোগ",
-            titleEn = "Cacao Frosty Pod Rot",
-            scientificName = "Moniliophthora roreri",
-            cropLabelBn = "কোকো",
-            cropLabelEn = "Cacao",
-            symptomsBn = "ফলের গায়ে বাদামি ফোলা দাগ হয় এবং পরে সাদা বা ক্রিম রঙের ছত্রাকের আস্তরণ পড়ে।",
-            symptomsEn = "Dark brown lesions and swelling on pods followed by a dense white or cream powdery fungal coating.",
-            controlBn = "সপ্তাহে অন্তত একবার আক্রান্ত ফল সাবধানে কেটে মাটিতে পুঁতে দিন যাতে সাদা রেণু বাতাসে না ছড়ায়।",
-            controlEn = "Harvest and bury infected pods weekly before white spores mature, and maintain regular canopy pruning."
+            titleBn = "গমের ব্লাস্ট রোগ",
+            titleEn = "Wheat Blast",
+            scientificName = "Magnaporthe oryzae Triticum",
+            cropLabelBn = "গম",
+            cropLabelEn = "Wheat",
+            symptomsBn = "গমের শীষের আংশিক বা উপরের অংশ হঠাৎ সাদা/শুকনো হয়ে যায় এবং দানা পুষ্ট হয় না, শীষের অক্ষে কালো দাগ থাকে।",
+            symptomsEn = "Partial or complete bleaching (whitening) of wheat spikes above a dark necrotic lesion on the rachis.",
+            controlBn = "বারি গম-৩৩ এর মতো প্রতিরোধী জাত চাষ করুন, সময়মতো (১৫-৩০ নভেম্বর) বীজ বপন করুন ও শীষ বের হলে প্রতিরোধমূলক স্প্রে করুন।",
+            controlEn = "Grow resistant varieties (e.g., BARI Gom-33), sow early (mid-late Nov), and apply preventive fungicide at heading."
+        ),
+        DiseaseGuideEntry(
+            id = "potato_late_blight",
+            cropType = CropType.POTATO,
+            severity = HealthStatus.SEVERE,
+            titleBn = "আলুর মড়ক বা নাবী ধসা রোগ",
+            titleEn = "Potato Late Blight",
+            scientificName = "Phytophthora infestans",
+            cropLabelBn = "আলু",
+            cropLabelEn = "Potato",
+            symptomsBn = "শীত ও কুয়াশায় পাতায় পানি ভেজা কালচে দাগ পড়ে, পাতার নিচে সাদা তুলার মতো ছত্রাক দেখা যায় ও গাছ দ্রুত পচে যায়।",
+            symptomsEn = "Water-soaked dark lesions on leaves with white downy mold underneath in cool foggy weather, rapidly rotting foliage.",
+            controlBn = "কুয়াশা ও মেঘলা আবহাওয়ায় সেচ কমিয়ে দিন, রোগের শুরুতেই অনুমোদিত ছত্রাকনাশক স্প্রে করুন এবং আক্রান্ত গাছ সরিয়ে ফেলুন।",
+            controlEn = "Reduce irrigation during foggy cold spells, spray recommended blight fungicides promptly, and rogue infected plants."
+        ),
+        DiseaseGuideEntry(
+            id = "vegetable_early_blight",
+            cropType = CropType.VEGETABLES,
+            severity = HealthStatus.MILD,
+            titleBn = "টমেটো ও বেগুনের আগাম ধসা রোগ",
+            titleEn = "Tomato & Brinjal Early Blight",
+            scientificName = "Alternaria solani",
+            cropLabelBn = "শাকসবজি",
+            cropLabelEn = "Vegetables",
+            symptomsBn = "নিচের বয়স্ক পাতায় গোলাকার গাঢ় বাদামি দাগ পড়ে যার ভেতরে চক্রাকার রিং দেখা যায় ও পাতা হলুদ হয়ে ঝরে পড়ে।",
+            symptomsEn = "Dark brown circular spots with concentric target-like rings on older lower leaves, causing yellowing and defoliation.",
+            controlBn = "নিচের আক্রান্ত পাতা কেটে পুড়িয়ে ফেলুন, গাছের গোড়ায় পানি জমতে দেবেন না এবং মালচিং ব্যবহার করুন।",
+            controlEn = "Prune and destroy lower infected leaves, avoid overhead watering, and use mulch to prevent soil splash."
         ),
         DiseaseGuideEntry(
             id = "banana_sigatoka",
@@ -199,26 +247,12 @@ object AgronomyGuideCatalog {
             titleBn = "কলার কালো সিগাটোকা দাগ রোগ",
             titleEn = "Banana Black Sigatoka",
             scientificName = "Pseudocercospora fijiensis",
-            cropLabelBn = "কলা",
-            cropLabelEn = "Banana",
+            cropLabelBn = "কলা ও ফল",
+            cropLabelEn = "Banana & Fruit",
             symptomsBn = "পাতার শিরার সমান্তরালে ছোট লালচে-বাদামি রেখা শুরু হয়ে বড় কালচে দাগে রূপ নেয় ও পাতা শুকিয়ে যায়।",
             symptomsEn = "Tiny reddish-brown streaks parallel to leaf veins turn into dark necrotic patches that dry out leaves.",
-            controlBn = "শুকনো বা আক্রান্ত পাতার অংশ কেটে সরিয়ে ফেলুন, বাগানে পানি জমতে দেবেন না এবং পর্যাপ্ত দূরত্ব বজায় রাখুন।",
+            controlBn = "শুকনো বা আক্রান্ত পাতার অংশ কেটে সরিয়ে ফেলুন, বাগানে পানি নিষ্কাশন ঠিক রাখুন এবং পর্যাপ্ত দূরত্ব বজায় রাখুন।",
             controlEn = "De-leaf heavily infected tissue, ensure good field drainage, and maintain proper plant spacing."
-        ),
-        DiseaseGuideEntry(
-            id = "rice_blast",
-            cropType = CropType.OTHER,
-            severity = HealthStatus.MILD,
-            titleBn = "ধানের ব্লাস্ট ও পাতা পোড়া রোগ",
-            titleEn = "Rice Blast & Leaf Blight",
-            scientificName = "Magnaporthe oryzae",
-            cropLabelBn = "ধান ও অন্যান্য",
-            cropLabelEn = "Rice & Other",
-            symptomsBn = "পাতায় চোখের আকৃতির ছাই রঙের দাগ দেখা যায় যার চারপাশ বাদামি, অতিরিক্ত ইউরিয়া সারে এটি দ্রুত বাড়ে।",
-            symptomsEn = "Diamond or eye-shaped gray-centered lesions with brown borders on leaves, worsened by excess nitrogen.",
-            controlBn = "সুষম ইউরিয়া ও পটাশ সার ব্যবহার করুন, জমিতে পরিমিত পানি রাখুন এবং রোগ প্রতিরোধী জাত চাষ করুন।",
-            controlEn = "Balance nitrogen and potassium fertilizer, maintain proper water level, and use resistant varieties."
         )
     )
 }

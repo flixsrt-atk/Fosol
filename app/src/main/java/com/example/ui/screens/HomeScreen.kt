@@ -153,7 +153,7 @@ fun HomeScreen(
                                 color = Color.White.copy(alpha = 0.9f)
                             )
                             Button(
-                                onClick = { onStartScan(CropType.COFFEE) },
+                                onClick = { onStartScan(CropType.RICE) },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
