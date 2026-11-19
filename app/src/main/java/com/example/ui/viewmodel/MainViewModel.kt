@@ -120,6 +120,12 @@ class MainViewModel(
     private val _selectedCrop = MutableStateFlow(CropType.RICE)
     val selectedCrop: StateFlow<CropType> = _selectedCrop.asStateFlow()
 
+    private val _selectedVariety = MutableStateFlow("")
+    val selectedVariety: StateFlow<String> = _selectedVariety.asStateFlow()
+
+    private val _farmerNotes = MutableStateFlow("")
+    val farmerNotes: StateFlow<String> = _farmerNotes.asStateFlow()
+
     private val _selectedFarmId = MutableStateFlow<String?>(null)
     val selectedFarmId: StateFlow<String?> = _selectedFarmId.asStateFlow()
 
@@ -143,7 +149,6 @@ class MainViewModel(
     private var followUpJob: Job? = null
 
     init {
-        // Automatically process queued offline photos as soon as connectivity returns
         viewModelScope.launch {
             combine(isOnline, pendingScans) { online, queue -> online to queue }
                 .collect { (online, queue) ->
@@ -159,7 +164,18 @@ class MainViewModel(
     }
 
     fun selectCrop(cropType: CropType) {
-        _selectedCrop.value = cropType
+        if (_selectedCrop.value != cropType) {
+            _selectedCrop.value = cropType
+            _selectedVariety.value = ""
+        }
+    }
+
+    fun updateSelectedVariety(variety: String) {
+        _selectedVariety.value = variety.take(100)
+    }
+
+    fun updateFarmerNotes(notes: String) {
+        _farmerNotes.value = notes.take(240)
     }
 
     fun selectFarm(farmId: String?) {
@@ -188,6 +204,8 @@ class MainViewModel(
     fun analyzeCropPhoto(
         bitmap: Bitmap,
         cropType: CropType,
+        cropVariety: String?,
+        farmerNotes: String?,
         selectedFarm: FarmRecord?,
         language: AppLanguage
     ) {
@@ -196,12 +214,16 @@ class MainViewModel(
         _followUpState.value = FollowUpUiState.Idle
         _diagnosisState.value = DiagnosisUiState.Analyzing
         val strings = stringsFor(language)
+        val cleanVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }
+        val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
 
         viewModelScope.launch {
             if (!networkMonitor.checkCurrentlyOnline()) {
                 handleOfflinePreliminaryCheck(
                     bitmap = bitmap,
                     cropType = cropType,
+                    cropVariety = cleanVariety,
+                    farmerNotes = cleanNotes,
                     selectedFarm = selectedFarm,
                     language = language
                 )
@@ -211,14 +233,20 @@ class MainViewModel(
             val result = aiRepository.diagnoseCropImage(
                 bitmap = bitmap,
                 cropType = cropType,
+                cropVariety = cleanVariety,
+                farmerNotes = cleanNotes,
                 language = language
             )
             result.fold(
                 onSuccess = { diagnosis ->
+                    val resolvedVariety = diagnosis.detectedVariety.ifBlank { cleanVariety.orEmpty() }
+                        .takeIf { it.isNotBlank() }
                     val draftScan = ScanRecord(
                         userId = currentUserId,
                         cropType = cropType.wireName,
                         cropDisplayName = cropType.label(strings),
+                        cropVariety = resolvedVariety,
+                        farmerNotes = cleanNotes,
                         farmId = selectedFarm?.id?.takeIf { it.isNotBlank() },
                         farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
                         diseaseName = diagnosis.diseaseName,
@@ -244,6 +272,8 @@ class MainViewModel(
                         handleOfflinePreliminaryCheck(
                             bitmap = bitmap,
                             cropType = cropType,
+                            cropVariety = cleanVariety,
+                            farmerNotes = cleanNotes,
                             selectedFarm = selectedFarm,
                             language = language
                         )
@@ -260,15 +290,24 @@ class MainViewModel(
     private suspend fun handleOfflinePreliminaryCheck(
         bitmap: Bitmap,
         cropType: CropType,
+        cropVariety: String?,
+        farmerNotes: String?,
         selectedFarm: FarmRecord?,
         language: AppLanguage
     ) {
-        val report = offlineAnalyzer.analyze(bitmap = bitmap, cropType = cropType)
+        val report = offlineAnalyzer.analyze(
+            bitmap = bitmap,
+            cropType = cropType,
+            cropVariety = cropVariety,
+            farmerNotes = farmerNotes
+        )
         val queuedItem = runCatching {
             pendingQueue.enqueue(
                 userId = currentUserId,
                 bitmap = bitmap,
                 cropType = cropType,
+                cropVariety = cropVariety,
+                farmerNotes = farmerNotes,
                 farmId = selectedFarm?.id,
                 farmName = selectedFarm?.name,
                 language = language
@@ -318,14 +357,21 @@ class MainViewModel(
                     val result = aiRepository.diagnoseCropImage(
                         bitmap = bitmap,
                         cropType = item.cropType,
+                        cropVariety = item.cropVariety,
+                        farmerNotes = item.farmerNotes,
                         language = itemLang
                     )
                     result.fold(
                         onSuccess = { diagnosis ->
+                            val resolvedVariety = diagnosis.detectedVariety
+                                .ifBlank { item.cropVariety.orEmpty() }
+                                .takeIf { it.isNotBlank() }
                             val draftScan = ScanRecord(
                                 userId = currentUserId,
                                 cropType = item.cropType.wireName,
                                 cropDisplayName = item.cropType.label(strings),
+                                cropVariety = resolvedVariety,
+                                farmerNotes = item.farmerNotes,
                                 farmId = item.farmId,
                                 farmName = item.farmName,
                                 diseaseName = diagnosis.diseaseName,

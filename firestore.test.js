@@ -201,12 +201,14 @@ test("Authenticated owner: valid Scan create (including CHILI, JUTE, MANGO), lis
     })
   );
 
-  // Valid CHILI scan with farm link
+  // Valid CHILI scan with farm link, cropVariety, and farmerNotes
   await assertSucceeds(
     scansRef.doc("scan_chili").set({
       userId: ALICE_UID,
       cropType: "CHILI",
       cropDisplayName: "Chili",
+      cropVariety: "Bogra Deshi Chili",
+      farmerNotes: "Curled top leaves noticed 3 days after rain.",
       farmId: "farm_chili",
       farmName: "Bogura Chili Plot",
       diseaseName: "Chili Leaf Curl Virus",
@@ -217,6 +219,27 @@ test("Authenticated owner: valid Scan create (including CHILI, JUTE, MANGO), lis
       symptoms: ["Curled young leaves"],
       immediateActions: ["Control whiteflies with sticky traps"],
       preventionTips: ["Use insect net nursery"],
+      languageCode: "bn",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid RICE scan with BRRI Dhan-28 variety
+  await assertSucceeds(
+    scansRef.doc("scan_rice_var").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "Rice",
+      cropVariety: "BRRI Dhan-28 (Boro)",
+      diseaseName: "Rice Blast",
+      scientificName: "Pyricularia oryzae",
+      healthStatus: "SEVERE",
+      confidencePercent: 90,
+      summary: "Neck blast risk on Boro rice.",
+      symptoms: ["Neck blackening"],
+      immediateActions: ["Apply recommended fungicide"],
+      preventionTips: ["Balanced potash"],
       languageCode: "bn",
       createdAt: created,
       updatedAt: created,

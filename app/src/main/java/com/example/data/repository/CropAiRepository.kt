@@ -28,6 +28,7 @@ class CropAiRepository {
         properties = mapOf(
             "diseaseName" to Schema.string(description = "Common disease name or Healthy Leaf/Pod in requested language"),
             "scientificName" to Schema.string(description = "Scientific pathogen name if diseased, or empty string if healthy"),
+            "detectedVariety" to Schema.string(description = "Confirmed or auto-detected crop variety, cultivar, sub-type, or growth stage visible in photo (e.g., Boro Rice leaf, Tomato, Bogra Chili), or empty string if uncertain"),
             "healthStatus" to Schema.enumeration(
                 values = listOf("HEALTHY", "MILD", "SEVERE"),
                 description = "Overall triage severity"
@@ -68,6 +69,8 @@ class CropAiRepository {
     suspend fun diagnoseCropImage(
         bitmap: Bitmap,
         cropType: CropType,
+        cropVariety: String?,
+        farmerNotes: String?,
         language: AppLanguage
     ): Result<CropDiagnosisResult> {
         return try {
@@ -83,6 +86,18 @@ class CropAiRepository {
                 CropType.BANANA -> "Banana & Papaya (কলা ও পেঁপে - leaf or fruit)"
                 CropType.OTHER -> "Bangladeshi local field crop (e.g., maize, lentil, pulse, betel leaf, or fruit)"
             }
+            val cleanVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }
+            val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
+            val varietyInstruction = if (cleanVariety != null) {
+                "Farmer-specified crop variety / sub-type: \"$cleanVariety\". Factor this specific cultivar/type and its known disease resistance/susceptibility in Bangladesh into your advice, and confirm/refine it in detectedVariety."
+            } else {
+                "Crop variety / sub-type was set to Auto-detect. Inspect the photo carefully and populate detectedVariety with the likely Bangladeshi crop sub-type, variety group, or growth stage (e.g., Boro/Aman rice panicle, Tomato foliage, Chili fruit) if visually identifiable, or empty string if uncertain."
+            }
+            val notesInstruction = if (cleanNotes != null) {
+                "Additional field context provided by the farmer: \"$cleanNotes\". Incorporate this observation into your diagnosis and immediateActions."
+            } else {
+                ""
+            }
             val langInstruction = if (language == AppLanguage.BANGLA) {
                 "Respond strictly in natural, easy-to-understand Bangla (বাংলা) suitable for Bangladeshi rural farmers (except scientificName in Latin). Keep sentences short and practical."
             } else {
@@ -91,7 +106,9 @@ class CropAiRepository {
 
             val prompt = """
                 You are an expert Bangladeshi plant pathologist and field agronomist aligned with BRRI (Bangladesh Rice Research Institute), BARI (Bangladesh Agricultural Research Institute), and DAE (Department of Agricultural Extension) crop manuals.
-                Analyze the provided crop photo for Bangladesh's climate and farming conditions. Selected crop context: $cropContext.
+                Analyze the provided crop photo for Bangladesh's climate and farming conditions. Selected crop category: $cropContext.
+                $varietyInstruction
+                $notesInstruction
                 If the photo is blurry or does not show a plant clearly, still give an honest cautious assessment with MILD status and lower confidencePercent, advising a clearer daylight photo.
                 $langInstruction
             """.trimIndent()
@@ -113,6 +130,7 @@ class CropAiRepository {
                     if (language == AppLanguage.BANGLA) "প্রাথমিক পর্যবেক্ষণ" else "Initial Observation"
                 },
                 scientificName = json.optString("scientificName", ""),
+                detectedVariety = json.optString("detectedVariety", "").ifBlank { cleanVariety.orEmpty() },
                 healthStatus = HealthStatus.fromWire(json.optString("healthStatus", "MILD")),
                 confidencePercent = json.optInt("confidencePercent", 75).coerceIn(0, 100),
                 summary = json.optString("summary", ""),
@@ -167,10 +185,12 @@ class CropAiRepository {
         } else {
             "Answer in clear, concise, farmer-friendly English with short bullet points."
         }
+        val varietyLine = scan.cropVariety?.takeIf { it.isNotBlank() }?.let { "\n            - Variety/Type: $it" }.orEmpty()
+        val notesLine = scan.farmerNotes?.takeIf { it.isNotBlank() }?.let { "\n            - Farmer notes: $it" }.orEmpty()
         val prompt = """
             You are a helpful Bangladeshi field agronomist (aligned with BRRI, BARI, and Upazila DAE advisory practices) assisting a farmer after a crop scan.
             Scan Context:
-            - Crop: ${scan.cropDisplayName} (${scan.cropType})
+            - Crop: ${scan.cropDisplayName} (${scan.cropType})$varietyLine$notesLine
             - Finding: ${scan.diseaseName} (${scan.scientificName})
             - Severity: ${scan.healthStatus}
             - Summary: ${scan.summary}

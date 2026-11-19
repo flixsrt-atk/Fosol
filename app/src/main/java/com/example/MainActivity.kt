@@ -242,6 +242,8 @@ private fun AuthenticatedShell(
     val farmsState by viewModel.farmsState.collectAsStateWithLifecycle()
     val scansState by viewModel.scansState.collectAsStateWithLifecycle()
     val selectedCrop by viewModel.selectedCrop.collectAsStateWithLifecycle()
+    val selectedVariety by viewModel.selectedVariety.collectAsStateWithLifecycle()
+    val farmerNotes by viewModel.farmerNotes.collectAsStateWithLifecycle()
     val selectedFarmId by viewModel.selectedFarmId.collectAsStateWithLifecycle()
     val diagnosisState by viewModel.diagnosisState.collectAsStateWithLifecycle()
     val followUpState by viewModel.followUpState.collectAsStateWithLifecycle()
@@ -433,14 +435,18 @@ private fun AuthenticatedShell(
                                 language = language,
                                 isOnline = isOnline,
                                 selectedCrop = selectedCrop,
+                                selectedVariety = selectedVariety,
+                                farmerNotes = farmerNotes,
                                 selectedFarmId = selectedFarmId,
                                 farmsState = farmsState,
                                 diagnosisState = diagnosisState,
                                 followUpState = followUpState,
                                 onSelectCrop = viewModel::selectCrop,
+                                onUpdateVariety = viewModel::updateSelectedVariety,
+                                onUpdateFarmerNotes = viewModel::updateFarmerNotes,
                                 onSelectFarm = viewModel::selectFarm,
-                                onAnalyzePhoto = { bmp, crop, farm ->
-                                    viewModel.analyzeCropPhoto(bmp, crop, farm, language)
+                                onAnalyzePhoto = { bmp, crop, variety, notes, farm ->
+                                    viewModel.analyzeCropPhoto(bmp, crop, variety, notes, farm, language)
                                 },
                                 onRefineOfflineSymptom = viewModel::refineOfflineSymptom,
                                 onAskFollowUp = { scan, q ->

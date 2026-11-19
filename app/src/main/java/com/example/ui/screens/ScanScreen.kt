@@ -27,10 +27,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
@@ -43,8 +46,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.model.CropType
+import com.example.data.model.CropVarietyCatalog
 import com.example.data.model.FarmRecord
 import com.example.data.model.ScanRecord
 import com.example.data.model.VisualSymptomProfile
@@ -83,13 +89,17 @@ fun ScanScreen(
     language: AppLanguage,
     isOnline: Boolean,
     selectedCrop: CropType,
+    selectedVariety: String,
+    farmerNotes: String,
     selectedFarmId: String?,
     farmsState: UiState<List<FarmRecord>>,
     diagnosisState: DiagnosisUiState,
     followUpState: FollowUpUiState,
     onSelectCrop: (CropType) -> Unit,
+    onUpdateVariety: (String) -> Unit,
+    onUpdateFarmerNotes: (String) -> Unit,
     onSelectFarm: (String?) -> Unit,
-    onAnalyzePhoto: (Bitmap, CropType, FarmRecord?) -> Unit,
+    onAnalyzePhoto: (Bitmap, CropType, String?, String?, FarmRecord?) -> Unit,
     onRefineOfflineSymptom: (VisualSymptomProfile) -> Unit,
     onAskFollowUp: (ScanRecord, String) -> Unit,
     onResetScan: () -> Unit,
@@ -98,10 +108,12 @@ fun ScanScreen(
     val context = LocalContext.current
     val farms = (farmsState as? UiState.Success)?.data.orEmpty()
     val selectedFarm = farms.firstOrNull { it.id == selectedFarmId }
+    val varietyOptions = remember(selectedCrop) { CropVarietyCatalog.optionsFor(selectedCrop) }
 
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var mediaMessage by remember { mutableStateOf<String?>(null) }
+    var showExtraInfo by remember { mutableStateOf(false) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -223,6 +235,86 @@ fun ScanScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
+                    }
+
+                    // Crop Variety / Auto-detect & Additional Info for AI Server
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = strings.scanVarietyLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedVariety.isBlank(),
+                                    onClick = { onUpdateVariety("") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = { Text(strings.scanVarietyAutoDetect) },
+                                    modifier = Modifier.testTag("scan_variety_auto_detect")
+                                )
+                            }
+                            items(varietyOptions, key = { it.id }) { option ->
+                                val label = option.label(language)
+                                FilterChip(
+                                    selected = selectedVariety == label,
+                                    onClick = {
+                                        onUpdateVariety(if (selectedVariety == label) "" else label)
+                                    },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("scan_variety_${option.id}")
+                                )
+                            }
+                        }
+
+                        TextButton(
+                            onClick = { showExtraInfo = !showExtraInfo },
+                            modifier = Modifier.testTag("scan_extra_info_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (showExtraInfo) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.scanExtraInfoToggle,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+
+                        AnimatedVisibility(visible = showExtraInfo) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = selectedVariety,
+                                    onValueChange = onUpdateVariety,
+                                    label = { Text(strings.scanCustomVarietyLabel) },
+                                    placeholder = { Text(strings.scanCustomVarietyHint) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("scan_custom_variety_input")
+                                )
+                                OutlinedTextField(
+                                    value = farmerNotes,
+                                    onValueChange = onUpdateFarmerNotes,
+                                    label = { Text(strings.scanFarmerNotesLabel) },
+                                    placeholder = { Text(strings.scanFarmerNotesHint) },
+                                    maxLines = 3,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("scan_farmer_notes_input")
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -417,7 +509,13 @@ fun ScanScreen(
                             ) {
                                 Button(
                                     onClick = {
-                                        onAnalyzePhoto(bmp, selectedCrop, selectedFarm)
+                                        onAnalyzePhoto(
+                                            bmp,
+                                            selectedCrop,
+                                            selectedVariety.takeIf { it.isNotBlank() },
+                                            farmerNotes.takeIf { it.isNotBlank() },
+                                            selectedFarm
+                                        )
                                     },
                                     enabled = diagnosisState !is DiagnosisUiState.Analyzing,
                                     shape = RoundedCornerShape(18.dp),
@@ -509,7 +607,15 @@ fun ScanScreen(
                             val bmp = capturedBitmap
                             if (bmp != null) {
                                 Button(
-                                    onClick = { onAnalyzePhoto(bmp, selectedCrop, selectedFarm) },
+                                    onClick = {
+                                        onAnalyzePhoto(
+                                            bmp,
+                                            selectedCrop,
+                                            selectedVariety.takeIf { it.isNotBlank() },
+                                            farmerNotes.takeIf { it.isNotBlank() },
+                                            selectedFarm
+                                        )
+                                    },
                                     modifier = Modifier.testTag("scan_retry_button")
                                 ) {
                                     Text(strings.scanRetry)

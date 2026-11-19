@@ -24,6 +24,8 @@ data class PendingScanItem(
     val userId: String,
     val imagePath: String,
     val cropType: CropType,
+    val cropVariety: String? = null,
+    val farmerNotes: String? = null,
     val farmId: String?,
     val farmName: String?,
     val languageCode: String,
@@ -48,6 +50,8 @@ class PendingScanQueue(context: Context) {
         userId: String,
         bitmap: Bitmap,
         cropType: CropType,
+        cropVariety: String?,
+        farmerNotes: String?,
         farmId: String?,
         farmName: String?,
         language: AppLanguage
@@ -63,6 +67,8 @@ class PendingScanQueue(context: Context) {
             userId = userId,
             imagePath = imageFile.absolutePath,
             cropType = cropType,
+            cropVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }?.take(100),
+            farmerNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }?.take(240),
             farmId = farmId?.takeIf { it.isNotBlank() },
             farmName = farmName?.takeIf { it.isNotBlank() },
             languageCode = language.code,
@@ -128,6 +134,8 @@ class PendingScanQueue(context: Context) {
                         userId = userId,
                         imagePath = imagePath,
                         cropType = CropType.fromWire(obj.optString("cropType")),
+                        cropVariety = obj.optString("cropVariety").takeIf { it.isNotBlank() },
+                        farmerNotes = obj.optString("farmerNotes").takeIf { it.isNotBlank() },
                         farmId = obj.optString("farmId").takeIf { it.isNotBlank() },
                         farmName = obj.optString("farmName").takeIf { it.isNotBlank() },
                         languageCode = obj.optString("languageCode", AppLanguage.BANGLA.code),
@@ -152,6 +160,8 @@ class PendingScanQueue(context: Context) {
                     put("userId", item.userId)
                     put("imagePath", item.imagePath)
                     put("cropType", item.cropType.wireName)
+                    put("cropVariety", item.cropVariety.orEmpty())
+                    put("farmerNotes", item.farmerNotes.orEmpty())
                     put("farmId", item.farmId.orEmpty())
                     put("farmName", item.farmName.orEmpty())
                     put("languageCode", item.languageCode)

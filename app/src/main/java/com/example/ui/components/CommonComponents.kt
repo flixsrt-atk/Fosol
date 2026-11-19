@@ -411,6 +411,10 @@ fun OfflinePreliminaryCard(
                         Text(
                             text = buildString {
                                 append(cropType.label(strings))
+                                if (!report.cropVariety.isNullOrBlank()) {
+                                    append(" • ")
+                                    append(report.cropVariety)
+                                }
                                 if (!farmName.isNullOrBlank()) {
                                     append(" • ")
                                     append(farmName)
@@ -418,6 +422,21 @@ fun OfflinePreliminaryCard(
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                if (!report.farmerNotes.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = report.farmerNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -758,6 +777,10 @@ fun DiagnosisDetailContent(
                     Text(
                         text = buildString {
                             append(scan.cropDisplayName)
+                            if (!scan.cropVariety.isNullOrBlank()) {
+                                append(" • ")
+                                append(scan.cropVariety)
+                            }
                             if (!scan.farmName.isNullOrBlank()) {
                                 append(" • ")
                                 append(scan.farmName)
@@ -766,6 +789,21 @@ fun DiagnosisDetailContent(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
+                }
+
+                if (!scan.farmerNotes.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = scan.farmerNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
                 }
 
                 Text(

@@ -12,6 +12,8 @@ import kotlin.math.max
 
 data class OfflinePreliminaryReport(
     val cropType: CropType,
+    val cropVariety: String? = null,
+    val farmerNotes: String? = null,
     val greenHealthyPct: Int,
     val yellowChlorosisPct: Int,
     val darkLesionPct: Int,
@@ -30,6 +32,8 @@ class OfflineCropAnalyzer {
     suspend fun analyze(
         bitmap: Bitmap,
         cropType: CropType,
+        cropVariety: String? = null,
+        farmerNotes: String? = null,
         selectedProfile: VisualSymptomProfile? = null
     ): OfflinePreliminaryReport = withContext(Dispatchers.Default) {
         val width = bitmap.width.coerceAtLeast(1)
@@ -58,13 +62,9 @@ class OfflineCropAnalyzer {
                 totalSamples++
 
                 when {
-                    // Bright ashy/white powdery patches
                     sat < 0.16f && value >= 0.72f -> whiteMoldCount++
-                    // Dark necrotic lesions or reddish-brown spots
                     value < 0.24f || (hue in 0f..34f && sat >= 0.20f && value < 0.56f) -> darkSpotCount++
-                    // Yellowing / chlorosis streaks
                     hue in 28f..66f && sat >= 0.22f && value >= 0.24f -> yellowCount++
-                    // Natural healthy green foliage
                     hue in 66f..168f && sat >= 0.16f && value >= 0.18f -> greenCount++
                 }
                 x += step
@@ -81,16 +81,21 @@ class OfflineCropAnalyzer {
 
         val inferred = inferSymptomProfile(
             cropType = cropType,
+            farmerNotes = farmerNotes,
             greenPct = greenPct,
             yellowPct = yellowPct,
             darkPct = darkPct,
             whitePct = whitePct
         )
         val active = selectedProfile ?: inferred
-        val guides = matchGuides(cropType, active)
+        val cleanVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }
+        val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
+        val guides = matchGuides(cropType, cleanVariety, cleanNotes, active)
 
         OfflinePreliminaryReport(
             cropType = cropType,
+            cropVariety = cleanVariety,
+            farmerNotes = cleanNotes,
             greenHealthyPct = greenPct,
             yellowChlorosisPct = yellowPct,
             darkLesionPct = darkPct,
@@ -108,17 +113,28 @@ class OfflineCropAnalyzer {
     ): OfflinePreliminaryReport {
         return report.copy(
             activeProfile = profile,
-            matchedGuides = matchGuides(report.cropType, profile)
+            matchedGuides = matchGuides(report.cropType, report.cropVariety, report.farmerNotes, profile)
         )
     }
 
     private fun inferSymptomProfile(
         cropType: CropType,
+        farmerNotes: String?,
         greenPct: Int,
         yellowPct: Int,
         darkPct: Int,
         whitePct: Int
     ): VisualSymptomProfile {
+        val noteLower = farmerNotes.orEmpty().lowercase()
+        if (noteLower.contains("curl") || noteLower.contains("কোঁকড়") || noteLower.contains("কুঁকড়")) {
+            return VisualSymptomProfile.LEAF_CURL
+        }
+        if (noteLower.contains("white") || noteLower.contains("powder") || noteLower.contains("সাদা")) {
+            return VisualSymptomProfile.WHITE_MOLD
+        }
+        if (noteLower.contains("yellow") || noteLower.contains("হলুদ")) {
+            return VisualSymptomProfile.YELLOWING
+        }
         return when {
             whitePct >= 14 && whitePct >= darkPct -> VisualSymptomProfile.WHITE_MOLD
             darkPct >= 14 && darkPct >= yellowPct -> VisualSymptomProfile.DARK_SPOTS
@@ -130,14 +146,28 @@ class OfflineCropAnalyzer {
 
     private fun matchGuides(
         cropType: CropType,
+        cropVariety: String?,
+        farmerNotes: String?,
         profile: VisualSymptomProfile
     ): List<DiseaseGuideEntry> {
         val cropEntries = AgronomyGuideCatalog.entries.filter { it.cropType == cropType }
         val pool = if (cropEntries.isNotEmpty()) cropEntries else AgronomyGuideCatalog.entries
+        val contextTokens = listOfNotNull(cropVariety, farmerNotes)
+            .joinToString(" ")
+            .lowercase()
+            .split(Regex("[\\s,/()\\-]+"))
+            .filter { it.length >= 3 }
+
         return pool.sortedByDescending { entry ->
             var score = 0
             if (entry.cropType == cropType) score += 10
             if (entry.visualProfile == profile) score += 5
+            if (contextTokens.isNotEmpty()) {
+                val haystack = "${entry.titleBn} ${entry.titleEn} ${entry.symptomsBn} ${entry.symptomsEn}".lowercase()
+                contextTokens.forEach { token ->
+                    if (haystack.contains(token)) score += 4
+                }
+            }
             score
         }.take(3)
     }

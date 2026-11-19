@@ -70,6 +70,14 @@
           "type": "string",
           "description": "Localized crop name shown in UI."
         },
+        "cropVariety": {
+          "type": "string",
+          "description": "Optional farmer-provided or AI-detected variety/sub-type (e.g., BRRI Dhan-28, Tomato, Amrapali)."
+        },
+        "farmerNotes": {
+          "type": "string",
+          "description": "Optional extra field context provided by the farmer for online AI analysis."
+        },
         "farmId": {
           "type": "string",
           "description": "Optional linked Farm document ID."

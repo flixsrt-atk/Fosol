@@ -116,6 +116,8 @@ data class ScanRecord(
     val userId: String = "",
     val cropType: String = CropType.RICE.wireName,
     val cropDisplayName: String = "",
+    val cropVariety: String? = null,
+    val farmerNotes: String? = null,
     val farmId: String? = null,
     val farmName: String? = null,
     val diseaseName: String = "",
@@ -138,6 +140,8 @@ data class ScanRecord(
             "userId" to uid,
             "cropType" to CropType.fromWire(cropType).wireName,
             "cropDisplayName" to cropDisplayName.trim().ifBlank { "Crop" }.take(80),
+            "cropVariety" to cropVariety?.trim()?.takeIf { it.isNotBlank() }?.take(100),
+            "farmerNotes" to farmerNotes?.trim()?.takeIf { it.isNotBlank() }?.take(240),
             "farmId" to farmId?.takeIf { it.isNotBlank() }?.take(128),
             "farmName" to farmName?.takeIf { it.isNotBlank() }?.take(80),
             "diseaseName" to diseaseName.trim().ifBlank { "Assessment" }.take(120),
@@ -160,6 +164,7 @@ data class ScanRecord(
 data class CropDiagnosisResult(
     val diseaseName: String,
     val scientificName: String,
+    val detectedVariety: String,
     val healthStatus: HealthStatus,
     val confidencePercent: Int,
     val summary: String,
@@ -168,6 +173,70 @@ data class CropDiagnosisResult(
     val preventionTips: List<String>,
     val agronomistNote: String
 )
+
+data class CropVarietyOption(
+    val id: String,
+    val labelBn: String,
+    val labelEn: String
+) {
+    fun label(language: AppLanguage): String =
+        if (language == AppLanguage.BANGLA) labelBn else labelEn
+}
+
+object CropVarietyCatalog {
+    fun optionsFor(cropType: CropType): List<CropVarietyOption> = when (cropType) {
+        CropType.RICE -> listOf(
+            CropVarietyOption("boro_brri28", "বোরো (ব্রি ধান-২৮ / ২৯)", "Boro (BRRI Dhan-28 / 29)"),
+            CropVarietyOption("aman_swarna", "আমন (স্বর্ণা / ব্রি ধান-৪৯)", "Aman (Swarna / BRRI Dhan-49)"),
+            CropVarietyOption("aus_brri48", "আউশ (ব্রি ধান-৪৮)", "Aus (BRRI Dhan-48)"),
+            CropVarietyOption("aromatic_chinigura", "সুগন্ধি (চিনিগুড়া / কাটারিভোগ)", "Aromatic (Chinigura / Kataribhog)"),
+            CropVarietyOption("hybrid_rice", "হাইব্রিড ধান", "Hybrid Rice")
+        )
+        CropType.WHEAT -> listOf(
+            CropVarietyOption("bari_gom33", "বারি গম-৩৩ (ব্লাস্ট সহনশীল)", "BARI Gom-33 (Blast tolerant)"),
+            CropVarietyOption("bari_gom30", "বারি গম-৩০ / ৩২", "BARI Gom-30 / 32"),
+            CropVarietyOption("shatabdi_pradip", "শতাব্দী / প্রদীপ", "Shatabdi / Pradip")
+        )
+        CropType.POTATO -> listOf(
+            CropVarietyOption("diamant", "ডায়মন্ড (বারি আলু-৭)", "Diamant (BARI Alu-7)"),
+            CropVarietyOption("cardinal", "কার্ডিনাল / গ্র্যানুলা", "Cardinal / Granola"),
+            CropVarietyOption("lal_pakri", "লাল পাকড়ি / দেশি আলু", "Lal Pakri / Deshi")
+        )
+        CropType.CHILI -> listOf(
+            CropVarietyOption("bogra_deshi", "বগুড়া / দেশি মরিচ", "Bogra / Deshi Chili"),
+            CropVarietyOption("bindu_kacha", "বিন্দু / কাঁচা মরিচ", "Bindu / Green Chili"),
+            CropVarietyOption("naga_bombai", "নাগা / বোম্বাই মরিচ", "Naga / Bombai Chili")
+        )
+        CropType.VEGETABLES -> listOf(
+            CropVarietyOption("tomato", "টমেটো", "Tomato"),
+            CropVarietyOption("brinjal", "বেগুন", "Brinjal / Eggplant"),
+            CropVarietyOption("bottle_gourd", "লাউ / মিষ্টিকুমড়া", "Bottle Gourd / Pumpkin"),
+            CropVarietyOption("cucumber", "শসা / করলা", "Cucumber / Bitter Gourd"),
+            CropVarietyOption("okra_bean", "ঢেঁড়স / শিম", "Okra / Country Bean")
+        )
+        CropType.JUTE -> listOf(
+            CropVarietyOption("tosha_jute", "তোষা পাট", "Tosha Jute"),
+            CropVarietyOption("deshi_jute", "দেশি পাট", "Deshi Jute"),
+            CropVarietyOption("bari_mustard", "সরিষা (বারি সরিষা-১৪)", "Mustard (BARI Sarisha-14)")
+        )
+        CropType.MANGO -> listOf(
+            CropVarietyOption("himsagar", "হিমসাগর / ক্ষীরসাপাত", "Himsagar / Khirsapat"),
+            CropVarietyOption("amrapali", "আম্রপালি", "Amrapali"),
+            CropVarietyOption("langra_fazli", "ল্যাংড়া / ফজলি", "Langra / Fazli"),
+            CropVarietyOption("litchi", "লিচু (বোম্বাই / চায়না-৩)", "Litchi (Bombai / China-3)")
+        )
+        CropType.BANANA -> listOf(
+            CropVarietyOption("sagor_kola", "সাগর কলা", "Sagor Banana"),
+            CropVarietyOption("sabri_champa", "সবরি / চম্পা কলা", "Sabri / Champa Banana"),
+            CropVarietyOption("papaya", "পেঁপে (শাহী / রেড লেডি)", "Papaya (Shahi / Red Lady)")
+        )
+        CropType.OTHER -> listOf(
+            CropVarietyOption("maize", "ভুট্টা", "Maize / Corn"),
+            CropVarietyOption("lentil", "মসুর / খেসারি ডাল", "Lentil / Pulse"),
+            CropVarietyOption("betel_leaf", "পান", "Betel Leaf (Paan)")
+        )
+    }
+}
 
 data class DiseaseGuideEntry(
     val id: String,
