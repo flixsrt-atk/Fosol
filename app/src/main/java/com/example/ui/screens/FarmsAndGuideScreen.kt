@@ -25,11 +25,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -53,18 +55,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AgronomyGuideCatalog
 import com.example.data.model.CropType
-import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
-import com.example.ui.components.HealthStatusBadge
+import com.example.ui.components.DiseaseGuideCard
 import com.example.ui.components.cropIconFor
 import com.example.ui.viewmodel.UiState
 
@@ -88,6 +88,8 @@ fun FarmsAndGuideScreen(
     var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Farms, 1 = Disease Guide
     var showFarmDialog by remember { mutableStateOf(false) }
     var editingFarm by remember { mutableStateOf<FarmRecord?>(null) }
+    var guideSearchQuery by remember { mutableStateOf("") }
+    var guideCropFilter by remember { mutableStateOf<CropType?>(null) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -236,12 +238,92 @@ fun FarmsAndGuideScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                items(AgronomyGuideCatalog.entries, key = { it.id }) { entry ->
-                    DiseaseGuideCard(
-                        entry = entry,
-                        language = language,
-                        strings = strings
+                item {
+                    OutlinedTextField(
+                        value = guideSearchQuery,
+                        onValueChange = { guideSearchQuery = it },
+                        placeholder = { Text(strings.guideSearchPlaceholder) },
+                        leadingIcon = {
+                            Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
+                        },
+                        trailingIcon = {
+                            if (guideSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { guideSearchQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = strings.close
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("guide_search_input")
                     )
+                }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = guideCropFilter == null,
+                                onClick = { guideCropFilter = null },
+                                label = { Text(strings.guideFilterAllCrops) },
+                                modifier = Modifier.testTag("guide_filter_all")
+                            )
+                        }
+                        items(CropType.entries.filter { it != CropType.OTHER }) { crop ->
+                            FilterChip(
+                                selected = guideCropFilter == crop,
+                                onClick = {
+                                    guideCropFilter = if (guideCropFilter == crop) null else crop
+                                },
+                                label = { Text(crop.label(strings)) },
+                                modifier = Modifier.testTag("guide_filter_${crop.wireName.lowercase()}")
+                            )
+                        }
+                    }
+                }
+
+                val q = guideSearchQuery.trim().lowercase()
+                val filteredGuides = AgronomyGuideCatalog.entries.filter { entry ->
+                    val matchesCrop = guideCropFilter == null || entry.cropType == guideCropFilter
+                    val matchesQuery = q.isEmpty() ||
+                        entry.titleBn.lowercase().contains(q) ||
+                        entry.titleEn.lowercase().contains(q) ||
+                        entry.cropLabelBn.lowercase().contains(q) ||
+                        entry.cropLabelEn.lowercase().contains(q) ||
+                        entry.symptomsBn.lowercase().contains(q) ||
+                        entry.symptomsEn.lowercase().contains(q) ||
+                        entry.scientificName.lowercase().contains(q)
+                    matchesCrop && matchesQuery
+                }
+
+                if (filteredGuides.isEmpty()) {
+                    item {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = strings.guideNoMatches,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(24.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(filteredGuides, key = { it.id }) { entry ->
+                        DiseaseGuideCard(
+                            entry = entry,
+                            language = language,
+                            strings = strings
+                        )
+                    }
                 }
             }
         }
@@ -409,81 +491,7 @@ private fun FarmCard(
     }
 }
 
-@Composable
-private fun DiseaseGuideCard(
-    entry: DiseaseGuideEntry,
-    language: AppLanguage,
-    strings: UiStrings
-) {
-    val isBn = language == AppLanguage.BANGLA
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = cropIconFor(entry.cropType),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = if (isBn) entry.cropLabelBn else entry.cropLabelEn,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                HealthStatusBadge(status = entry.severity, strings = strings)
-            }
 
-            Text(
-                text = if (isBn) entry.titleBn else entry.titleEn,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = entry.scientificName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontStyle = FontStyle.Italic,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = strings.guideSymptomsLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = if (isBn) entry.symptomsBn else entry.symptomsEn,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = strings.guideControlLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = if (isBn) entry.controlBn else entry.controlEn,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
-}
 
 @Composable
 private fun FarmEditorDialog(

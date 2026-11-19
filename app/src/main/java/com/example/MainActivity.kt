@@ -72,6 +72,9 @@ import androidx.navigation.compose.rememberNavController
 import com.example.data.firebase.configureAppCheck
 import com.example.data.model.CropType
 import com.example.data.model.ScanRecord
+import com.example.data.offline.NetworkMonitor
+import com.example.data.offline.OfflineCropAnalyzer
+import com.example.data.offline.PendingScanQueue
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
 import com.example.data.repository.LanguageRepository
@@ -82,6 +85,7 @@ import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.LanguageTogglePill
+import com.example.ui.components.NetworkStatusPill
 import com.example.ui.screens.FarmsAndGuideScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
@@ -197,6 +201,12 @@ private fun AuthenticatedShell(
     onLanguageChange: (AppLanguage) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val context = LocalContext.current.applicationContext
+    val networkMonitor = remember(context) { NetworkMonitor(context) }
+    DisposableEffect(networkMonitor) {
+        onDispose { networkMonitor.unregister() }
+    }
+
     val viewModel: MainViewModel = viewModel(
         key = userId,
         factory = viewModelFactory {
@@ -207,14 +217,28 @@ private fun AuthenticatedShell(
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
                 MainViewModel(
-                    repository = FarmAndScanRepository(db),
+                    repository = FarmAndScanRepository(
+                        db = db,
+                        isOnlineProvider = { networkMonitor.checkCurrentlyOnline() }
+                    ),
                     aiRepository = CropAiRepository(),
+                    networkMonitor = networkMonitor,
+                    offlineAnalyzer = OfflineCropAnalyzer(),
+                    pendingQueue = PendingScanQueue(app),
                     currentUserId = userId
                 )
             }
         }
     )
 
+    LaunchedEffect(language) {
+        viewModel.setLanguage(language)
+    }
+
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val pendingScans by viewModel.pendingScans.collectAsStateWithLifecycle()
+    val isSyncingPending by viewModel.isSyncingPending.collectAsStateWithLifecycle()
+    val syncStatusMessage by viewModel.syncStatusMessage.collectAsStateWithLifecycle()
     val farmsState by viewModel.farmsState.collectAsStateWithLifecycle()
     val scansState by viewModel.scansState.collectAsStateWithLifecycle()
     val selectedCrop by viewModel.selectedCrop.collectAsStateWithLifecycle()
@@ -236,6 +260,14 @@ private fun AuthenticatedShell(
         if (!err.isNullOrBlank()) {
             snackbarHostState.showSnackbar(err)
             viewModel.clearActionError()
+        }
+    }
+
+    LaunchedEffect(syncStatusMessage) {
+        val msg = syncStatusMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearSyncStatusMessage()
         }
     }
 
@@ -284,12 +316,19 @@ private fun AuthenticatedShell(
                         }
                     },
                     actions = {
+                        NetworkStatusPill(
+                            isOnline = isOnline,
+                            pendingCount = pendingScans.size,
+                            isSyncing = isSyncingPending,
+                            strings = strings
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         LanguageTogglePill(
                             currentLanguage = language,
                             strings = strings,
                             onSelectLanguage = onLanguageChange
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         IconButton(
                             onClick = { showSignOutConfirm = true },
                             modifier = Modifier.testTag("sign_out_button")
@@ -372,6 +411,10 @@ private fun AuthenticatedShell(
                                 language = language,
                                 farmsState = farmsState,
                                 scansState = scansState,
+                                isOnline = isOnline,
+                                pendingCount = pendingScans.size,
+                                isSyncingPending = isSyncingPending,
+                                onSyncPending = { viewModel.syncPendingNow(language) },
                                 onStartScan = { crop: CropType ->
                                     viewModel.selectCrop(crop)
                                     navigateTab(ROUTE_SCAN)
@@ -388,6 +431,7 @@ private fun AuthenticatedShell(
                             ScanScreen(
                                 strings = strings,
                                 language = language,
+                                isOnline = isOnline,
                                 selectedCrop = selectedCrop,
                                 selectedFarmId = selectedFarmId,
                                 farmsState = farmsState,
@@ -398,6 +442,7 @@ private fun AuthenticatedShell(
                                 onAnalyzePhoto = { bmp, crop, farm ->
                                     viewModel.analyzeCropPhoto(bmp, crop, farm, language)
                                 },
+                                onRefineOfflineSymptom = viewModel::refineOfflineSymptom,
                                 onAskFollowUp = { scan, q ->
                                     viewModel.askFollowUp(scan, q, language)
                                 },

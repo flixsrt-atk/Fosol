@@ -57,6 +57,7 @@ import com.example.data.model.ScanRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.HealthStatusBadge
+import com.example.ui.components.PendingSyncBanner
 import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
 import com.example.ui.viewmodel.UiState
@@ -68,6 +69,10 @@ fun HomeScreen(
     language: AppLanguage,
     farmsState: UiState<List<FarmRecord>>,
     scansState: UiState<List<ScanRecord>>,
+    isOnline: Boolean,
+    pendingCount: Int,
+    isSyncingPending: Boolean,
+    onSyncPending: () -> Unit,
     onStartScan: (CropType) -> Unit,
     onOpenHistory: () -> Unit,
     onSelectScan: (ScanRecord) -> Unit,
@@ -102,6 +107,18 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (pendingCount > 0 || isSyncingPending) {
+                item {
+                    PendingSyncBanner(
+                        pendingCount = pendingCount,
+                        isSyncing = isSyncingPending,
+                        isOnline = isOnline,
+                        strings = strings,
+                        onSyncNow = onSyncPending
                     )
                 }
             }

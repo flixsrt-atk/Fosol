@@ -6,6 +6,7 @@ import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
 import com.example.data.model.FarmRecord
 import com.example.data.model.ScanRecord
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -18,10 +19,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 class FarmAndScanRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val isOnlineProvider: () -> Boolean = { true }
 ) {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
@@ -34,6 +37,25 @@ class FarmAndScanRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
         check(currentUid == expectedUid) { "Signed-in user changed; refusing cross-user operation." }
         return currentUid
+    }
+
+    /**
+     * Firestore Android SDK persists writes to local disk cache immediately and syncs automatically
+     * once connectivity returns. Waiting briefly prevents UI hangs while still surfacing immediate
+     * rule/validation errors when online.
+     */
+    private suspend fun <T> awaitOfflineSafe(
+        task: Task<T>,
+        operationType: OperationType,
+        docPath: String
+    ) {
+        task.addOnFailureListener { error ->
+            handleFirestoreError(error, operationType, docPath)
+        }
+        val waitMillis = if (isOnlineProvider()) 4000L else 150L
+        withTimeoutOrNull(waitMillis) {
+            task.await()
+        }
     }
 
     fun observeFarms(userId: String): Flow<List<FarmRecord>> =
@@ -62,7 +84,11 @@ class FarmAndScanRepository(
             }
             val docRef = db.collection("users").document(uid).collection("farms").document()
             docPath = docRef.path
-            docRef.set(farm.toCreateMap(uid)).await()
+            awaitOfflineSafe(
+                task = docRef.set(farm.toCreateMap(uid)),
+                operationType = OperationType.CREATE,
+                docPath = docPath
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -81,9 +107,9 @@ class FarmAndScanRepository(
             require(trimmedName.isNotEmpty() && trimmedName.length <= 80) {
                 "Farm name must be between 1 and 80 characters."
             }
-            db.collection("users").document(uid).collection("farms").document(farm.id)
+            val task = db.collection("users").document(uid).collection("farms").document(farm.id)
                 .update(farm.toUpdateMap())
-                .await()
+            awaitOfflineSafe(task, OperationType.UPDATE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -98,9 +124,9 @@ class FarmAndScanRepository(
         return try {
             val uid = requireAuthorizedUser(userId)
             require(farmId.isNotBlank()) { "Farm ID must not be blank." }
-            db.collection("users").document(uid).collection("farms").document(farmId)
+            val task = db.collection("users").document(uid).collection("farms").document(farmId)
                 .delete()
-                .await()
+            awaitOfflineSafe(task, OperationType.DELETE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -116,7 +142,11 @@ class FarmAndScanRepository(
             val uid = requireAuthorizedUser(userId)
             val docRef = db.collection("users").document(uid).collection("scans").document()
             docPath = docRef.path
-            docRef.set(scan.toCreateMap(uid)).await()
+            awaitOfflineSafe(
+                task = docRef.set(scan.toCreateMap(uid)),
+                operationType = OperationType.CREATE,
+                docPath = docPath
+            )
             Result.success(scan.copy(id = docRef.id, userId = uid))
         } catch (e: CancellationException) {
             throw e
@@ -136,7 +166,7 @@ class FarmAndScanRepository(
         return try {
             val uid = requireAuthorizedUser(userId)
             require(scanId.isNotBlank()) { "Scan ID must not be blank." }
-            db.collection("users").document(uid).collection("scans").document(scanId)
+            val task = db.collection("users").document(uid).collection("scans").document(scanId)
                 .update(
                     mapOf(
                         "farmId" to farmId.take(128),
@@ -144,7 +174,7 @@ class FarmAndScanRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                .await()
+            awaitOfflineSafe(task, OperationType.UPDATE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -159,9 +189,9 @@ class FarmAndScanRepository(
         return try {
             val uid = requireAuthorizedUser(userId)
             require(scanId.isNotBlank()) { "Scan ID must not be blank." }
-            db.collection("users").document(uid).collection("scans").document(scanId)
+            val task = db.collection("users").document(uid).collection("scans").document(scanId)
                 .delete()
-                .await()
+            awaitOfflineSafe(task, OperationType.DELETE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

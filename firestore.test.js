@@ -52,8 +52,8 @@ test("Unauthenticated user cannot read or write farms or scans", async () => {
       .doc("farm_1")
       .set({
         userId: ALICE_UID,
-        name: "উত্তর ধানের জমি",
-        location: "বগুড়া",
+        name: "North Rice Field",
+        location: "Bogura",
         primaryCrop: "RICE",
         plotCount: 3,
         notes: "",
@@ -63,7 +63,7 @@ test("Unauthenticated user cannot read or write farms or scans", async () => {
   );
 });
 
-test("Authenticated owner: valid Farm create, list, partial update, and delete succeed", async () => {
+test("Authenticated owner: valid Farm create (including CHILI, JUTE, MANGO), list, partial update, and delete succeed", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 10000);
   const farmsRef = aliceDb.collection("users").doc(ALICE_UID).collection("farms");
@@ -71,15 +71,55 @@ test("Authenticated owner: valid Farm create, list, partial update, and delete s
   // Empty collection list succeeds (no resource.data reference in allow list)
   await assertSucceeds(farmsRef.get());
 
-  // Valid create payload (matches FarmRepository)
+  // Valid create payload (matches FarmRecord)
   await assertSucceeds(
     farmsRef.doc("farm_1").set({
       userId: ALICE_UID,
-      name: "সবুজ বোরো ধানের জমি",
-      location: "বগুড়া",
+      name: "Boro Rice Plot",
+      location: "Bogura",
       primaryCrop: "RICE",
       plotCount: 4,
-      notes: "উঁচু জমি",
+      notes: "Highland plot",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid CHILI farm create
+  await assertSucceeds(
+    farmsRef.doc("farm_chili").set({
+      userId: ALICE_UID,
+      name: "Bogura Chili Plot",
+      location: "Shibganj, Bogura",
+      primaryCrop: "CHILI",
+      plotCount: 2,
+      notes: "Winter chili",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid JUTE and MANGO farm creates
+  await assertSucceeds(
+    farmsRef.doc("farm_jute").set({
+      userId: ALICE_UID,
+      name: "Faridpur Jute Plot",
+      location: "Faridpur",
+      primaryCrop: "JUTE",
+      plotCount: 3,
+      notes: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    farmsRef.doc("farm_mango").set({
+      userId: ALICE_UID,
+      name: "Rajshahi Mango Orchard",
+      location: "Rajshahi",
+      primaryCrop: "MANGO",
+      plotCount: 12,
+      notes: "",
       createdAt: created,
       updatedAt: created,
     })
@@ -88,7 +128,7 @@ test("Authenticated owner: valid Farm create, list, partial update, and delete s
   // Partial update preserving createdAt and userId
   await assertSucceeds(
     farmsRef.doc("farm_1").update({
-      name: "নতুন গমের জমি",
+      name: "Updated Wheat Plot",
       primaryCrop: "WHEAT",
       plotCount: 5,
       updatedAt: new Date(Date.now() - 1000),
@@ -136,7 +176,7 @@ test("Authenticated owner: valid Farm create, list, partial update, and delete s
   await assertSucceeds(farmsRef.doc("farm_1").delete());
 });
 
-test("Authenticated owner: valid Scan create (with and without optional farm fields), list, and delete succeed", async () => {
+test("Authenticated owner: valid Scan create (including CHILI, JUTE, MANGO), list, and delete succeed", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const created = new Date(Date.now() - 10000);
   const scansRef = aliceDb.collection("users").doc(ALICE_UID).collection("scans");
@@ -146,38 +186,77 @@ test("Authenticated owner: valid Scan create (with and without optional farm fie
     scansRef.doc("scan_1").set({
       userId: ALICE_UID,
       cropType: "RICE",
-      cropDisplayName: "ধান",
-      diseaseName: "ধানের ব্লাস্ট রোগ",
+      cropDisplayName: "Rice",
+      diseaseName: "Rice Blast",
       scientificName: "Pyricularia oryzae",
       healthStatus: "MILD",
       confidencePercent: 88,
-      summary: "পাতায় চোখের আকৃতির ছাই রঙের দাগ দেখা যাচ্ছে।",
-      symptoms: ["পাতায় চোখের মতো দাগ"],
-      immediateActions: ["সুষম পটাশ সার ব্যবহার করুন"],
-      preventionTips: ["ইউরিয়া সার পরিমিত দিন"],
+      summary: "Diamond gray lesions observed on leaf.",
+      symptoms: ["Eye-shaped lesions"],
+      immediateActions: ["Apply balanced potash"],
+      preventionTips: ["Avoid excess urea"],
       languageCode: "bn",
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Scan with optional farmId and farmName
+  // Valid CHILI scan with farm link
   await assertSucceeds(
-    scansRef.doc("scan_2").set({
+    scansRef.doc("scan_chili").set({
       userId: ALICE_UID,
-      cropType: "WHEAT",
-      cropDisplayName: "গম",
-      farmId: "farm_1",
-      farmName: "দিনাজপুর গমের মাঠ",
-      diseaseName: "সুস্থ শীষ",
-      scientificName: "",
-      healthStatus: "HEALTHY",
-      confidencePercent: 95,
-      summary: "গম গাছ সম্পূর্ণ সুস্থ আছে।",
-      symptoms: [],
-      immediateActions: ["নিয়মিত পরিচর্যা চালিয়ে যান"],
-      preventionTips: ["পানি নিষ্কাশন ঠিক রাখুন"],
+      cropType: "CHILI",
+      cropDisplayName: "Chili",
+      farmId: "farm_chili",
+      farmName: "Bogura Chili Plot",
+      diseaseName: "Chili Leaf Curl Virus",
+      scientificName: "Begomovirus",
+      healthStatus: "SEVERE",
+      confidencePercent: 91,
+      summary: "Upward leaf curling with yellowing.",
+      symptoms: ["Curled young leaves"],
+      immediateActions: ["Control whiteflies with sticky traps"],
+      preventionTips: ["Use insect net nursery"],
       languageCode: "bn",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid JUTE and MANGO scans
+  await assertSucceeds(
+    scansRef.doc("scan_jute").set({
+      userId: ALICE_UID,
+      cropType: "JUTE",
+      cropDisplayName: "Jute",
+      diseaseName: "Jute Stem Rot",
+      scientificName: "Macrophomina phaseolina",
+      healthStatus: "SEVERE",
+      confidencePercent: 85,
+      summary: "Dark necrotic streaks on stem.",
+      symptoms: ["Stem blackening"],
+      immediateActions: ["Improve drainage"],
+      preventionTips: ["Use treated seed"],
+      languageCode: "en",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    scansRef.doc("scan_mango").set({
+      userId: ALICE_UID,
+      cropType: "MANGO",
+      cropDisplayName: "Mango",
+      diseaseName: "Mango Anthracnose",
+      scientificName: "Colletotrichum gloeosporioides",
+      healthStatus: "MILD",
+      confidencePercent: 82,
+      summary: "Black spots on young leaves.",
+      symptoms: ["Dark panicle spots"],
+      immediateActions: ["Prune dead twigs"],
+      preventionTips: ["Pre-blossom care"],
+      languageCode: "en",
       createdAt: created,
       updatedAt: created,
     })
@@ -190,7 +269,7 @@ test("Authenticated owner: valid Scan create (with and without optional farm fie
   await assertSucceeds(
     scansRef.doc("scan_1").update({
       farmId: "farm_1",
-      farmName: "বগুড়া ধানের জমি",
+      farmName: "Bogura Rice Plot",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
@@ -200,7 +279,7 @@ test("Authenticated owner: valid Scan create (with and without optional farm fie
     scansRef.doc("scan_3").set({
       userId: ALICE_UID,
       cropType: "POTATO",
-      cropDisplayName: "আলু",
+      cropDisplayName: "Potato",
       diseaseName: "Test",
       scientificName: "",
       healthStatus: "CRITICAL_UNKNOWN",
@@ -219,8 +298,8 @@ test("Authenticated owner: valid Scan create (with and without optional farm fie
   await assertFails(
     scansRef.doc("scan_4").set({
       userId: ALICE_UID,
-      cropType: "UNKNOWN_CROP",
-      cropDisplayName: "Unknown",
+      cropType: "COFFEE",
+      cropDisplayName: "Coffee",
       diseaseName: "Test",
       scientificName: "",
       healthStatus: "MILD",

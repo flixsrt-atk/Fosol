@@ -7,6 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.CropType
 import com.example.data.model.FarmRecord
 import com.example.data.model.ScanRecord
+import com.example.data.model.VisualSymptomProfile
+import com.example.data.offline.NetworkMonitor
+import com.example.data.offline.OfflineCropAnalyzer
+import com.example.data.offline.OfflinePreliminaryReport
+import com.example.data.offline.PendingScanItem
+import com.example.data.offline.PendingScanQueue
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
 import com.example.i18n.AppLanguage
@@ -19,9 +25,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -37,6 +46,15 @@ sealed interface DiagnosisUiState {
         val savedToHistory: Boolean,
         val agronomistNote: String
     ) : DiagnosisUiState
+
+    data class OfflineQueued(
+        val cropType: CropType,
+        val farmName: String?,
+        val report: OfflinePreliminaryReport,
+        val pendingItemId: String?,
+        val savedLocally: Boolean
+    ) : DiagnosisUiState
+
     data class Error(val message: String) : DiagnosisUiState
 }
 
@@ -50,8 +68,20 @@ sealed interface FollowUpUiState {
 class MainViewModel(
     private val repository: FarmAndScanRepository,
     private val aiRepository: CropAiRepository,
+    private val networkMonitor: NetworkMonitor,
+    private val offlineAnalyzer: OfflineCropAnalyzer,
+    private val pendingQueue: PendingScanQueue,
     private val currentUserId: String
 ) : ViewModel() {
+
+    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+
+    val pendingScans: StateFlow<List<PendingScanItem>> = pendingQueue.observePending(currentUserId)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
 
     val farmsState: StateFlow<UiState<List<FarmRecord>>> = repository.observeFarms(currentUserId)
         .map<List<FarmRecord>, UiState<List<FarmRecord>>> { UiState.Success(it) }
@@ -102,7 +132,31 @@ class MainViewModel(
     private val _actionError = MutableStateFlow<String?>(null)
     val actionError: StateFlow<String?> = _actionError.asStateFlow()
 
+    private val _isSyncingPending = MutableStateFlow(false)
+    val isSyncingPending: StateFlow<Boolean> = _isSyncingPending.asStateFlow()
+
+    private val _syncStatusMessage = MutableStateFlow<String?>(null)
+    val syncStatusMessage: StateFlow<String?> = _syncStatusMessage.asStateFlow()
+
+    private val _currentLanguage = MutableStateFlow(AppLanguage.BANGLA)
+    private val syncMutex = Mutex()
     private var followUpJob: Job? = null
+
+    init {
+        // Automatically process queued offline photos as soon as connectivity returns
+        viewModelScope.launch {
+            combine(isOnline, pendingScans) { online, queue -> online to queue }
+                .collect { (online, queue) ->
+                    if (online && queue.isNotEmpty() && !syncMutex.isLocked) {
+                        syncPendingScansInternal(_currentLanguage.value)
+                    }
+                }
+        }
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        _currentLanguage.value = language
+    }
 
     fun selectCrop(cropType: CropType) {
         _selectedCrop.value = cropType
@@ -127,18 +181,33 @@ class MainViewModel(
         _actionError.value = null
     }
 
+    fun clearSyncStatusMessage() {
+        _syncStatusMessage.value = null
+    }
+
     fun analyzeCropPhoto(
         bitmap: Bitmap,
         cropType: CropType,
         selectedFarm: FarmRecord?,
         language: AppLanguage
     ) {
+        _currentLanguage.value = language
         followUpJob?.cancel()
         _followUpState.value = FollowUpUiState.Idle
         _diagnosisState.value = DiagnosisUiState.Analyzing
         val strings = stringsFor(language)
 
         viewModelScope.launch {
+            if (!networkMonitor.checkCurrentlyOnline()) {
+                handleOfflinePreliminaryCheck(
+                    bitmap = bitmap,
+                    cropType = cropType,
+                    selectedFarm = selectedFarm,
+                    language = language
+                )
+                return@launch
+            }
+
             val result = aiRepository.diagnoseCropImage(
                 bitmap = bitmap,
                 cropType = cropType,
@@ -171,11 +240,124 @@ class MainViewModel(
                     )
                 },
                 onFailure = { error ->
-                    _diagnosisState.value = DiagnosisUiState.Error(
-                        error.localizedMessage ?: strings.errorGeneric
-                    )
+                    if (!networkMonitor.checkCurrentlyOnline() || aiRepository.isLikelyNetworkError(error)) {
+                        handleOfflinePreliminaryCheck(
+                            bitmap = bitmap,
+                            cropType = cropType,
+                            selectedFarm = selectedFarm,
+                            language = language
+                        )
+                    } else {
+                        _diagnosisState.value = DiagnosisUiState.Error(
+                            error.localizedMessage ?: strings.errorGeneric
+                        )
+                    }
                 }
             )
+        }
+    }
+
+    private suspend fun handleOfflinePreliminaryCheck(
+        bitmap: Bitmap,
+        cropType: CropType,
+        selectedFarm: FarmRecord?,
+        language: AppLanguage
+    ) {
+        val report = offlineAnalyzer.analyze(bitmap = bitmap, cropType = cropType)
+        val queuedItem = runCatching {
+            pendingQueue.enqueue(
+                userId = currentUserId,
+                bitmap = bitmap,
+                cropType = cropType,
+                farmId = selectedFarm?.id,
+                farmName = selectedFarm?.name,
+                language = language
+            )
+        }.getOrNull()
+
+        _diagnosisState.value = DiagnosisUiState.OfflineQueued(
+            cropType = cropType,
+            farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
+            report = report,
+            pendingItemId = queuedItem?.id,
+            savedLocally = queuedItem != null
+        )
+    }
+
+    fun refineOfflineSymptom(profile: VisualSymptomProfile) {
+        val current = _diagnosisState.value as? DiagnosisUiState.OfflineQueued ?: return
+        val updatedReport = offlineAnalyzer.rematchWithProfile(current.report, profile)
+        _diagnosisState.value = current.copy(report = updatedReport)
+    }
+
+    fun syncPendingNow(language: AppLanguage) {
+        _currentLanguage.value = language
+        viewModelScope.launch {
+            syncPendingScansInternal(language)
+        }
+    }
+
+    private suspend fun syncPendingScansInternal(fallbackLanguage: AppLanguage) {
+        if (!networkMonitor.checkCurrentlyOnline()) return
+        syncMutex.withLock {
+            val items = pendingScans.value
+            if (items.isEmpty()) return@withLock
+
+            _isSyncingPending.value = true
+            var syncedCount = 0
+            try {
+                for (item in items) {
+                    if (!networkMonitor.checkCurrentlyOnline()) break
+                    val bitmap = pendingQueue.loadBitmap(item.imagePath)
+                    if (bitmap == null) {
+                        pendingQueue.remove(item.id)
+                        continue
+                    }
+                    val itemLang = AppLanguage.fromCode(item.languageCode)
+                    val strings = stringsFor(itemLang)
+                    val result = aiRepository.diagnoseCropImage(
+                        bitmap = bitmap,
+                        cropType = item.cropType,
+                        language = itemLang
+                    )
+                    result.fold(
+                        onSuccess = { diagnosis ->
+                            val draftScan = ScanRecord(
+                                userId = currentUserId,
+                                cropType = item.cropType.wireName,
+                                cropDisplayName = item.cropType.label(strings),
+                                farmId = item.farmId,
+                                farmName = item.farmName,
+                                diseaseName = diagnosis.diseaseName,
+                                scientificName = diagnosis.scientificName,
+                                healthStatus = diagnosis.healthStatus.wireName,
+                                confidencePercent = diagnosis.confidencePercent.toLong(),
+                                summary = diagnosis.summary,
+                                symptoms = diagnosis.symptoms,
+                                immediateActions = diagnosis.immediateActions,
+                                preventionTips = diagnosis.preventionTips,
+                                languageCode = itemLang.code
+                            )
+                            val saveResult = repository.saveScan(currentUserId, draftScan)
+                            if (saveResult.isSuccess) {
+                                pendingQueue.remove(item.id)
+                                syncedCount++
+                            } else {
+                                pendingQueue.updateError(item.id, saveResult.exceptionOrNull()?.message)
+                            }
+                        },
+                        onFailure = { error ->
+                            pendingQueue.updateError(item.id, error.localizedMessage)
+                        }
+                    )
+                }
+                if (syncedCount > 0) {
+                    val msgTemplate = stringsFor(fallbackLanguage).pendingSyncSuccessMsg
+                    _syncStatusMessage.value = String.format(msgTemplate, syncedCount)
+                }
+            } finally {
+                _isSyncingPending.value = false
+            }
         }
     }
 

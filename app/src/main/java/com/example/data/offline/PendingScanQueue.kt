@@ -1,0 +1,182 @@
+package com.example.data.offline
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Log
+import com.example.data.model.CropType
+import com.example.i18n.AppLanguage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+data class PendingScanItem(
+    val id: String,
+    val userId: String,
+    val imagePath: String,
+    val cropType: CropType,
+    val farmId: String?,
+    val farmName: String?,
+    val languageCode: String,
+    val createdAtMillis: Long,
+    val lastError: String? = null
+)
+
+class PendingScanQueue(context: Context) {
+
+    private val queueDir = File(context.applicationContext.filesDir, "pending_scans").apply { mkdirs() }
+    private val manifestFile = File(queueDir, "queue.json")
+    private val mutex = Mutex()
+    private val itemsFlow = MutableStateFlow<List<PendingScanItem>>(readManifestSync())
+
+    fun observePending(userId: String): Flow<List<PendingScanItem>> =
+        itemsFlow.map { list ->
+            list.filter { it.userId == userId }
+                .sortedBy { it.createdAtMillis }
+        }
+
+    suspend fun enqueue(
+        userId: String,
+        bitmap: Bitmap,
+        cropType: CropType,
+        farmId: String?,
+        farmName: String?,
+        language: AppLanguage
+    ): PendingScanItem = withContext(Dispatchers.IO) {
+        val id = UUID.randomUUID().toString()
+        val imageFile = File(queueDir, "$id.jpg")
+        val scaled = scaleBitmap(bitmap, maxDim = 1024)
+        FileOutputStream(imageFile).use { out ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        }
+        val item = PendingScanItem(
+            id = id,
+            userId = userId,
+            imagePath = imageFile.absolutePath,
+            cropType = cropType,
+            farmId = farmId?.takeIf { it.isNotBlank() },
+            farmName = farmName?.takeIf { it.isNotBlank() },
+            languageCode = language.code,
+            createdAtMillis = System.currentTimeMillis(),
+            lastError = null
+        )
+        mutex.withLock {
+            val updated = itemsFlow.value + item
+            writeManifestSync(updated)
+            itemsFlow.value = updated
+        }
+        item
+    }
+
+    suspend fun remove(id: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = itemsFlow.value
+            val target = current.firstOrNull { it.id == id }
+            if (target != null) {
+                runCatching { File(target.imagePath).delete() }
+            }
+            val updated = current.filterNot { it.id == id }
+            writeManifestSync(updated)
+            itemsFlow.value = updated
+        }
+    }
+
+    suspend fun updateError(id: String, error: String?) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val updated = itemsFlow.value.map { item ->
+                if (item.id == id) item.copy(lastError = error) else item
+            }
+            writeManifestSync(updated)
+            itemsFlow.value = updated
+        }
+    }
+
+    suspend fun loadBitmap(imagePath: String): Bitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = File(imagePath)
+            if (!file.exists()) return@withContext null
+            BitmapFactory.decodeFile(file.absolutePath)
+        }.getOrNull()
+    }
+
+    private fun readManifestSync(): List<PendingScanItem> {
+        return try {
+            if (!manifestFile.exists()) return emptyList()
+            val text = manifestFile.readText()
+            if (text.isBlank()) return emptyList()
+            val array = JSONArray(text)
+            val result = mutableListOf<PendingScanItem>()
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("id")
+                val userId = obj.optString("userId")
+                val imagePath = obj.optString("imagePath")
+                if (id.isBlank() || userId.isBlank() || imagePath.isBlank()) continue
+                if (!File(imagePath).exists()) continue
+                result.add(
+                    PendingScanItem(
+                        id = id,
+                        userId = userId,
+                        imagePath = imagePath,
+                        cropType = CropType.fromWire(obj.optString("cropType")),
+                        farmId = obj.optString("farmId").takeIf { it.isNotBlank() },
+                        farmName = obj.optString("farmName").takeIf { it.isNotBlank() },
+                        languageCode = obj.optString("languageCode", AppLanguage.BANGLA.code),
+                        createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis()),
+                        lastError = obj.optString("lastError").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+            result
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed reading pending scans manifest", e)
+            emptyList()
+        }
+    }
+
+    private fun writeManifestSync(items: List<PendingScanItem>) {
+        try {
+            val array = JSONArray()
+            items.forEach { item ->
+                val obj = JSONObject().apply {
+                    put("id", item.id)
+                    put("userId", item.userId)
+                    put("imagePath", item.imagePath)
+                    put("cropType", item.cropType.wireName)
+                    put("farmId", item.farmId.orEmpty())
+                    put("farmName", item.farmName.orEmpty())
+                    put("languageCode", item.languageCode)
+                    put("createdAtMillis", item.createdAtMillis)
+                    put("lastError", item.lastError.orEmpty())
+                }
+                array.put(obj)
+            }
+            manifestFile.writeText(array.toString())
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed writing pending scans manifest", e)
+        }
+    }
+
+    private fun scaleBitmap(source: Bitmap, maxDim: Int): Bitmap {
+        val width = source.width
+        val height = source.height
+        if (width <= maxDim && height <= maxDim) return source
+        val ratio = minOf(maxDim.toFloat() / width, maxDim.toFloat() / height)
+        val targetW = (width * ratio).toInt().coerceAtLeast(1)
+        val targetH = (height * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+    }
+
+    private companion object {
+        const val TAG = "PendingScanQueue"
+    }
+}

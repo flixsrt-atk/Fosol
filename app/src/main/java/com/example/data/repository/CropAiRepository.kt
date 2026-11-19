@@ -76,9 +76,12 @@ class CropAiRepository {
                 CropType.RICE -> "Rice / Paddy (ধান - Boro, Aman, or Aus leaf, stem, or panicle)"
                 CropType.WHEAT -> "Wheat (গম - leaf, stem, or spike)"
                 CropType.POTATO -> "Potato (আলু - foliage or tuber)"
-                CropType.VEGETABLES -> "Vegetables (শাকসবজি - e.g., tomato, brinjal/eggplant, chili, okra, or cucurbits)"
-                CropType.BANANA -> "Banana or Tropical Fruit (কলা, আম বা পেঁপে - leaf or fruit)"
-                CropType.OTHER -> "Bangladeshi field crop (e.g., jute, mustard, maize, pulse, or fruit)"
+                CropType.CHILI -> "Chili / Pepper (মরিচ - green/red chili leaves, curled shoots, or pods)"
+                CropType.VEGETABLES -> "Vegetables (শাকসবজি - e.g., tomato, brinjal/eggplant, bottle gourd, cucumber, bitter gourd, okra)"
+                CropType.JUTE -> "Jute & Mustard (পাট ও সরিষা - jute stem/leaves or mustard foliage/pods)"
+                CropType.MANGO -> "Mango & Litchi (আম ও লিচু - leaves, panicles/blossoms, or developing fruit)"
+                CropType.BANANA -> "Banana & Papaya (কলা ও পেঁপে - leaf or fruit)"
+                CropType.OTHER -> "Bangladeshi local field crop (e.g., maize, lentil, pulse, betel leaf, or fruit)"
             }
             val langInstruction = if (language == AppLanguage.BANGLA) {
                 "Respond strictly in natural, easy-to-understand Bangla (বাংলা) suitable for Bangladeshi rural farmers (except scientificName in Latin). Keep sentences short and practical."
@@ -132,6 +135,25 @@ class CropAiRepository {
         } catch (e: Exception) {
             Log.e(TAG, "Crop diagnosis failed", e)
             Result.failure(e)
+        }
+    }
+
+    fun isLikelyNetworkError(throwable: Throwable): Boolean {
+        return generateSequence(throwable) { it.cause }.any { cause ->
+            val name = cause.javaClass.simpleName.lowercase()
+            val msg = cause.message.orEmpty().lowercase()
+            cause is java.io.IOException ||
+                cause is TimeoutCancellationException ||
+                name.contains("network") ||
+                name.contains("timeout") ||
+                name.contains("unknownhost") ||
+                msg.contains("unable to resolve host") ||
+                msg.contains("failed to connect") ||
+                msg.contains("network") ||
+                msg.contains("offline") ||
+                msg.contains("timed out") ||
+                msg.contains("timeout") ||
+                msg.contains("unavailable")
         }
     }
 

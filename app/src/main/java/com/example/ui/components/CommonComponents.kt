@@ -15,13 +15,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.EnergySavingsLeaf
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -29,22 +31,30 @@ import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Grass
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.MedicalServices
+import androidx.compose.material.icons.rounded.Park
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Yard
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,8 +70,11 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.CropType
+import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.HealthStatus
 import com.example.data.model.ScanRecord
+import com.example.data.model.VisualSymptomProfile
+import com.example.data.offline.OfflinePreliminaryReport
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.StatusHealthyBg
@@ -138,13 +151,148 @@ private fun LanguageOptionChip(
     }
 }
 
+@Composable
+fun NetworkStatusPill(
+    isOnline: Boolean,
+    pendingCount: Int,
+    isSyncing: Boolean,
+    strings: UiStrings,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = when {
+        isSyncing -> MaterialTheme.colorScheme.secondaryContainer
+        isOnline -> StatusHealthyBg
+        else -> StatusMildBg
+    }
+    val fgColor = when {
+        isSyncing -> MaterialTheme.colorScheme.onSecondaryContainer
+        isOnline -> StatusHealthyFg
+        else -> StatusMildFg
+    }
+    val icon = when {
+        isSyncing -> Icons.Rounded.Sync
+        isOnline -> Icons.Rounded.CloudDone
+        else -> Icons.Rounded.CloudOff
+    }
+    val label = buildString {
+        append(if (isOnline) strings.networkOnlineBadge else strings.networkOfflineBadge)
+        if (pendingCount > 0) {
+            append(" • $pendingCount")
+        }
+    }
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(50),
+        modifier = modifier.testTag("network_status_pill")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = fgColor,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = fgColor,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun PendingSyncBanner(
+    pendingCount: Int,
+    isSyncing: Boolean,
+    isOnline: Boolean,
+    strings: UiStrings,
+    onSyncNow: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = if (isOnline) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+        shape = RoundedCornerShape(18.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("pending_sync_banner")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (isSyncing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudQueue,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isSyncing) {
+                            strings.pendingSyncInProgress
+                        } else {
+                            String.format(strings.pendingSyncBannerTitle, pendingCount)
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = strings.pendingSyncBannerSub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (isOnline && !isSyncing) {
+                    OutlinedButton(
+                        onClick = onSyncNow,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("pending_sync_now_button")
+                    ) {
+                        Text(strings.pendingSyncNowButton)
+                    }
+                }
+            }
+        }
+    }
+}
+
 fun cropIconFor(cropType: CropType): ImageVector = when (cropType) {
     CropType.RICE -> Icons.Rounded.Grass
     CropType.WHEAT -> Icons.Rounded.Grain
     CropType.POTATO -> Icons.Rounded.Spa
+    CropType.CHILI -> Icons.Rounded.LocalFireDepartment
     CropType.VEGETABLES -> Icons.Rounded.Eco
+    CropType.JUTE -> Icons.Rounded.Park
+    CropType.MANGO -> Icons.Rounded.Yard
     CropType.BANANA -> Icons.Rounded.EnergySavingsLeaf
     CropType.OTHER -> Icons.Rounded.LocalFlorist
+}
+
+fun VisualSymptomProfile.label(strings: UiStrings): String = when (this) {
+    VisualSymptomProfile.DARK_SPOTS -> strings.symptomDarkSpots
+    VisualSymptomProfile.YELLOWING -> strings.symptomYellowing
+    VisualSymptomProfile.WHITE_MOLD -> strings.symptomWhiteMold
+    VisualSymptomProfile.LEAF_CURL -> strings.symptomLeafCurl
 }
 
 @Composable
@@ -188,6 +336,327 @@ fun formatTimestamp(date: Date?, language: AppLanguage): String {
     if (date == null) return ""
     val locale = if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
     return SimpleDateFormat("dd MMM, hh:mm a", locale).format(date)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun OfflinePreliminaryCard(
+    report: OfflinePreliminaryReport,
+    cropType: CropType,
+    farmName: String?,
+    savedLocally: Boolean,
+    strings: UiStrings,
+    language: AppLanguage,
+    onSelectSymptom: (VisualSymptomProfile) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        if (savedLocally) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("offline_queued_badge")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudQueue,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = strings.offlineQueuedBadge,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+
+        // Measured Color Ratio Card
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Science,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column {
+                        Text(
+                            text = strings.offlineTriageTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = buildString {
+                                append(cropType.label(strings))
+                                if (!farmName.isNullOrBlank()) {
+                                    append(" • ")
+                                    append(farmName)
+                                }
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                Text(
+                    text = strings.offlineTriageSubtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    text = strings.offlineMetricsTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+
+                ColorRatioRow(
+                    label = strings.offlineMetricGreen,
+                    percent = report.greenHealthyPct,
+                    barColor = StatusHealthyFg
+                )
+                ColorRatioRow(
+                    label = strings.offlineMetricYellow,
+                    percent = report.yellowChlorosisPct,
+                    barColor = StatusMildFg
+                )
+                ColorRatioRow(
+                    label = strings.offlineMetricDark,
+                    percent = report.darkLesionPct,
+                    barColor = StatusSevereFg
+                )
+                ColorRatioRow(
+                    label = strings.offlineMetricWhite,
+                    percent = report.whiteMoldPct,
+                    barColor = MaterialTheme.colorScheme.secondary
+                )
+
+                if (report.lowLightWarning) {
+                    Surface(
+                        color = StatusMildBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = strings.offlineLowLightHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StatusMildFg,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Interactive Symptom Refinement
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = strings.offlineSymptomFilterLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    VisualSymptomProfile.entries.forEach { profile ->
+                        FilterChip(
+                            selected = report.activeProfile == profile,
+                            onClick = { onSelectSymptom(profile) },
+                            label = { Text(profile.label(strings)) },
+                            modifier = Modifier.testTag("offline_symptom_${profile.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+
+        // Matched Local Guides
+        Text(
+            text = strings.offlineMatchedGuidesTitle,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+
+        report.matchedGuides.forEach { entry ->
+            DiseaseGuideCard(
+                entry = entry,
+                language = language,
+                strings = strings
+            )
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = strings.offlineWillAutoSyncNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorRatioRow(
+    label: String,
+    percent: Int,
+    barColor: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "$percent%",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = barColor
+            )
+        }
+        LinearProgressIndicator(
+            progress = { (percent / 100f).coerceIn(0f, 1f) },
+            color = barColor,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(50))
+        )
+    }
+}
+
+@Composable
+fun DiseaseGuideCard(
+    entry: DiseaseGuideEntry,
+    language: AppLanguage,
+    strings: UiStrings,
+    modifier: Modifier = Modifier
+) {
+    val isBn = language == AppLanguage.BANGLA
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("guide_card_${entry.id}")
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = cropIconFor(entry.cropType),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isBn) entry.cropLabelBn else entry.cropLabelEn,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                HealthStatusBadge(status = entry.severity, strings = strings)
+            }
+
+            Text(
+                text = if (isBn) entry.titleBn else entry.titleEn,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = entry.scientificName,
+                style = MaterialTheme.typography.bodyMedium,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = strings.guideSymptomsLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (isBn) entry.symptomsBn else entry.symptomsEn,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = strings.guideControlLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = if (isBn) entry.controlBn else entry.controlEn,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

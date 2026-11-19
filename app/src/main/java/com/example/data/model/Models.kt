@@ -12,7 +12,10 @@ enum class CropType(val wireName: String) {
     RICE("RICE"),
     WHEAT("WHEAT"),
     POTATO("POTATO"),
+    CHILI("CHILI"),
     VEGETABLES("VEGETABLES"),
+    JUTE("JUTE"),
+    MANGO("MANGO"),
     BANANA("BANANA"),
     OTHER("OTHER");
 
@@ -20,7 +23,10 @@ enum class CropType(val wireName: String) {
         RICE -> strings.cropRice
         WHEAT -> strings.cropWheat
         POTATO -> strings.cropPotato
+        CHILI -> strings.cropChili
         VEGETABLES -> strings.cropVegetables
+        JUTE -> strings.cropJute
+        MANGO -> strings.cropMango
         BANANA -> strings.cropBanana
         OTHER -> strings.cropOther
     }
@@ -29,7 +35,10 @@ enum class CropType(val wireName: String) {
         RICE -> strings.cropTipRice
         WHEAT -> strings.cropTipWheat
         POTATO -> strings.cropTipPotato
+        CHILI -> strings.cropTipChili
         VEGETABLES -> strings.cropTipVegetables
+        JUTE -> strings.cropTipJute
+        MANGO -> strings.cropTipMango
         BANANA -> strings.cropTipBanana
         OTHER -> strings.cropTipOther
     }
@@ -55,6 +64,13 @@ enum class HealthStatus(val wireName: String) {
         fun fromWire(raw: String?): HealthStatus =
             entries.firstOrNull { it.wireName == raw } ?: MILD
     }
+}
+
+enum class VisualSymptomProfile {
+    DARK_SPOTS,
+    YELLOWING,
+    WHITE_MOLD,
+    LEAF_CURL
 }
 
 @Keep
@@ -157,6 +173,7 @@ data class DiseaseGuideEntry(
     val id: String,
     val cropType: CropType,
     val severity: HealthStatus,
+    val visualProfile: VisualSymptomProfile,
     val titleBn: String,
     val titleEn: String,
     val scientificName: String,
@@ -174,6 +191,7 @@ object AgronomyGuideCatalog {
             id = "rice_blast",
             cropType = CropType.RICE,
             severity = HealthStatus.SEVERE,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
             titleBn = "ধানের ব্লাস্ট ও গিঁট পচা রোগ",
             titleEn = "Rice Blast & Neck Blast",
             scientificName = "Pyricularia oryzae",
@@ -181,13 +199,14 @@ object AgronomyGuideCatalog {
             cropLabelEn = "Rice",
             symptomsBn = "পাতায় চোখের আকৃতির ছাই রঙের দাগ দেখা যায় যার চারপাশ বাদামি; শীষের গোড়া কালো হয়ে চিটা হতে পারে।",
             symptomsEn = "Diamond/eye-shaped gray-centered lesions with brown margins on leaves; blackened panicle necks cause empty grains.",
-            controlBn = "ইউরিয়া সার কমিয়ে সুষম পটাশ দিন, জমিতে ২-৩ ইঞ্চি পানি ধরে রাখুন এবং প্রাথমিক অবস্থায় অনুমোদিত ছত্রাকনাশক স্প্রে করুন।",
-            controlEn = "Reduce excess urea, apply balanced potash, maintain standing water, and spray approved fungicides at early onset."
+            controlBn = "ইউরিয়া সার কমিয়ে সুষম পটাশ দিন, জমিতে ২-৩ ইঞ্চি পানি ধরে রাখুন এবং প্রাথমিক অবস্থায় ট্রাইসাইক্লাজল গ্রুপের ছত্রাকনাশক স্প্রে করুন।",
+            controlEn = "Reduce excess urea, apply balanced potash, maintain standing water, and spray recommended fungicides at early onset."
         ),
         DiseaseGuideEntry(
             id = "rice_blb",
             cropType = CropType.RICE,
             severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.YELLOWING,
             titleBn = "ধানের পাতা পোড়া (বিএলবি) রোগ",
             titleEn = "Rice Bacterial Leaf Blight",
             scientificName = "Xanthomonas oryzae pv. oryzae",
@@ -199,9 +218,25 @@ object AgronomyGuideCatalog {
             controlEn = "Pause nitrogen top-dressing, apply extra potassium, and drain stagnant flood water after heavy wind or rain."
         ),
         DiseaseGuideEntry(
+            id = "rice_sheath_blight",
+            cropType = CropType.RICE,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
+            titleBn = "ধানের খোলপচা রোগ",
+            titleEn = "Rice Sheath Blight",
+            scientificName = "Rhizoctonia solani",
+            cropLabelBn = "ধান",
+            cropLabelEn = "Rice",
+            symptomsBn = "পানির স্তরের কাছে ধানের খোলে সবুজাভ-ধূসর দাগ পড়ে যা পরে বাদামি কিনারাসহ বড় ছোপে পরিণত হয়।",
+            symptomsEn = "Greenish-gray water-soaked lesions on lower leaf sheaths near water line turning into large brown-bordered blotches.",
+            controlBn = "অতিরিক্ত ঘন রোপণ ও ইউরিয়া এড়িয়ে চলুন, আইল পরিষ্কার রাখুন এবং প্রাথমিক অবস্থায় অনুমোদিত ছত্রাকনাশক দিন।",
+            controlEn = "Avoid excessive planting density and nitrogen, keep bunds weed-free, and apply recommended fungicide early."
+        ),
+        DiseaseGuideEntry(
             id = "wheat_blast",
             cropType = CropType.WHEAT,
             severity = HealthStatus.SEVERE,
+            visualProfile = VisualSymptomProfile.WHITE_MOLD,
             titleBn = "গমের ব্লাস্ট রোগ",
             titleEn = "Wheat Blast",
             scientificName = "Magnaporthe oryzae Triticum",
@@ -216,6 +251,7 @@ object AgronomyGuideCatalog {
             id = "potato_late_blight",
             cropType = CropType.POTATO,
             severity = HealthStatus.SEVERE,
+            visualProfile = VisualSymptomProfile.WHITE_MOLD,
             titleBn = "আলুর মড়ক বা নাবী ধসা রোগ",
             titleEn = "Potato Late Blight",
             scientificName = "Phytophthora infestans",
@@ -227,9 +263,40 @@ object AgronomyGuideCatalog {
             controlEn = "Reduce irrigation during foggy cold spells, spray recommended blight fungicides promptly, and rogue infected plants."
         ),
         DiseaseGuideEntry(
+            id = "chili_leaf_curl",
+            cropType = CropType.CHILI,
+            severity = HealthStatus.SEVERE,
+            visualProfile = VisualSymptomProfile.LEAF_CURL,
+            titleBn = "মরিচের পাতা কোঁকড়ানো রোগ",
+            titleEn = "Chili Leaf Curl Virus",
+            scientificName = "Begomovirus (Whitefly / Thrips vector)",
+            cropLabelBn = "মরিচ",
+            cropLabelEn = "Chili",
+            symptomsBn = "মরিচের কচি পাতা ওপর বা নিচের দিকে নৌকার মতো কুঁকড়ে যায়, পাতা ছোট ও হলদেটে হয়ে ফুল-ফল ঝরে পড়ে।",
+            symptomsEn = "Young chili leaves curl upward or downward, become puckered and yellowish, with stunted growth and flower drop.",
+            controlBn = "সাদা মাছি ও থ্রিপস দমনে হলুদ আঠালো ফাঁদ ও নিম তেল (৫ মিলি/লিটার) স্প্রে করুন এবং মারাত্মক আক্রান্ত গাছ তুলে পুঁতে দিন।",
+            controlEn = "Control whiteflies/thrips with yellow sticky traps and neem oil spray, and rogue severely infected plants early."
+        ),
+        DiseaseGuideEntry(
+            id = "chili_anthracnose",
+            cropType = CropType.CHILI,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
+            titleBn = "মরিচের অ্যানথ্রাকনোজ ও ডগা মরা রোগ",
+            titleEn = "Chili Anthracnose & Dieback",
+            scientificName = "Colletotrichum capsici",
+            cropLabelBn = "মরিচ",
+            cropLabelEn = "Chili",
+            symptomsBn = "পাকা বা কাঁচা মরিচের গায়ে দেবে যাওয়া কালচে-বাদামি গোল দাগ পড়ে এবং ডগা ওপর থেকে নিচের দিকে শুকিয়ে মরে।",
+            symptomsEn = "Sunken dark brown circular lesions on chili pods and dieback of tender twigs starting from the tip.",
+            controlBn = "আক্রান্ত মরিচ ও শুকনো ডগা কেটে ধ্বংস করুন, জমিতে পানি নিষ্কাশন ঠিক রাখুন ও কপার বা অনুমোদিত ছত্রাকনাশক স্প্রে করুন।",
+            controlEn = "Prune and destroy infected pods and twigs, improve drainage, and apply approved copper-based fungicide."
+        ),
+        DiseaseGuideEntry(
             id = "vegetable_early_blight",
             cropType = CropType.VEGETABLES,
             severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
             titleBn = "টমেটো ও বেগুনের আগাম ধসা রোগ",
             titleEn = "Tomato & Brinjal Early Blight",
             scientificName = "Alternaria solani",
@@ -241,16 +308,62 @@ object AgronomyGuideCatalog {
             controlEn = "Prune and destroy lower infected leaves, avoid overhead watering, and use mulch to prevent soil splash."
         ),
         DiseaseGuideEntry(
+            id = "cucurbit_mildew",
+            cropType = CropType.VEGETABLES,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.WHITE_MOLD,
+            titleBn = "লাউ, শসা ও কুমড়ার পাউডারি মিলডিউ",
+            titleEn = "Cucurbit Powdery & Downy Mildew",
+            scientificName = "Podosphaera xanthii",
+            cropLabelBn = "শাকসবজি",
+            cropLabelEn = "Vegetables",
+            symptomsBn = "পাতার ওপর সাদা আটার গুঁড়োর মতো আস্তরণ বা হলদে কোণাকৃতি দাগ পড়ে এবং পাতা শুকিয়ে যায়।",
+            symptomsEn = "White powdery flour-like patches or yellow angular spots on gourd, cucumber, and pumpkin leaves.",
+            controlBn = "আক্রান্ত পুরোনো পাতা সরিয়ে ফেলুন, মাচায় আলো-বাতাস চলাচল বাড়ান ও প্রয়োজনে সালফার/অনুমোদিত ছত্রাকনাশক স্প্রে করুন।",
+            controlEn = "Remove heavily affected older leaves, improve trellis airflow, and apply sulfur or approved fungicide if spreading."
+        ),
+        DiseaseGuideEntry(
+            id = "jute_stem_rot",
+            cropType = CropType.JUTE,
+            severity = HealthStatus.SEVERE,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
+            titleBn = "পাটের কাণ্ড পচা রোগ",
+            titleEn = "Jute Stem Rot",
+            scientificName = "Macrophomina phaseolina",
+            cropLabelBn = "পাট ও সরিষা",
+            cropLabelEn = "Jute & Mustard",
+            symptomsBn = "পাটের কাণ্ডে কালচে লম্বা দাগ পড়ে, ছাল পচে ফেটে যায় এবং গাছ গোড়া থেকে ভেঙে পড়ে।",
+            symptomsEn = "Dark necrotic streaks on jute stems causing bark shredding, rotting, and plant lodging.",
+            controlBn = "জমিতে অতিরিক্ত পানি জমতে দেবেন না, আক্রান্ত গাছ তুলে ফেলুন ও শোধিত বীজ ব্যবহার করুন।",
+            controlEn = "Drain stagnant water, uproot diseased plants early, and use treated certified seed in the next season."
+        ),
+        DiseaseGuideEntry(
+            id = "mango_anthracnose",
+            cropType = CropType.MANGO,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
+            titleBn = "আমের অ্যানথ্রাকনোজ ও হপার পোকা",
+            titleEn = "Mango Anthracnose & Hopper",
+            scientificName = "Colletotrichum gloeosporioides",
+            cropLabelBn = "আম ও লিচু",
+            cropLabelEn = "Mango & Litchi",
+            symptomsBn = "কচি পাতা ও মুকুলে কালো দাগ পড়ে ও মুকুল শুকিয়ে ঝরে যায়; হপার পোকার আঠালো রসে কালো ছত্রাক জমে।",
+            symptomsEn = "Black necrotic spots on young leaves and blossoms causing flower drop; sticky honeydew from hoppers causes sooty mold.",
+            controlBn = "মরা ডালপালা ছাঁটাই করুন, মুকুল আসার পর ও গুটি বাঁধার সময় অনুমোদিত ছত্রাকনাশক ও বালাইনাশক স্প্রে করুন।",
+            controlEn = "Prune dead twigs for canopy light, and apply recommended blossom sprays at panicle emergence and fruit set."
+        ),
+        DiseaseGuideEntry(
             id = "banana_sigatoka",
             cropType = CropType.BANANA,
             severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.YELLOWING,
             titleBn = "কলার কালো সিগাটোকা দাগ রোগ",
             titleEn = "Banana Black Sigatoka",
             scientificName = "Pseudocercospora fijiensis",
-            cropLabelBn = "কলা ও ফল",
-            cropLabelEn = "Banana & Fruit",
-            symptomsBn = "পাতার শিরার সমান্তরালে ছোট লালচে-বাদামি রেখা শুরু হয়ে বড় কালচে দাগে রূপ নেয় ও পাতা শুকিয়ে যায়।",
-            symptomsEn = "Tiny reddish-brown streaks parallel to leaf veins turn into dark necrotic patches that dry out leaves.",
+            cropLabelBn = "কলা ও পেঁপে",
+            cropLabelEn = "Banana & Papaya",
+            symptomsBn = "পাতার শিরার সমান্তরালে ছোট লালচে-বাদামি রেখা শুরু হয়ে বড় কালচে ও হলুদ দাগে রূপ নেয় ও পাতা শুকিয়ে যায়।",
+            symptomsEn = "Tiny reddish-brown streaks parallel to leaf veins turn into dark necrotic patches with yellow halos.",
             controlBn = "শুকনো বা আক্রান্ত পাতার অংশ কেটে সরিয়ে ফেলুন, বাগানে পানি নিষ্কাশন ঠিক রাখুন এবং পর্যাপ্ত দূরত্ব বজায় রাখুন।",
             controlEn = "De-leaf heavily infected tissue, ensure good field drainage, and maintain proper plant spacing."
         )

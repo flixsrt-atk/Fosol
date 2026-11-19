@@ -30,7 +30,7 @@ service cloud.firestore {
       return data.userId is string && data.userId == userId &&
              data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
              data.location is string && data.location.size() <= 100 &&
-             data.primaryCrop in ['RICE', 'WHEAT', 'POTATO', 'VEGETABLES', 'BANANA', 'OTHER'] &&
+             data.primaryCrop in ['RICE', 'WHEAT', 'POTATO', 'CHILI', 'VEGETABLES', 'JUTE', 'MANGO', 'BANANA', 'OTHER'] &&
              data.plotCount is int && data.plotCount >= 1 && data.plotCount <= 100 &&
              data.notes is string && data.notes.size() <= 300 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -39,7 +39,7 @@ service cloud.firestore {
 
     function isValidScan(data, userId) {
       return data.userId is string && data.userId == userId &&
-             data.cropType in ['RICE', 'WHEAT', 'POTATO', 'VEGETABLES', 'BANANA', 'OTHER'] &&
+             data.cropType in ['RICE', 'WHEAT', 'POTATO', 'CHILI', 'VEGETABLES', 'JUTE', 'MANGO', 'BANANA', 'OTHER'] &&
              data.cropDisplayName is string && data.cropDisplayName.size() >= 1 && data.cropDisplayName.size() <= 80 &&
              (!('farmId' in data) || (data.farmId is string && data.farmId.size() <= 128)) &&
              (!('farmName' in data) || (data.farmName is string && data.farmName.size() <= 80)) &&

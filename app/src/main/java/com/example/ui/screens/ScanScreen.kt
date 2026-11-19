@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
@@ -65,9 +66,11 @@ import com.example.R
 import com.example.data.model.CropType
 import com.example.data.model.FarmRecord
 import com.example.data.model.ScanRecord
+import com.example.data.model.VisualSymptomProfile
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
+import com.example.ui.components.OfflinePreliminaryCard
 import com.example.ui.components.cropIconFor
 import com.example.ui.viewmodel.DiagnosisUiState
 import com.example.ui.viewmodel.FollowUpUiState
@@ -78,6 +81,7 @@ import java.io.File
 fun ScanScreen(
     strings: UiStrings,
     language: AppLanguage,
+    isOnline: Boolean,
     selectedCrop: CropType,
     selectedFarmId: String?,
     farmsState: UiState<List<FarmRecord>>,
@@ -86,6 +90,7 @@ fun ScanScreen(
     onSelectCrop: (CropType) -> Unit,
     onSelectFarm: (String?) -> Unit,
     onAnalyzePhoto: (Bitmap, CropType, FarmRecord?) -> Unit,
+    onRefineOfflineSymptom: (VisualSymptomProfile) -> Unit,
     onAskFollowUp: (ScanRecord, String) -> Unit,
     onResetScan: () -> Unit,
     modifier: Modifier = Modifier
@@ -378,7 +383,38 @@ fun ScanScreen(
                                 )
                             }
 
-                            if (bmp != null && diagnosisState !is DiagnosisUiState.Success) {
+                            if (!isOnline) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("scan_offline_notice")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudOff,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = strings.scanOfflineNotice,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (bmp != null &&
+                                diagnosisState !is DiagnosisUiState.Success &&
+                                diagnosisState !is DiagnosisUiState.OfflineQueued
+                            ) {
                                 Button(
                                     onClick = {
                                         onAnalyzePhoto(bmp, selectedCrop, selectedFarm)
@@ -412,7 +448,7 @@ fun ScanScreen(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = strings.scanAnalyzeButton,
+                                            text = if (isOnline) strings.scanAnalyzeButton else strings.scanAnalyzeOfflineButton,
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -479,6 +515,40 @@ fun ScanScreen(
                                     Text(strings.scanRetry)
                                 }
                             }
+                        }
+                    }
+                }
+                is DiagnosisUiState.OfflineQueued -> {
+                    item {
+                        OfflinePreliminaryCard(
+                            report = diagnosisState.report,
+                            cropType = diagnosisState.cropType,
+                            farmName = diagnosisState.farmName,
+                            savedLocally = diagnosisState.savedLocally,
+                            strings = strings,
+                            language = language,
+                            onSelectSymptom = onRefineOfflineSymptom
+                        )
+                    }
+                    item {
+                        OutlinedButton(
+                            onClick = {
+                                capturedBitmap = null
+                                onResetScan()
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("scan_new_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(strings.scanNewScan)
                         }
                     }
                 }
