@@ -7,7 +7,12 @@ import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -17,11 +22,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -109,7 +116,7 @@ fun VoiceOutlinedTextField(
     maxLength: Int? = null,
     showClearButton: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    shape: RoundedCornerShape = RoundedCornerShape(14.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
     testTagPrefix: String = "voice_field"
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -128,11 +135,25 @@ fun VoiceOutlinedTextField(
         onValueChange = { next ->
             onValueChange(if (maxLength != null) next.take(maxLength) else next)
         },
-        label = labelText?.let { text -> { Text(text) } },
-        placeholder = placeholderText?.let { text -> { Text(text) } },
+        textStyle = MaterialTheme.typography.bodyLarge,
+        label = labelText?.let { text ->
+            { Text(text, style = MaterialTheme.typography.labelLarge) }
+        },
+        placeholder = placeholderText?.let { text ->
+            {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                )
+            }
+        },
         leadingIcon = leadingIcon,
         trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(end = 6.dp)
+            ) {
                 if (showClearButton && value.isNotEmpty()) {
                     IconButton(onClick = { onValueChange("") }) {
                         Icon(
@@ -145,14 +166,29 @@ fun VoiceOutlinedTextField(
                     onClick = triggerVoice,
                     modifier = Modifier.testTag("${testTagPrefix}_mic")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Mic,
-                        contentDescription = strings.voiceInputContentDesc,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = strings.voiceInputContentDesc,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+        ),
         singleLine = singleLine,
         maxLines = maxLines,
         keyboardOptions = keyboardOptions,

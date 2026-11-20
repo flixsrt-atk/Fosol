@@ -1,6 +1,10 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -35,11 +40,15 @@ import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LocalFlorist
+import androidx.compose.material.icons.rounded.LocalHospital
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Yard
@@ -48,6 +57,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,17 +75,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.HealthStatus
 import com.example.data.model.ScanRecord
 import com.example.data.model.VisualSymptomProfile
 import com.example.data.offline.OfflinePreliminaryReport
+import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.StatusHealthyBg
@@ -99,7 +114,8 @@ fun LanguageTogglePill(
     Surface(
         shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 0.dp,
         modifier = modifier.testTag("language_toggle_pill")
     ) {
         Row(
@@ -144,10 +160,10 @@ private fun LanguageOptionChip(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = if (selected) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
         )
     }
 }
@@ -185,19 +201,20 @@ fun NetworkStatusPill(
     Surface(
         color = bgColor,
         shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, fgColor.copy(alpha = 0.22f)),
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag("network_status_pill")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             if (isSyncing) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(14.dp),
                     strokeWidth = 2.dp,
                     color = fgColor
                 )
@@ -206,12 +223,12 @@ fun NetworkStatusPill(
                     imageVector = icon,
                     contentDescription = label,
                     tint = fgColor,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = fgColor,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
@@ -419,10 +436,11 @@ fun HealthStatusBadge(
     Surface(
         color = bg,
         shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.22f)),
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -430,7 +448,7 @@ fun HealthStatusBadge(
                 imageVector = icon,
                 contentDescription = status.label(strings),
                 tint = fg,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(18.dp)
             )
             Text(
                 text = status.label(strings),
@@ -494,13 +512,14 @@ fun OfflinePreliminaryCard(
 
         // Measured Color Ratio Card
         Card(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -773,16 +792,17 @@ fun DiseaseGuideCard(
 ) {
     val isBn = language == AppLanguage.BANGLA
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
             .testTag("guide_card_${entry.id}")
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -791,13 +811,13 @@ fun DiseaseGuideCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
                         imageVector = cropIconFor(entry.cropType),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = if (isBn) entry.cropLabelBn else entry.cropLabelEn,
@@ -857,6 +877,9 @@ fun DiagnosisDetailContent(
 ) {
     val status = scan.statusEnum()
     var questionInput by remember { mutableStateOf("") }
+    val savedPhotoBitmap = remember(scan.imageBase64) {
+        ScanImageCodec.decodeFromBase64(scan.imageBase64)
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -888,16 +911,67 @@ fun DiagnosisDetailContent(
             }
         }
 
+        if (savedPhotoBitmap != null) {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_saved_photo_card")
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Image(
+                        bitmap = savedPhotoBitmap.asImageBitmap(),
+                        contentDescription = scan.cropDisplayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(235.dp)
+                    )
+                    Surface(
+                        color = Color(0xCC072A18),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDone,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = strings.scanPhotoSavedServerBadge,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Main Verdict Card
         Card(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -908,7 +982,7 @@ fun DiagnosisDetailContent(
                     if (scan.confidencePercent > 0) {
                         Text(
                             text = "${strings.resultConfidence}: ${scan.confidencePercent}%",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1049,6 +1123,17 @@ fun DiagnosisDetailContent(
             )
         }
 
+        if (!scan.locationLabel.isNullOrBlank() ||
+            !scan.nearbySummary.isNullOrBlank() ||
+            scan.nearbyAgroPlaces.isNotEmpty() ||
+            scan.nearbyHealthcarePlaces.isNotEmpty()
+        ) {
+            NearbySolutionsAndHealthcareCard(
+                scan = scan,
+                strings = strings
+            )
+        }
+
         // Agronomist referral & safety disclaimer
         Surface(
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
@@ -1103,14 +1188,15 @@ fun DiagnosisDetailContent(
         // Interactive Follow-Up AI Advisor
         if (onAskFollowUp != null) {
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1256,54 +1342,55 @@ private fun GuidanceSectionCard(
     numbered: Boolean = false
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(22.dp)
                 )
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
             items.forEachIndexed { index, item ->
                 Row(
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .padding(top = 3.dp)
-                            .size(22.dp)
+                            .padding(top = 2.dp)
+                            .size(26.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (numbered) "${index + 1}" else "•",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
                         text = item,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
@@ -1312,3 +1399,336 @@ private fun GuidanceSectionCard(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NearbySolutionsAndHealthcareCard(
+    scan: ScanRecord,
+    strings: UiStrings
+) {
+    val context = LocalContext.current
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("diagnosis_nearby_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocationOn,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.nearbyCardTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (!scan.locationLabel.isNullOrBlank()) {
+                        Text(
+                            text = "${strings.nearbyLocationAreaLabel}: ${scan.locationLabel}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            if (!scan.nearbySummary.isNullOrBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = strings.nearbyAdvisoryLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = scan.nearbySummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+            // Agro / Pesticide / Solution Suppliers Section
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Storefront,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = strings.nearbyAgroSupplyTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                if (scan.nearbyAgroPlaces.isNotEmpty()) {
+                    scan.nearbyAgroPlaces.forEach { raw ->
+                        NearbyPlaceRow(
+                            raw = raw,
+                            icon = Icons.Rounded.Storefront,
+                            tint = MaterialTheme.colorScheme.primary,
+                            openInMapsLabel = strings.openInMapsLabel,
+                            onOpenMaps = { place ->
+                                openMapsPin(context, place.displayText, place.latitude, place.longitude)
+                            }
+                        )
+                    }
+                } else {
+                    Text(
+                        text = strings.nearbyAgroNoneMapped,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val areaQuery = listOfNotNull(
+                                "pesticide fertilizer agriculture shop",
+                                scan.locationLabel?.takeIf { it.isNotBlank() }
+                            ).joinToString(" near ")
+                            openMapsCategorySearch(context, areaQuery, scan.latitude, scan.longitude)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .height(50.dp)
+                            .testTag("nearby_find_agro_maps")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Map,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.nearbyFindAgroMapsBtn, style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val daeQuery = listOfNotNull(
+                                "Upazila Agriculture Office DAE",
+                                scan.locationLabel?.takeIf { it.isNotBlank() }
+                            ).joinToString(" near ")
+                            openMapsCategorySearch(context, daeQuery, scan.latitude, scan.longitude)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .height(50.dp)
+                            .testTag("nearby_find_dae_maps")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Agriculture,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.nearbyFindDaeMapsBtn, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+            // Nearby Healthcare Availability Check Section
+            val hasHealthcare = scan.nearbyHealthcarePlaces.isNotEmpty()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalHospital,
+                            contentDescription = null,
+                            tint = if (hasHealthcare) StatusHealthyFg else StatusMildFg,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = strings.nearbyHealthcareTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Surface(
+                    color = if (hasHealthcare) StatusHealthyBg else StatusMildBg,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(
+                        1.dp,
+                        (if (hasHealthcare) StatusHealthyFg else StatusMildFg).copy(alpha = 0.22f)
+                    ),
+                    modifier = Modifier.testTag("nearby_healthcare_status_badge")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (hasHealthcare) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = if (hasHealthcare) StatusHealthyFg else StatusMildFg,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = if (hasHealthcare) strings.nearbyHealthcareAvailableBadge
+                            else strings.nearbyHealthcareNoneBadge,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (hasHealthcare) StatusHealthyFg else StatusMildFg,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (hasHealthcare) {
+                    scan.nearbyHealthcarePlaces.forEach { raw ->
+                        NearbyPlaceRow(
+                            raw = raw,
+                            icon = Icons.Rounded.LocalHospital,
+                            tint = StatusHealthyFg,
+                            openInMapsLabel = strings.openInMapsLabel,
+                            onOpenMaps = { place ->
+                                openMapsPin(context, place.displayText, place.latitude, place.longitude)
+                            }
+                        )
+                    }
+                } else {
+                    Text(
+                        text = strings.nearbyHealthcareNoneDesc,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val healthQuery = listOfNotNull(
+                            "hospital clinic pharmacy",
+                            scan.locationLabel?.takeIf { it.isNotBlank() }
+                        ).joinToString(" near ")
+                        openMapsCategorySearch(context, healthQuery, scan.latitude, scan.longitude)
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .height(50.dp)
+                        .testTag("nearby_find_healthcare_maps")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalHospital,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(strings.nearbyFindHealthcareMapsBtn, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NearbyPlaceRow(
+    raw: String,
+    icon: ImageVector,
+    tint: Color,
+    openInMapsLabel: String,
+    onOpenMaps: (com.example.data.location.NearbyPlaceEntry) -> Unit
+) {
+    val entry = remember(raw) { NearbyLocatorService.parseNearbyPlaceEntry(raw) }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onOpenMaps(entry) }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = entry.displayText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = openInMapsLabel,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+private fun openMapsPin(context: Context, label: String, lat: Double?, lon: Double?) {
+    val uri = NearbyLocatorService.buildMapsSearchUri(label, lat, lon)
+    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+private fun openMapsCategorySearch(context: Context, query: String, lat: Double?, lon: Double?) {
+    val uri = NearbyLocatorService.buildCategorySearchUri(query, lat, lon)
+    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+

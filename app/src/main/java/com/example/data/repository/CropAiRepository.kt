@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.location.NearbyContextReport
 import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
 import com.example.data.model.HealthStatus
@@ -63,7 +64,10 @@ class CropAiRepository {
                 items = Schema.string(),
                 description = "Up to 4 preventive hygiene or ongoing care steps"
             ),
-            "agronomistNote" to Schema.string(description = "Short note on when to contact a local agriculture officer or horticulturist")
+            "agronomistNote" to Schema.string(description = "Short note on when to contact a local agriculture officer or horticulturist"),
+            "nearbySolutionsAdvisory" to Schema.string(
+                description = "3-4 practical sentences on (1) what specific active ingredient / agro-input or organic input to ask for at local Upazila agro/pesticide dealers or Upazila Agriculture Office (DAE / Krishi Office) in the user's area, (2) local regional advice for that location, and (3) pesticide-handling safety & whether nearby healthcare/pharmacy is available based strictly on the provided nearby findings"
+            )
         )
     )
 
@@ -102,7 +106,8 @@ class CropAiRepository {
         cropType: CropType,
         cropVariety: String?,
         farmerNotes: String?,
-        language: AppLanguage
+        language: AppLanguage,
+        nearbyContext: NearbyContextReport? = null
     ): Result<CropDiagnosisResult> {
         return try {
             val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 1024)
@@ -151,6 +156,25 @@ class CropAiRepository {
             } else {
                 ""
             }
+            val locationInstruction = buildString {
+                val locLabel = nearbyContext?.locationLabel?.takeIf { it.isNotBlank() }
+                if (locLabel != null) {
+                    appendLine("Nearby Location Context: The farmer is in or near \"$locLabel\" (Bangladesh).")
+                } else {
+                    appendLine("Nearby Location Context: Exact GPS area not provided; give general Bangladesh Upazila-level guidance.")
+                }
+                val agroList = nearbyContext?.nearbyAgroPlaces.orEmpty()
+                if (agroList.isNotEmpty()) {
+                    appendLine("Mapped nearby markets / agro / agriculture offices: ${agroList.take(3).joinToString("; ") { it.substringBefore('|') }}.")
+                }
+                val healthList = nearbyContext?.nearbyHealthcarePlaces.orEmpty()
+                if (healthList.isNotEmpty()) {
+                    appendLine("Mapped nearby healthcare facilities: ${healthList.take(3).joinToString("; ") { it.substringBefore('|') }}.")
+                } else if (nearbyContext?.lookupAttemptedOnline == true) {
+                    appendLine("Nearby healthcare check: No hospital/clinic/pharmacy was mapped within 12 km on OpenStreetMap. Remind the farmer to confirm their nearest Upazila Health Complex and wear protective mask/gloves before mixing or spraying chemical pesticides.")
+                }
+                append("Populate nearbySolutionsAdvisory with practical guidance on: (a) what specific pesticide/fungicide active ingredient or bio-control input to ask for from an approved Upazila agro dealer / BCIC dealer / local market, (b) getting free lab verification from the local Upazila Agriculture Office (DAE / উপসহকারী কৃষি কর্মকর্তা), and (c) nearby healthcare safety status. NEVER invent fake shop names.")
+            }
             val langInstruction = if (language == AppLanguage.BANGLA) {
                 "Respond strictly in natural, easy-to-understand Bangla (বাংলা) suitable for Bangladeshi farmers and gardeners (except scientificName in Latin). Keep sentences clear and practical."
             } else {
@@ -163,6 +187,7 @@ class CropAiRepository {
                 $accuracyInstruction
                 $varietyInstruction
                 $notesInstruction
+                $locationInstruction
                 If the photo is blurry or does not clearly show a plant/flower, give an honest cautious assessment with MILD status and lower confidencePercent, advising a clearer daylight photo.
                 $langInstruction
             """.trimIndent()
@@ -221,7 +246,8 @@ class CropAiRepository {
                 symptoms = json.optJSONArray("symptoms").toStringList(limit = 6),
                 immediateActions = json.optJSONArray("immediateActions").toStringList(limit = 6),
                 preventionTips = json.optJSONArray("preventionTips").toStringList(limit = 6),
-                agronomistNote = json.optString("agronomistNote", "")
+                agronomistNote = json.optString("agronomistNote", ""),
+                nearbySolutionsAdvisory = json.optString("nearbySolutionsAdvisory", "").trim()
             )
             Result.success(result)
         } catch (e: TimeoutCancellationException) {

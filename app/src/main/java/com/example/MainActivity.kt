@@ -1,9 +1,11 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.CameraAlt
@@ -29,16 +32,20 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -54,9 +61,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -74,6 +87,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.firebase.configureAppCheck
+import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CropType
 import com.example.data.model.ScanRecord
 import com.example.data.offline.NetworkMonitor
@@ -85,6 +99,7 @@ import com.example.data.repository.LanguageRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.i18n.stringsFor
+import com.example.notifications.ScanNotificationHelper
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.signOutUser
@@ -129,23 +144,55 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 }
 
 class MainActivity : ComponentActivity() {
+    private var openHistoryFlag by mutableStateOf(false)
+    private var openScanId by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // STEP 1: Configure App Check with launch intent before any UI or Firebase operations
         configureAppCheck(this, intent)
+        consumeNotificationExtras(intent)
 
         enableEdgeToEdge()
         setContent {
             HealthyCroppingTheme {
-                HealthyCroppingRoot()
+                HealthyCroppingRoot(
+                    pendingOpenHistory = openHistoryFlag,
+                    pendingOpenScanId = openScanId,
+                    onConsumeNotificationOpen = {
+                        openHistoryFlag = false
+                        openScanId = null
+                    }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeNotificationExtras(intent)
+    }
+
+    private fun consumeNotificationExtras(intent: Intent?) {
+        if (intent == null) return
+        val shouldOpenHistory = intent.getBooleanExtra(ScanNotificationHelper.EXTRA_OPEN_HISTORY, false)
+        val scanId = intent.getStringExtra(ScanNotificationHelper.EXTRA_OPEN_SCAN_ID)
+        if (shouldOpenHistory || !scanId.isNullOrBlank()) {
+            openHistoryFlag = true
+            openScanId = scanId
         }
     }
 }
 
 @Composable
-fun HealthyCroppingRoot(auth: FirebaseAuth = Firebase.auth) {
+fun HealthyCroppingRoot(
+    auth: FirebaseAuth = Firebase.auth,
+    pendingOpenHistory: Boolean = false,
+    pendingOpenScanId: String? = null,
+    onConsumeNotificationOpen: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val languageRepo = remember(context) { LanguageRepository(context.applicationContext) }
@@ -185,6 +232,9 @@ fun HealthyCroppingRoot(auth: FirebaseAuth = Firebase.auth) {
                 userName = user.displayName,
                 language = language,
                 strings = strings,
+                pendingOpenHistory = pendingOpenHistory,
+                pendingOpenScanId = pendingOpenScanId,
+                onConsumeNotificationOpen = onConsumeNotificationOpen,
                 onLanguageChange = { newLang ->
                     scope.launch { languageRepo.setLanguage(newLang) }
                 },
@@ -203,9 +253,14 @@ private fun AuthenticatedShell(
     userName: String?,
     language: AppLanguage,
     strings: UiStrings,
+    pendingOpenHistory: Boolean,
+    pendingOpenScanId: String?,
+    onConsumeNotificationOpen: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val context = LocalContext.current
+    val notificationHelper = remember(context) { ScanNotificationHelper(context.applicationContext) }
     val viewModel: MainViewModel = viewModel(
         key = userId,
         factory = viewModelFactory {
@@ -225,7 +280,9 @@ private fun AuthenticatedShell(
                     networkMonitor = networkMonitor,
                     offlineAnalyzer = OfflineCropAnalyzer(),
                     pendingQueue = PendingScanQueue(app),
-                    currentUserId = userId
+                    currentUserId = userId,
+                    nearbyLocator = NearbyLocatorService(app),
+                    notificationHelper = ScanNotificationHelper(app)
                 )
             }
         }
@@ -233,6 +290,7 @@ private fun AuthenticatedShell(
 
     LaunchedEffect(language) {
         viewModel.setLanguage(language)
+        notificationHelper.ensureChannel(language)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -305,83 +363,159 @@ private fun AuthenticatedShell(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    LaunchedEffect(pendingOpenHistory, pendingOpenScanId, scansState) {
+        if (pendingOpenHistory || !pendingOpenScanId.isNullOrBlank()) {
+            navigateTab(ROUTE_HISTORY)
+            val scansList = (scansState as? com.example.ui.viewmodel.UiState.Success)?.data
+            if (scansList != null) {
+                val matched = pendingOpenScanId?.let { targetId ->
+                    scansList.firstOrNull { it.id == targetId }
+                } ?: scansList.firstOrNull()
+                if (matched != null) {
+                    viewModel.resetFollowUp()
+                    historySelectedScan = matched
+                }
+                onConsumeNotificationOpen()
+            }
+        }
+    }
+
+    val topAuraColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(topAuraColor, Color.Transparent),
+                        center = Offset(size.width * 0.88f, size.height * 0.06f),
+                        radius = size.width * 0.72f
+                    )
+                )
+            }
+    ) {
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Eco,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
+                Column {
+                    TopAppBar(
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Eco,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Text(
+                                    text = strings.appTitle,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        actions = {
+                            NetworkStatusPill(
+                                isOnline = isOnline,
+                                pendingCount = pendingScans.size,
+                                isSyncing = isSyncingPending,
+                                strings = strings,
+                                onClick = { viewModel.refreshNetworkAndSync(language) }
                             )
-                            Text(
-                                text = strings.appTitle,
-                                style = MaterialTheme.typography.titleLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            Spacer(modifier = Modifier.width(6.dp))
+                            LanguageTogglePill(
+                                currentLanguage = language,
+                                strings = strings,
+                                onSelectLanguage = onLanguageChange
                             )
-                        }
-                    },
-                    actions = {
-                        NetworkStatusPill(
-                            isOnline = isOnline,
-                            pendingCount = pendingScans.size,
-                            isSyncing = isSyncingPending,
-                            strings = strings,
-                            onClick = { viewModel.refreshNetworkAndSync(language) }
+                            Spacer(modifier = Modifier.width(2.dp))
+                            IconButton(
+                                onClick = { showSignOutConfirm = true },
+                                modifier = Modifier.testTag("sign_out_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    contentDescription = strings.signOut,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        LanguageTogglePill(
-                            currentLanguage = language,
-                            strings = strings,
-                            onSelectLanguage = onLanguageChange
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        IconButton(
-                            onClick = { showSignOutConfirm = true },
-                            modifier = Modifier.testTag("sign_out_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                contentDescription = strings.signOut
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
                     )
-                )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                    )
+                }
             },
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 3.dp
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp
                     ) {
-                        tabs.forEach { tab ->
-                            val selected = currentRoute == tab.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTab(tab.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label, maxLines = 1) },
-                                modifier = Modifier.testTag(tab.tag)
+                        Column {
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                             )
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp
+                            ) {
+                                tabs.forEach { tab ->
+                                    val selected = currentRoute == tab.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateTab(tab.route) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tab.label,
+                                                modifier = Modifier.size(25.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.testTag(tab.tag)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -418,10 +552,24 @@ private fun AuthenticatedShell(
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label
+                                            contentDescription = tab.label,
+                                            modifier = Modifier.size(25.dp)
                                         )
                                     },
-                                    label = { Text(tab.label) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
                                     modifier = Modifier.testTag(tab.tag)
                                 )
                             }

@@ -1,17 +1,23 @@
 package com.example
 
+import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CropType
 import com.example.data.offline.NetworkMonitor
 import com.example.data.offline.OfflineCropAnalyzer
+import com.example.data.offline.ScanImageCodec
+import com.example.i18n.AppLanguage
+import com.example.notifications.ScanNotificationHelper
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -116,5 +122,85 @@ class ExampleRobolectricTest {
         assertTrue(monitor.isOnline.value)
 
         monitor.unregister()
+    }
+
+    @Test
+    fun `scan image codec compresses within Firestore limit and decodes cleanly`() {
+        val largeBitmap = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888)
+        largeBitmap.eraseColor(Color.rgb(55, 130, 62))
+
+        val encoded = ScanImageCodec.encodeToBase64(largeBitmap)
+        assertNotNull(encoded)
+        assertTrue(encoded!!.isNotBlank())
+        assertTrue("Encoded length ${encoded.length} should fit Firestore cap", encoded.length <= 140_000)
+
+        val decoded = ScanImageCodec.decodeFromBase64(encoded)
+        assertNotNull(decoded)
+        assertTrue(decoded!!.width <= 420 && decoded.height <= 420)
+    }
+
+    @Test
+    fun `nearby overpass parser sorts by distance and separates agro and healthcare`() {
+        val sampleJson = """
+            {
+              "elements": [
+                {
+                  "type": "node",
+                  "lat": 24.8700,
+                  "lon": 89.3800,
+                  "tags": { "amenity": "hospital", "name": "Farther District Hospital" }
+                },
+                {
+                  "type": "node",
+                  "lat": 24.8510,
+                  "lon": 89.3710,
+                  "tags": { "amenity": "pharmacy", "name": "Shibganj Pharmacy" }
+                },
+                {
+                  "type": "way",
+                  "center": { "lat": 24.8550, "lon": 89.3750 },
+                  "tags": { "shop": "agrarian", "name": "Krishi Bandhu Seeds & Pesticides" }
+                },
+                {
+                  "type": "node",
+                  "lat": 24.8520,
+                  "lon": 89.3720,
+                  "tags": { "office": "government", "name": "Upazila Agriculture Office" }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val (agro, healthcare) = NearbyLocatorService.parseOverpassResponse(
+            jsonText = sampleJson,
+            originLat = 24.8500,
+            originLon = 89.3700,
+            language = AppLanguage.ENGLISH
+        )
+
+        assertEquals(2, agro.size)
+        assertTrue(agro[0].contains("Upazila Agriculture Office"))
+        assertTrue(agro[1].contains("Krishi Bandhu Seeds & Pesticides"))
+
+        assertEquals(2, healthcare.size)
+        assertTrue(healthcare[0].contains("Shibganj Pharmacy"))
+        assertTrue(healthcare[1].contains("Farther District Hospital"))
+
+        val parsed = NearbyLocatorService.parseNearbyPlaceEntry(healthcare[0])
+        assertFalse(parsed.displayText.contains("|"))
+        assertNotNull(parsed.latitude)
+        assertNotNull(parsed.longitude)
+    }
+
+    @Test
+    fun `notification helper creates sync result channel`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val helper = ScanNotificationHelper(context)
+        helper.ensureChannel(AppLanguage.BANGLA)
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = nm.getNotificationChannel(ScanNotificationHelper.CHANNEL_ID)
+        assertNotNull(channel)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
     }
 }

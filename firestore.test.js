@@ -285,7 +285,7 @@ test("Authenticated owner: valid Scan create (including CHILI, JUTE, MANGO), lis
     })
   );
 
-  // Valid FLOWER / AI Lens scan with plantOverview
+  // Valid FLOWER / AI Lens scan with plantOverview, saved imageBase64, and nearby location/agro/healthcare data
   await assertSucceeds(
     scansRef.doc("scan_flower").set({
       userId: ALICE_UID,
@@ -293,6 +293,13 @@ test("Authenticated owner: valid Scan create (including CHILI, JUTE, MANGO), lis
       cropDisplayName: "জবা ফুল (Hibiscus)",
       cropVariety: "Red Hibiscus",
       plantOverview: "Native to tropical Asia and widely grown across Bangladeshi homestead gardens.",
+      imageBase64: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==",
+      locationLabel: "Shibganj, Bogura",
+      latitude: 25.0123,
+      longitude: 89.3145,
+      nearbySummary: "Consult Shibganj Upazila Agriculture Office or local bazaar agro dealers.",
+      nearbyAgroPlaces: ["Krishi Bazar Agro — Agrarian Shop (1.2 km)|25.015,89.318"],
+      nearbyHealthcarePlaces: ["Shibganj Upazila Health Complex — Hospital (2.1 km)|25.021,89.322"],
       diseaseName: "Healthy Leaf & Flower",
       scientificName: "Hibiscus rosa-sinensis",
       healthStatus: "HEALTHY",
@@ -302,6 +309,28 @@ test("Authenticated owner: valid Scan create (including CHILI, JUTE, MANGO), lis
       immediateActions: ["Regular morning watering"],
       preventionTips: ["Watch for mealybugs under leaves"],
       languageCode: "bn",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject invalid latitude outside [-90, 90]
+  await assertFails(
+    scansRef.doc("scan_bad_lat").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "Rice",
+      latitude: 120.5,
+      longitude: 89.3,
+      diseaseName: "Test",
+      scientificName: "",
+      healthStatus: "MILD",
+      confidencePercent: 80,
+      summary: "Test",
+      symptoms: [],
+      immediateActions: [],
+      preventionTips: [],
+      languageCode: "en",
       createdAt: created,
       updatedAt: created,
     })

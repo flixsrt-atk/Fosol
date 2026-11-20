@@ -29,7 +29,12 @@ private val LightColorScheme = lightColorScheme(
     onSurface = InkDark,
     surfaceVariant = SageSurfaceVariant,
     onSurfaceVariant = InkMuted,
+    surfaceContainerLowest = PureCard,
+    surfaceContainerLow = SoftTintedSurface,
+    surfaceContainer = SageSurfaceVariant,
+    surfaceContainerHigh = Color(0xFFDCE6DF),
     outline = OutlineLeaf,
+    outlineVariant = OutlineLeaf,
     error = StatusSevereFg,
     onError = Color.White,
     errorContainer = StatusSevereBg,
@@ -52,7 +57,12 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = DarkInk,
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkInkMuted,
-    outline = DarkInkMuted,
+    surfaceContainerLowest = DarkCanvas,
+    surfaceContainerLow = DarkSurface,
+    surfaceContainer = DarkSurfaceVariant,
+    surfaceContainerHigh = Color(0xFF22362A),
+    outline = DarkOutline,
+    outlineVariant = DarkOutline,
     error = Color(0xFFFCA5A5),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
@@ -60,8 +70,8 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )

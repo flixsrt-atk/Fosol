@@ -28,6 +28,9 @@ data class PendingScanItem(
     val farmerNotes: String? = null,
     val farmId: String?,
     val farmName: String?,
+    val locationLabel: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     val languageCode: String,
     val createdAtMillis: Long,
     val lastError: String? = null
@@ -54,6 +57,9 @@ class PendingScanQueue(context: Context) {
         farmerNotes: String?,
         farmId: String?,
         farmName: String?,
+        locationLabel: String? = null,
+        latitude: Double? = null,
+        longitude: Double? = null,
         language: AppLanguage
     ): PendingScanItem = withContext(Dispatchers.IO) {
         val id = UUID.randomUUID().toString()
@@ -71,6 +77,9 @@ class PendingScanQueue(context: Context) {
             farmerNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }?.take(240),
             farmId = farmId?.takeIf { it.isNotBlank() },
             farmName = farmName?.takeIf { it.isNotBlank() },
+            locationLabel = locationLabel?.trim()?.takeIf { it.isNotBlank() }?.take(140),
+            latitude = latitude?.takeIf { !it.isNaN() && !it.isInfinite() },
+            longitude = longitude?.takeIf { !it.isNaN() && !it.isInfinite() },
             languageCode = language.code,
             createdAtMillis = System.currentTimeMillis(),
             lastError = null
@@ -128,6 +137,8 @@ class PendingScanQueue(context: Context) {
                 val imagePath = obj.optString("imagePath")
                 if (id.isBlank() || userId.isBlank() || imagePath.isBlank()) continue
                 if (!File(imagePath).exists()) continue
+                val lat = if (obj.has("latitude")) obj.optDouble("latitude", Double.NaN).takeIf { !it.isNaN() } else null
+                val lon = if (obj.has("longitude")) obj.optDouble("longitude", Double.NaN).takeIf { !it.isNaN() } else null
                 result.add(
                     PendingScanItem(
                         id = id,
@@ -138,6 +149,9 @@ class PendingScanQueue(context: Context) {
                         farmerNotes = obj.optString("farmerNotes").takeIf { it.isNotBlank() },
                         farmId = obj.optString("farmId").takeIf { it.isNotBlank() },
                         farmName = obj.optString("farmName").takeIf { it.isNotBlank() },
+                        locationLabel = obj.optString("locationLabel").takeIf { it.isNotBlank() },
+                        latitude = lat,
+                        longitude = lon,
                         languageCode = obj.optString("languageCode", AppLanguage.BANGLA.code),
                         createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis()),
                         lastError = obj.optString("lastError").takeIf { it.isNotBlank() }
@@ -164,6 +178,9 @@ class PendingScanQueue(context: Context) {
                     put("farmerNotes", item.farmerNotes.orEmpty())
                     put("farmId", item.farmId.orEmpty())
                     put("farmName", item.farmName.orEmpty())
+                    put("locationLabel", item.locationLabel.orEmpty())
+                    if (item.latitude != null) put("latitude", item.latitude)
+                    if (item.longitude != null) put("longitude", item.longitude)
                     put("languageCode", item.languageCode)
                     put("createdAtMillis", item.createdAtMillis)
                     put("lastError", item.lastError.orEmpty())

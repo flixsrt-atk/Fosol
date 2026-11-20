@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.location.LocationSnapshot
+import com.example.data.location.NearbyContextReport
+import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
 import com.example.data.model.FarmRecord
@@ -14,12 +17,15 @@ import com.example.data.offline.OfflineCropAnalyzer
 import com.example.data.offline.OfflinePreliminaryReport
 import com.example.data.offline.PendingScanItem
 import com.example.data.offline.PendingScanQueue
+import com.example.data.offline.ScanImageCodec
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
+import com.example.notifications.ScanNotificationHelper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -33,6 +39,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -73,7 +81,9 @@ class MainViewModel(
     private val networkMonitor: NetworkMonitor,
     private val offlineAnalyzer: OfflineCropAnalyzer,
     private val pendingQueue: PendingScanQueue,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val nearbyLocator: NearbyLocatorService? = null,
+    private val notificationHelper: ScanNotificationHelper? = null
 ) : ViewModel() {
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
@@ -269,6 +279,8 @@ class MainViewModel(
         val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
 
         viewModelScope.launch {
+            val locationSnapshot = nearbyLocator?.captureLocationSnapshot(selectedFarm?.location, language)
+
             if (!networkMonitor.refresh()) {
                 handleOfflinePreliminaryCheck(
                     bitmap = bitmap,
@@ -276,9 +288,28 @@ class MainViewModel(
                     cropVariety = cleanVariety,
                     farmerNotes = cleanNotes,
                     selectedFarm = selectedFarm,
+                    locationSnapshot = locationSnapshot,
                     language = language
                 )
                 return@launch
+            }
+
+            val nearbyContext = withTimeoutOrNull(9_000L) {
+                nearbyLocator?.resolveNearbyContext(
+                    snapshot = locationSnapshot,
+                    farmLocationHint = selectedFarm?.location,
+                    language = language
+                )
+            } ?: locationSnapshot?.let {
+                NearbyContextReport(
+                    locationLabel = it.locationLabel,
+                    latitude = it.latitude,
+                    longitude = it.longitude
+                )
+            }
+
+            val encodedImage = withContext(Dispatchers.Default) {
+                ScanImageCodec.encodeToBase64(bitmap)
             }
 
             val result = aiRepository.diagnoseCropImage(
@@ -286,7 +317,8 @@ class MainViewModel(
                 cropType = cropType,
                 cropVariety = cleanVariety,
                 farmerNotes = cleanNotes,
-                language = language
+                language = language,
+                nearbyContext = nearbyContext
             )
             result.fold(
                 onSuccess = { diagnosis ->
@@ -310,6 +342,13 @@ class MainViewModel(
                         farmerNotes = cleanNotes,
                         farmId = selectedFarm?.id?.takeIf { it.isNotBlank() },
                         farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
+                        imageBase64 = encodedImage,
+                        locationLabel = nearbyContext?.locationLabel,
+                        latitude = nearbyContext?.latitude,
+                        longitude = nearbyContext?.longitude,
+                        nearbySummary = diagnosis.nearbySolutionsAdvisory.takeIf { it.isNotBlank() },
+                        nearbyAgroPlaces = nearbyContext?.nearbyAgroPlaces.orEmpty(),
+                        nearbyHealthcarePlaces = nearbyContext?.nearbyHealthcarePlaces.orEmpty(),
                         diseaseName = diagnosis.diseaseName,
                         scientificName = diagnosis.scientificName,
                         healthStatus = diagnosis.healthStatus.wireName,
@@ -337,6 +376,7 @@ class MainViewModel(
                             cropVariety = cleanVariety,
                             farmerNotes = cleanNotes,
                             selectedFarm = selectedFarm,
+                            locationSnapshot = locationSnapshot,
                             language = language
                         )
                     } else {
@@ -355,6 +395,7 @@ class MainViewModel(
         cropVariety: String?,
         farmerNotes: String?,
         selectedFarm: FarmRecord?,
+        locationSnapshot: LocationSnapshot?,
         language: AppLanguage
     ) {
         val report = offlineAnalyzer.analyze(
@@ -372,6 +413,9 @@ class MainViewModel(
                 farmerNotes = farmerNotes,
                 farmId = selectedFarm?.id,
                 farmName = selectedFarm?.name,
+                locationLabel = locationSnapshot?.locationLabel ?: selectedFarm?.location,
+                latitude = locationSnapshot?.latitude,
+                longitude = locationSnapshot?.longitude,
                 language = language
             )
         }.getOrNull()
@@ -410,11 +454,12 @@ class MainViewModel(
             if (!networkMonitor.refresh()) return@withLock
 
             _isSyncingPending.value = true
-            var syncedCount = 0
+            val syncedRecords = mutableListOf<ScanRecord>()
             try {
                 // Ensure Firestore transport is active and flush any offline Farm/Scan changes first.
                 repository.resumeNetworkSync()
 
+                val knownFarms = (farmsState.value as? UiState.Success)?.data.orEmpty()
                 val items = pendingScans.value
                 for (item in items) {
                     if (!networkMonitor.refresh()) break
@@ -425,12 +470,33 @@ class MainViewModel(
                     }
                     val itemLang = AppLanguage.fromCode(item.languageCode)
                     val strings = stringsFor(itemLang)
+                    val farmHint = knownFarms.firstOrNull { it.id == item.farmId }?.location ?: item.locationLabel
+                    val itemSnapshot = LocationSnapshot(
+                        latitude = item.latitude,
+                        longitude = item.longitude,
+                        locationLabel = item.locationLabel
+                    )
+                    val nearbyContext = withTimeoutOrNull(9_000L) {
+                        nearbyLocator?.resolveNearbyContext(
+                            snapshot = itemSnapshot,
+                            farmLocationHint = farmHint,
+                            language = itemLang
+                        )
+                    } ?: NearbyContextReport(
+                        locationLabel = item.locationLabel ?: farmHint,
+                        latitude = item.latitude,
+                        longitude = item.longitude
+                    )
+                    val encodedImage = withContext(Dispatchers.Default) {
+                        ScanImageCodec.encodeToBase64(bitmap)
+                    }
                     val result = diagnoseWithTransientRetry(
                         bitmap = bitmap,
                         cropType = item.cropType,
                         cropVariety = item.cropVariety,
                         farmerNotes = item.farmerNotes,
-                        language = itemLang
+                        language = itemLang,
+                        nearbyContext = nearbyContext
                     )
                     result.fold(
                         onSuccess = { diagnosis ->
@@ -455,6 +521,13 @@ class MainViewModel(
                                 farmerNotes = item.farmerNotes,
                                 farmId = item.farmId,
                                 farmName = item.farmName,
+                                imageBase64 = encodedImage,
+                                locationLabel = nearbyContext.locationLabel,
+                                latitude = nearbyContext.latitude,
+                                longitude = nearbyContext.longitude,
+                                nearbySummary = diagnosis.nearbySolutionsAdvisory.takeIf { it.isNotBlank() },
+                                nearbyAgroPlaces = nearbyContext.nearbyAgroPlaces,
+                                nearbyHealthcarePlaces = nearbyContext.nearbyHealthcarePlaces,
                                 diseaseName = diagnosis.diseaseName,
                                 scientificName = diagnosis.scientificName,
                                 healthStatus = diagnosis.healthStatus.wireName,
@@ -469,7 +542,7 @@ class MainViewModel(
                             if (saveResult.isSuccess) {
                                 val savedScan = saveResult.getOrNull() ?: draftScan
                                 pendingQueue.remove(item.id)
-                                syncedCount++
+                                syncedRecords.add(savedScan)
                                 val currentDiag = _diagnosisState.value
                                 if (currentDiag is DiagnosisUiState.OfflineQueued &&
                                     currentDiag.pendingItemId == item.id
@@ -493,10 +566,11 @@ class MainViewModel(
                     )
                 }
 
-                if (syncedCount > 0) {
+                if (syncedRecords.isNotEmpty()) {
                     repository.resumeNetworkSync()
                     val msgTemplate = stringsFor(fallbackLanguage).pendingSyncSuccessMsg
-                    _syncStatusMessage.value = String.format(msgTemplate, syncedCount)
+                    _syncStatusMessage.value = String.format(msgTemplate, syncedRecords.size)
+                    notificationHelper?.notifySyncedResults(syncedRecords, fallbackLanguage)
                 }
             } finally {
                 _isSyncingPending.value = false
@@ -521,14 +595,16 @@ class MainViewModel(
         cropType: CropType,
         cropVariety: String?,
         farmerNotes: String?,
-        language: AppLanguage
+        language: AppLanguage,
+        nearbyContext: NearbyContextReport? = null
     ): Result<CropDiagnosisResult> {
         val first = aiRepository.diagnoseCropImage(
             bitmap = bitmap,
             cropType = cropType,
             cropVariety = cropVariety,
             farmerNotes = farmerNotes,
-            language = language
+            language = language,
+            nearbyContext = nearbyContext
         )
         if (first.isSuccess) return first
 
@@ -541,7 +617,8 @@ class MainViewModel(
                     cropType = cropType,
                     cropVariety = cropVariety,
                     farmerNotes = farmerNotes,
-                    language = language
+                    language = language,
+                    nearbyContext = nearbyContext
                 )
             }
         }

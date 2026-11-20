@@ -90,6 +90,34 @@
           "type": "string",
           "description": "Optional linked Farm display name."
         },
+        "imageBase64": {
+          "type": "string",
+          "description": "Optional compressed JPEG thumbnail encoded as Base64 saved with the scan."
+        },
+        "locationLabel": {
+          "type": "string",
+          "description": "Optional resolved area/Upazila/District label where the scan was captured."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Optional WGS84 latitude of the scan location."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Optional WGS84 longitude of the scan location."
+        },
+        "nearbySummary": {
+          "type": "string",
+          "description": "Optional location-aware advisory on agro shops, solutions, and nearby healthcare."
+        },
+        "nearbyAgroPlaces": {
+          "type": "array",
+          "description": "Real nearby agro, pesticide, market, or agriculture office places (up to 8)."
+        },
+        "nearbyHealthcarePlaces": {
+          "type": "array",
+          "description": "Real nearby hospital, clinic, or pharmacy places with distance (up to 8)."
+        },
         "diseaseName": {
           "type": "string",
           "description": "Detected disease or healthy state title."

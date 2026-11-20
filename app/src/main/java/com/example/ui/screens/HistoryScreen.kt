@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,12 +97,17 @@ fun HistoryScreen(
             }
 
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
                         FilterChip(
                             selected = statusFilter == null,
                             onClick = { statusFilter = null },
-                            label = { Text(strings.historyFilterAll) },
+                            label = {
+                                Text(
+                                    text = strings.historyFilterAll,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            },
                             modifier = Modifier.testTag("history_filter_all")
                         )
                     }
@@ -109,7 +115,12 @@ fun HistoryScreen(
                         FilterChip(
                             selected = statusFilter == status,
                             onClick = { statusFilter = status },
-                            label = { Text(status.label(strings)) },
+                            label = {
+                                Text(
+                                    text = status.label(strings),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            },
                             modifier = Modifier.testTag("history_filter_${status.wireName.lowercase()}")
                         )
                     }
@@ -130,7 +141,7 @@ fun HistoryScreen(
                 is UiState.Error -> item {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -150,24 +161,26 @@ fun HistoryScreen(
                     if (filtered.isEmpty()) {
                         item {
                             Card(
-                                shape = RoundedCornerShape(24.dp),
+                                shape = RoundedCornerShape(26.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(24.dp),
+                                        .padding(26.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
                                     Image(
                                         painter = painterResource(id = R.drawable.img_empty_scan),
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .size(130.dp)
-                                            .clip(RoundedCornerShape(20.dp))
+                                            .size(140.dp)
+                                            .clip(RoundedCornerShape(22.dp))
                                     )
                                     Text(
                                         text = strings.historyEmptyTitle,
@@ -182,12 +195,15 @@ fun HistoryScreen(
                                     )
                                     Button(
                                         onClick = onStartScan,
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = RoundedCornerShape(18.dp),
                                         modifier = Modifier
-                                            .height(50.dp)
+                                            .height(56.dp)
                                             .testTag("history_start_scan_button")
                                     ) {
-                                        Text(strings.historyStartScanBtn)
+                                        Text(
+                                            text = strings.historyStartScanBtn,
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
                                     }
                                 }
                             }

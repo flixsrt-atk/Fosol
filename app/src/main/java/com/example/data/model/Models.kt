@@ -141,6 +141,13 @@ data class ScanRecord(
     val farmerNotes: String? = null,
     val farmId: String? = null,
     val farmName: String? = null,
+    val imageBase64: String? = null,
+    val locationLabel: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val nearbySummary: String? = null,
+    val nearbyAgroPlaces: List<String> = emptyList(),
+    val nearbyHealthcarePlaces: List<String> = emptyList(),
     val diseaseName: String = "",
     val scientificName: String = "",
     val healthStatus: String = HealthStatus.MILD.wireName,
@@ -157,6 +164,8 @@ data class ScanRecord(
     fun statusEnum(): HealthStatus = HealthStatus.fromWire(healthStatus)
 
     fun toCreateMap(uid: String): Map<String, Any> {
+        val safeLat = latitude?.takeIf { !it.isNaN() && !it.isInfinite() && it in -90.0..90.0 }
+        val safeLon = longitude?.takeIf { !it.isNaN() && !it.isInfinite() && it in -180.0..180.0 }
         val raw = mutableMapOf<String, Any?>(
             "userId" to uid,
             "cropType" to CropType.fromWire(cropType).wireName,
@@ -166,6 +175,15 @@ data class ScanRecord(
             "farmerNotes" to farmerNotes?.trim()?.takeIf { it.isNotBlank() }?.take(240),
             "farmId" to farmId?.takeIf { it.isNotBlank() }?.take(128),
             "farmName" to farmName?.takeIf { it.isNotBlank() }?.take(80),
+            "imageBase64" to imageBase64?.takeIf { it.isNotBlank() && it.length <= 160_000 },
+            "locationLabel" to locationLabel?.trim()?.takeIf { it.isNotBlank() }?.take(140),
+            "latitude" to safeLat,
+            "longitude" to safeLon,
+            "nearbySummary" to nearbySummary?.trim()?.takeIf { it.isNotBlank() }?.take(1000),
+            "nearbyAgroPlaces" to nearbyAgroPlaces.map { it.trim() }.filter { it.isNotEmpty() }.take(8)
+                .takeIf { it.isNotEmpty() },
+            "nearbyHealthcarePlaces" to nearbyHealthcarePlaces.map { it.trim() }.filter { it.isNotEmpty() }.take(8)
+                .takeIf { it.isNotEmpty() },
             "diseaseName" to diseaseName.trim().ifBlank { "Assessment" }.take(120),
             "scientificName" to scientificName.trim().take(120),
             "healthStatus" to HealthStatus.fromWire(healthStatus).wireName,
@@ -196,7 +214,8 @@ data class CropDiagnosisResult(
     val symptoms: List<String>,
     val immediateActions: List<String>,
     val preventionTips: List<String>,
-    val agronomistNote: String
+    val agronomistNote: String,
+    val nearbySolutionsAdvisory: String = ""
 )
 
 data class CropVarietyOption(
