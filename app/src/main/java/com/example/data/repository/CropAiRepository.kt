@@ -14,13 +14,16 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "CropAiRepository"
-private const val MODEL_NAME = "gemini-3.8-flash"
+private const val PRIMARY_MODEL_NAME = "gemini-3.8-flash"
+private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
+private const val MODEL_TIMEOUT_MS = 45_000L
 
 class CropAiRepository {
 
@@ -51,19 +54,34 @@ class CropAiRepository {
         )
     )
 
-    private val structuredModel by lazy {
+    private val structuredConfig by lazy {
+        generationConfig {
+            responseMimeType = "application/json"
+            responseSchema = diagnosisSchema
+            temperature = 0.2f
+        }
+    }
+
+    private val primaryStructuredModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = MODEL_NAME,
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = diagnosisSchema
-                temperature = 0.2f
-            }
+            modelName = PRIMARY_MODEL_NAME,
+            generationConfig = structuredConfig
         )
     }
 
-    private val chatModel by lazy {
-        Firebase.ai.generativeModel(modelName = MODEL_NAME)
+    private val fallbackStructuredModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL_NAME,
+            generationConfig = structuredConfig
+        )
+    }
+
+    private val primaryChatModel by lazy {
+        Firebase.ai.generativeModel(modelName = PRIMARY_MODEL_NAME)
+    }
+
+    private val fallbackChatModel by lazy {
+        Firebase.ai.generativeModel(modelName = FALLBACK_MODEL_NAME)
     }
 
     suspend fun diagnoseCropImage(
@@ -113,13 +131,33 @@ class CropAiRepository {
                 $langInstruction
             """.trimIndent()
 
-            val response = withTimeout(60_000L) {
-                structuredModel.generateContent(
-                    content {
-                        image(scaledBitmap)
-                        text(prompt)
+            val requestContent = content {
+                image(scaledBitmap)
+                text(prompt)
+            }
+
+            val response = try {
+                withTimeout(MODEL_TIMEOUT_MS) {
+                    primaryStructuredModel.generateContent(requestContent)
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME timed out; retrying with $FALLBACK_MODEL_NAME", e)
+                delay(500L)
+                withTimeout(MODEL_TIMEOUT_MS) {
+                    fallbackStructuredModel.generateContent(requestContent)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isTransientModelOverloadError(e)) {
+                    Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME busy; retrying with $FALLBACK_MODEL_NAME", e)
+                    delay(600L)
+                    withTimeout(MODEL_TIMEOUT_MS) {
+                        fallbackStructuredModel.generateContent(requestContent)
                     }
-                )
+                } else {
+                    throw e
+                }
             }
 
             val jsonText = response.text ?: throw IllegalStateException("Empty AI response")
@@ -141,18 +179,27 @@ class CropAiRepository {
             )
             Result.success(result)
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Crop diagnosis timed out", e)
+            Log.e(TAG, "Crop diagnosis timed out on both primary and fallback models", e)
             val msg = if (language == AppLanguage.BANGLA) {
-                "পরীক্ষায় সময় বেশি লাগছে (৬০ সেকেন্ড)। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"
+                "পরীক্ষায় সময় বেশি লাগছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"
             } else {
-                "Analysis timed out after 60 seconds. Please check your connection and try again."
+                "Analysis timed out. Please check your connection and try again."
             }
             Result.failure(Exception(msg, e))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Crop diagnosis failed", e)
-            Result.failure(e)
+            if (isTransientModelOverloadError(e)) {
+                val msg = if (language == AppLanguage.BANGLA) {
+                    "AI সার্ভারে এখন সাময়িকভাবে অতিরিক্ত চাপ রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
+                } else {
+                    "The AI server is experiencing temporary high demand. Please try again shortly."
+                }
+                Result.failure(Exception(msg, e))
+            } else {
+                Result.failure(e)
+            }
         }
     }
 
@@ -171,7 +218,24 @@ class CropAiRepository {
                 msg.contains("offline") ||
                 msg.contains("timed out") ||
                 msg.contains("timeout") ||
-                msg.contains("unavailable")
+                (name.contains("unavailable") && !msg.contains("high demand") && !msg.contains("overloaded"))
+        }
+    }
+
+    private fun isTransientModelOverloadError(throwable: Throwable): Boolean {
+        return generateSequence(throwable) { it.cause }.any { cause ->
+            val name = cause.javaClass.simpleName.lowercase()
+            val msg = cause.message.orEmpty().lowercase()
+            msg.contains("high demand") ||
+                msg.contains("overloaded") ||
+                msg.contains("temporarily unavailable") ||
+                msg.contains("resource exhausted") ||
+                msg.contains("too many requests") ||
+                msg.contains("try again later") ||
+                msg.contains("503") ||
+                msg.contains("429") ||
+                name.contains("serviceunavailable") ||
+                name.contains("quota")
         }
     }
 
@@ -201,13 +265,44 @@ class CropAiRepository {
         """.trimIndent()
 
         val accumulated = StringBuilder()
-        withTimeout(60_000L) {
-            chatModel.generateContentStream(prompt).collect { chunk ->
-                val text = chunk.text.orEmpty()
-                if (text.isNotEmpty()) {
-                    accumulated.append(text)
-                    emit(accumulated.toString())
+        try {
+            withTimeout(MODEL_TIMEOUT_MS) {
+                primaryChatModel.generateContentStream(prompt).collect { chunk ->
+                    val text = chunk.text.orEmpty()
+                    if (text.isNotEmpty()) {
+                        accumulated.append(text)
+                        emit(accumulated.toString())
+                    }
                 }
+            }
+        } catch (e: TimeoutCancellationException) {
+            if (accumulated.isNotEmpty()) throw e
+            Log.w(TAG, "Primary chat model timed out; retrying with $FALLBACK_MODEL_NAME", e)
+            withTimeout(MODEL_TIMEOUT_MS) {
+                fallbackChatModel.generateContentStream(prompt).collect { chunk ->
+                    val text = chunk.text.orEmpty()
+                    if (text.isNotEmpty()) {
+                        accumulated.append(text)
+                        emit(accumulated.toString())
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (accumulated.isEmpty() && isTransientModelOverloadError(e)) {
+                Log.w(TAG, "Primary chat model busy; retrying with $FALLBACK_MODEL_NAME", e)
+                withTimeout(MODEL_TIMEOUT_MS) {
+                    fallbackChatModel.generateContentStream(prompt).collect { chunk ->
+                        val text = chunk.text.orEmpty()
+                        if (text.isNotEmpty()) {
+                            accumulated.append(text)
+                            emit(accumulated.toString())
+                        }
+                    }
+                }
+            } else {
+                throw e
             }
         }
     }
