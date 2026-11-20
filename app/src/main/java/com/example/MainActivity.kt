@@ -459,6 +459,7 @@ private fun AuthenticatedShell(
                             HistoryScreen(
                                 strings = strings,
                                 language = language,
+                                isOnline = isOnline,
                                 scansState = scansState,
                                 selectedScan = historySelectedScan,
                                 followUpState = followUpState,
@@ -477,6 +478,7 @@ private fun AuthenticatedShell(
                             FarmsAndGuideScreen(
                                 strings = strings,
                                 language = language,
+                                isOnline = isOnline,
                                 farmsState = farmsState,
                                 onSaveFarm = viewModel::saveFarm,
                                 onDeleteFarm = viewModel::deleteFarm

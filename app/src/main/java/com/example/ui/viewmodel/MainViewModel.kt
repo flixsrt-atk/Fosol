@@ -117,7 +117,7 @@ class MainViewModel(
             initialValue = UiState.Loading
         )
 
-    private val _selectedCrop = MutableStateFlow(CropType.RICE)
+    private val _selectedCrop = MutableStateFlow(CropType.AUTO)
     val selectedCrop: StateFlow<CropType> = _selectedCrop.asStateFlow()
 
     private val _selectedVariety = MutableStateFlow("")
@@ -239,13 +239,23 @@ class MainViewModel(
             )
             result.fold(
                 onSuccess = { diagnosis ->
+                    val resolvedCrop = when {
+                        diagnosis.detectedCropCategory != CropType.AUTO -> diagnosis.detectedCropCategory
+                        cropType != CropType.AUTO -> cropType
+                        else -> CropType.OTHER
+                    }
+                    val resolvedDisplayName = diagnosis.detectedCropName
+                        .trim()
+                        .ifBlank { resolvedCrop.label(strings) }
                     val resolvedVariety = diagnosis.detectedVariety.ifBlank { cleanVariety.orEmpty() }
                         .takeIf { it.isNotBlank() }
+                    val resolvedOverview = diagnosis.plantOverview.trim().takeIf { it.isNotBlank() }
                     val draftScan = ScanRecord(
                         userId = currentUserId,
-                        cropType = cropType.wireName,
-                        cropDisplayName = cropType.label(strings),
+                        cropType = resolvedCrop.wireName,
+                        cropDisplayName = resolvedDisplayName,
                         cropVariety = resolvedVariety,
+                        plantOverview = resolvedOverview,
                         farmerNotes = cleanNotes,
                         farmId = selectedFarm?.id?.takeIf { it.isNotBlank() },
                         farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
@@ -363,14 +373,24 @@ class MainViewModel(
                     )
                     result.fold(
                         onSuccess = { diagnosis ->
+                            val resolvedCrop = when {
+                                diagnosis.detectedCropCategory != CropType.AUTO -> diagnosis.detectedCropCategory
+                                item.cropType != CropType.AUTO -> item.cropType
+                                else -> CropType.OTHER
+                            }
+                            val resolvedDisplayName = diagnosis.detectedCropName
+                                .trim()
+                                .ifBlank { resolvedCrop.label(strings) }
                             val resolvedVariety = diagnosis.detectedVariety
                                 .ifBlank { item.cropVariety.orEmpty() }
                                 .takeIf { it.isNotBlank() }
+                            val resolvedOverview = diagnosis.plantOverview.trim().takeIf { it.isNotBlank() }
                             val draftScan = ScanRecord(
                                 userId = currentUserId,
-                                cropType = item.cropType.wireName,
-                                cropDisplayName = item.cropType.label(strings),
+                                cropType = resolvedCrop.wireName,
+                                cropDisplayName = resolvedDisplayName,
                                 cropVariety = resolvedVariety,
+                                plantOverview = resolvedOverview,
                                 farmerNotes = item.farmerNotes,
                                 farmId = item.farmId,
                                 farmName = item.farmName,

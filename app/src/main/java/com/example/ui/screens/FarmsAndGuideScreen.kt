@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Landscape
@@ -65,6 +64,7 @@ import com.example.data.model.FarmRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiseaseGuideCard
+import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
 import com.example.ui.viewmodel.UiState
 
@@ -72,6 +72,7 @@ import com.example.ui.viewmodel.UiState
 fun FarmsAndGuideScreen(
     strings: UiStrings,
     language: AppLanguage,
+    isOnline: Boolean = true,
     farmsState: UiState<List<FarmRecord>>,
     onSaveFarm: (
         existingId: String?,
@@ -239,25 +240,21 @@ fun FarmsAndGuideScreen(
                     )
                 }
                 item {
-                    OutlinedTextField(
+                    VoiceOutlinedTextField(
                         value = guideSearchQuery,
                         onValueChange = { guideSearchQuery = it },
-                        placeholder = { Text(strings.guideSearchPlaceholder) },
+                        language = language,
+                        isOnline = isOnline,
+                        strings = strings,
+                        placeholderText = strings.guideSearchPlaceholder,
                         leadingIcon = {
                             Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
                         },
-                        trailingIcon = {
-                            if (guideSearchQuery.isNotEmpty()) {
-                                IconButton(onClick = { guideSearchQuery = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = strings.close
-                                    )
-                                }
-                            }
-                        },
+                        showClearButton = true,
                         singleLine = true,
+                        maxLength = 100,
                         shape = RoundedCornerShape(16.dp),
+                        testTagPrefix = "guide_search_input",
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("guide_search_input")
@@ -273,7 +270,7 @@ fun FarmsAndGuideScreen(
                                 modifier = Modifier.testTag("guide_filter_all")
                             )
                         }
-                        items(CropType.entries.filter { it != CropType.OTHER }) { crop ->
+                        items(CropType.manualCropEntries) { crop ->
                             FilterChip(
                                 selected = guideCropFilter == crop,
                                 onClick = {
@@ -333,6 +330,8 @@ fun FarmsAndGuideScreen(
         FarmEditorDialog(
             existing = editingFarm,
             strings = strings,
+            language = language,
+            isOnline = isOnline,
             onDismiss = { showFarmDialog = false },
             onSave = { name, location, crop, plots, notes ->
                 onSaveFarm(
@@ -497,12 +496,18 @@ private fun FarmCard(
 private fun FarmEditorDialog(
     existing: FarmRecord?,
     strings: UiStrings,
+    language: AppLanguage,
+    isOnline: Boolean,
     onDismiss: () -> Unit,
     onSave: (String, String, CropType, Int, String) -> Unit
 ) {
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var location by remember { mutableStateOf(existing?.location.orEmpty()) }
-    var primaryCrop by remember { mutableStateOf(existing?.cropEnum() ?: CropType.RICE) }
+    var primaryCrop by remember {
+        mutableStateOf(
+            existing?.cropEnum()?.takeIf { it in CropType.farmCropEntries } ?: CropType.RICE
+        )
+    }
     var plotCountText by remember { mutableStateOf((existing?.plotCount ?: 1L).toString()) }
     var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
     var validationError by remember { mutableStateOf<String?>(null) }
@@ -517,33 +522,45 @@ private fun FarmEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(
+                VoiceOutlinedTextField(
                     value = name,
                     onValueChange = {
                         name = it.take(80)
                         validationError = null
                     },
-                    label = { Text(strings.farmNameLabel) },
-                    placeholder = { Text(strings.farmNameHint) },
+                    language = language,
+                    isOnline = isOnline,
+                    strings = strings,
+                    labelText = strings.farmNameLabel,
+                    placeholderText = strings.farmNameHint,
                     singleLine = true,
+                    maxLength = 80,
+                    testTagPrefix = "farm_name_input",
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("farm_name_input")
                 )
-                OutlinedTextField(
+                VoiceOutlinedTextField(
                     value = location,
                     onValueChange = { location = it.take(100) },
-                    label = { Text(strings.farmLocationLabel) },
-                    placeholder = { Text(strings.farmLocationHint) },
+                    language = language,
+                    isOnline = isOnline,
+                    strings = strings,
+                    labelText = strings.farmLocationLabel,
+                    placeholderText = strings.farmLocationHint,
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    maxLength = 100,
+                    testTagPrefix = "farm_location_input",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("farm_location_input")
                 )
                 Text(
                     text = strings.farmCropLabel,
                     style = MaterialTheme.typography.labelLarge
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(CropType.entries) { crop ->
+                    items(CropType.farmCropEntries) { crop ->
                         FilterChip(
                             selected = primaryCrop == crop,
                             onClick = { primaryCrop = crop },
@@ -561,12 +578,20 @@ private fun FarmEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                VoiceOutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it.take(300) },
-                    label = { Text(strings.farmNotesLabel) },
+                    language = language,
+                    isOnline = isOnline,
+                    strings = strings,
+                    labelText = strings.farmNotesLabel,
+                    singleLine = false,
                     maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
+                    maxLength = 300,
+                    testTagPrefix = "farm_notes_input",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("farm_notes_input")
                 )
                 if (validationError != null) {
                     Text(

@@ -170,7 +170,7 @@ fun HomeScreen(
                                 color = Color.White.copy(alpha = 0.9f)
                             )
                             Button(
-                                onClick = { onStartScan(CropType.RICE) },
+                                onClick = { onStartScan(CropType.AUTO) },
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -236,7 +236,7 @@ fun HomeScreen(
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(CropType.entries) { crop ->
+                        items(CropType.farmCropEntries) { crop ->
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surface,

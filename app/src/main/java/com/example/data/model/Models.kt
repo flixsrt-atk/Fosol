@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
 
 enum class CropType(val wireName: String) {
+    AUTO("AUTO"),
     RICE("RICE"),
     WHEAT("WHEAT"),
     POTATO("POTATO"),
@@ -17,9 +18,11 @@ enum class CropType(val wireName: String) {
     JUTE("JUTE"),
     MANGO("MANGO"),
     BANANA("BANANA"),
+    FLOWER("FLOWER"),
     OTHER("OTHER");
 
     fun label(strings: UiStrings): String = when (this) {
+        AUTO -> strings.cropAuto
         RICE -> strings.cropRice
         WHEAT -> strings.cropWheat
         POTATO -> strings.cropPotato
@@ -28,10 +31,12 @@ enum class CropType(val wireName: String) {
         JUTE -> strings.cropJute
         MANGO -> strings.cropMango
         BANANA -> strings.cropBanana
+        FLOWER -> strings.cropFlower
         OTHER -> strings.cropOther
     }
 
     fun photoTip(strings: UiStrings): String = when (this) {
+        AUTO -> strings.cropTipAuto
         RICE -> strings.cropTipRice
         WHEAT -> strings.cropTipWheat
         POTATO -> strings.cropTipPotato
@@ -40,10 +45,17 @@ enum class CropType(val wireName: String) {
         JUTE -> strings.cropTipJute
         MANGO -> strings.cropTipMango
         BANANA -> strings.cropTipBanana
+        FLOWER -> strings.cropTipFlower
         OTHER -> strings.cropTipOther
     }
 
     companion object {
+        val manualCropEntries: List<CropType>
+            get() = entries.filter { it != AUTO }
+
+        val farmCropEntries: List<CropType>
+            get() = entries.filter { it != AUTO && it != FLOWER }
+
         fun fromWire(raw: String?): CropType =
             entries.firstOrNull { it.wireName == raw } ?: OTHER
     }
@@ -88,25 +100,33 @@ data class FarmRecord(
 ) {
     fun cropEnum(): CropType = CropType.fromWire(primaryCrop)
 
-    fun toCreateMap(uid: String): Map<String, Any> = mapOf(
-        "userId" to uid,
-        "name" to name.trim().take(80),
-        "location" to location.trim().take(100),
-        "primaryCrop" to CropType.fromWire(primaryCrop).wireName,
-        "plotCount" to plotCount.coerceIn(1L, 100L),
-        "notes" to notes.trim().take(300),
-        "createdAt" to FieldValue.serverTimestamp(),
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
+    fun toCreateMap(uid: String): Map<String, Any> {
+        val rawCrop = CropType.fromWire(primaryCrop)
+        val safeCrop = if (rawCrop in CropType.farmCropEntries) rawCrop else CropType.OTHER
+        return mapOf(
+            "userId" to uid,
+            "name" to name.trim().take(80),
+            "location" to location.trim().take(100),
+            "primaryCrop" to safeCrop.wireName,
+            "plotCount" to plotCount.coerceIn(1L, 100L),
+            "notes" to notes.trim().take(300),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
 
-    fun toUpdateMap(): Map<String, Any> = mapOf(
-        "name" to name.trim().take(80),
-        "location" to location.trim().take(100),
-        "primaryCrop" to CropType.fromWire(primaryCrop).wireName,
-        "plotCount" to plotCount.coerceIn(1L, 100L),
-        "notes" to notes.trim().take(300),
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
+    fun toUpdateMap(): Map<String, Any> {
+        val rawCrop = CropType.fromWire(primaryCrop)
+        val safeCrop = if (rawCrop in CropType.farmCropEntries) rawCrop else CropType.OTHER
+        return mapOf(
+            "name" to name.trim().take(80),
+            "location" to location.trim().take(100),
+            "primaryCrop" to safeCrop.wireName,
+            "plotCount" to plotCount.coerceIn(1L, 100L),
+            "notes" to notes.trim().take(300),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
 }
 
 @Keep
@@ -117,6 +137,7 @@ data class ScanRecord(
     val cropType: String = CropType.RICE.wireName,
     val cropDisplayName: String = "",
     val cropVariety: String? = null,
+    val plantOverview: String? = null,
     val farmerNotes: String? = null,
     val farmId: String? = null,
     val farmName: String? = null,
@@ -141,6 +162,7 @@ data class ScanRecord(
             "cropType" to CropType.fromWire(cropType).wireName,
             "cropDisplayName" to cropDisplayName.trim().ifBlank { "Crop" }.take(80),
             "cropVariety" to cropVariety?.trim()?.takeIf { it.isNotBlank() }?.take(100),
+            "plantOverview" to plantOverview?.trim()?.takeIf { it.isNotBlank() }?.take(600),
             "farmerNotes" to farmerNotes?.trim()?.takeIf { it.isNotBlank() }?.take(240),
             "farmId" to farmId?.takeIf { it.isNotBlank() }?.take(128),
             "farmName" to farmName?.takeIf { it.isNotBlank() }?.take(80),
@@ -162,6 +184,9 @@ data class ScanRecord(
 }
 
 data class CropDiagnosisResult(
+    val detectedCropCategory: CropType,
+    val detectedCropName: String,
+    val plantOverview: String,
     val diseaseName: String,
     val scientificName: String,
     val detectedVariety: String,
@@ -185,6 +210,7 @@ data class CropVarietyOption(
 
 object CropVarietyCatalog {
     fun optionsFor(cropType: CropType): List<CropVarietyOption> = when (cropType) {
+        CropType.AUTO -> emptyList()
         CropType.RICE -> listOf(
             CropVarietyOption("boro_brri28", "বোরো (ব্রি ধান-২৮ / ২৯)", "Boro (BRRI Dhan-28 / 29)"),
             CropVarietyOption("aman_swarna", "আমন (স্বর্ণা / ব্রি ধান-৪৯)", "Aman (Swarna / BRRI Dhan-49)"),
@@ -230,6 +256,11 @@ object CropVarietyCatalog {
             CropVarietyOption("sabri_champa", "সবরি / চম্পা কলা", "Sabri / Champa Banana"),
             CropVarietyOption("papaya", "পেঁপে (শাহী / রেড লেডি)", "Papaya (Shahi / Red Lady)")
         )
+        CropType.FLOWER -> listOf(
+            CropVarietyOption("rose", "গোলাপ", "Rose"),
+            CropVarietyOption("marigold", "গাঁদা ফুল", "Marigold"),
+            CropVarietyOption("hibiscus", "জবা ফুল", "Hibiscus")
+        )
         CropType.OTHER -> listOf(
             CropVarietyOption("maize", "ভুট্টা", "Maize / Corn"),
             CropVarietyOption("lentil", "মসুর / খেসারি ডাল", "Lentil / Pulse"),
@@ -272,6 +303,21 @@ object AgronomyGuideCatalog {
             controlEn = "Reduce excess urea, apply balanced potash, maintain standing water, and spray recommended fungicides at early onset."
         ),
         DiseaseGuideEntry(
+            id = "rice_brown_spot",
+            cropType = CropType.RICE,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
+            titleBn = "ধানের বাদামি দাগ রোগ",
+            titleEn = "Rice Brown Spot",
+            scientificName = "Bipolaris oryzae",
+            cropLabelBn = "ধান",
+            cropLabelEn = "Rice",
+            symptomsBn = "ধানের পাতায় তিলের মতো ছোট গোল গাঢ় বাদামি দাগ পড়ে, পুষ্টিহীন জমিতে দাগ পুরো পাতায় ছড়ায়।",
+            symptomsEn = "Small sesame-like dark brown oval spots with yellow halos across rice leaves, especially in nutrient-poor soil.",
+            controlBn = "জমিতে সুষম পটাশ, জিঙ্ক ও জৈব সার প্রয়োগ করুন এবং শোধিত বীজ ব্যবহার করুন।",
+            controlEn = "Apply balanced potassium and zinc fertilizers, improve soil organic matter, and use treated clean seed."
+        ),
+        DiseaseGuideEntry(
             id = "rice_blb",
             cropType = CropType.RICE,
             severity = HealthStatus.MILD,
@@ -302,6 +348,21 @@ object AgronomyGuideCatalog {
             controlEn = "Avoid excessive planting density and nitrogen, keep bunds weed-free, and apply recommended fungicide early."
         ),
         DiseaseGuideEntry(
+            id = "wheat_leaf_rust",
+            cropType = CropType.WHEAT,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
+            titleBn = "গমের পাতার মরিচা রোগ (লিফ রাস্ট)",
+            titleEn = "Wheat Leaf & Stem Rust",
+            scientificName = "Puccinia triticina",
+            cropLabelBn = "গম",
+            cropLabelEn = "Wheat",
+            symptomsBn = "গমের সরু পাতা ও কাণ্ডে মরিচার মতো কমলা-বাদামি গুঁড়ো ফুসকুড়ি দেখা যায় যা হাত লাগালে গুঁড়ো ঝরে পড়ে।",
+            symptomsEn = "Orange-brown powdery rust pustules scattered along wheat leaf blades and stems that smudge when touched.",
+            controlBn = "প্রতিরোধী জাত (বারি গম-৩৩/৩২) চাষ করুন এবং রোগ ছড়ানোর শুরুতেই প্রোপিকোনাজল বা অনুমোদিত ছত্রাকনাশক স্প্রে করুন।",
+            controlEn = "Grow resistant BARI wheat varieties and apply recommended triazole fungicide early if rust spreads before grain fill."
+        ),
+        DiseaseGuideEntry(
             id = "wheat_blast",
             cropType = CropType.WHEAT,
             severity = HealthStatus.SEVERE,
@@ -317,6 +378,21 @@ object AgronomyGuideCatalog {
             controlEn = "Grow resistant varieties (e.g., BARI Gom-33), sow early (mid-late Nov), and apply preventive fungicide at heading."
         ),
         DiseaseGuideEntry(
+            id = "wheat_leaf_blight",
+            cropType = CropType.WHEAT,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.YELLOWING,
+            titleBn = "গমের পাতা ঝলসানো রোগ",
+            titleEn = "Wheat Spot Blotch & Leaf Blight",
+            scientificName = "Bipolaris sorokiniana",
+            cropLabelBn = "গম",
+            cropLabelEn = "Wheat",
+            symptomsBn = "নিচের পাতায় ডিম্বাকার বাদামি দাগ পড়ে যা চারপাশে হলুদ আভা তৈরি করে ও পুরো পাতা শুকিয়ে যায়।",
+            symptomsEn = "Elongated dark brown lesions surrounded by yellowing chlorosis spreading upward from lower wheat leaves.",
+            controlBn = "শস্য পর্যায় অনুসরণ করুন, সুষম সার দিন এবং আক্রান্ত জমির অবশিষ্টাংশ সরিয়ে ফেলুন।",
+            controlEn = "Rotate crops, maintain balanced NPK nutrition, and remove heavily infected lower leaf debris."
+        ),
+        DiseaseGuideEntry(
             id = "potato_late_blight",
             cropType = CropType.POTATO,
             severity = HealthStatus.SEVERE,
@@ -330,6 +406,21 @@ object AgronomyGuideCatalog {
             symptomsEn = "Water-soaked dark lesions on leaves with white downy mold underneath in cool foggy weather, rapidly rotting foliage.",
             controlBn = "কুয়াশা ও মেঘলা আবহাওয়ায় সেচ কমিয়ে দিন, রোগের শুরুতেই অনুমোদিত ছত্রাকনাশক স্প্রে করুন এবং আক্রান্ত গাছ সরিয়ে ফেলুন।",
             controlEn = "Reduce irrigation during foggy cold spells, spray recommended blight fungicides promptly, and rogue infected plants."
+        ),
+        DiseaseGuideEntry(
+            id = "potato_early_blight",
+            cropType = CropType.POTATO,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
+            titleBn = "আলুর আগাম ধসা রোগ",
+            titleEn = "Potato Early Blight",
+            scientificName = "Alternaria solani",
+            cropLabelBn = "আলু",
+            cropLabelEn = "Potato",
+            symptomsBn = "নিচের পুরোনো পাতায় গোলাকার গাঢ় বাদামি দাগ পড়ে ও দাগের ভেতরে বৃত্তাকার রিং দেখা যায়।",
+            symptomsEn = "Circular dark brown lesions with target-like concentric rings starting on older lower potato leaves.",
+            controlBn = "জমিতে পর্যাপ্ত পটাশ ও জৈব সার দিন এবং আক্রান্ত নিচের পাতা সরিয়ে অনুমোদিত ছত্রাকনাশক ব্যবহার করুন।",
+            controlEn = "Maintain balanced potash fertilization, remove lower infected foliage, and apply approved fungicide if needed."
         ),
         DiseaseGuideEntry(
             id = "chili_leaf_curl",
@@ -407,6 +498,21 @@ object AgronomyGuideCatalog {
             controlEn = "Drain stagnant water, uproot diseased plants early, and use treated certified seed in the next season."
         ),
         DiseaseGuideEntry(
+            id = "mustard_alternaria",
+            cropType = CropType.JUTE,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.YELLOWING,
+            titleBn = "সরিষার পাতা ও ফল ঝলসানো রোগ",
+            titleEn = "Mustard Alternaria Blight",
+            scientificName = "Alternaria brassicae",
+            cropLabelBn = "পাট ও সরিষা",
+            cropLabelEn = "Jute & Mustard",
+            symptomsBn = "সরিষার পাতা ও শুঁটিতে ছোট গোলাকার কালচে দাগ ও চারপাশে হলুদ আভা পড়ে।",
+            symptomsEn = "Dark circular lesions with yellow halos on mustard foliage and siliquae pods reducing seed fill.",
+            controlBn = "সময়মতো বীজ বপন করুন, আক্রান্ত পাতা সরান এবং প্রয়োজনে ইপ্রোডিয়ন বা অনুমোদিত ছত্রাকনাশক স্প্রে করুন।",
+            controlEn = "Sow early in optimum season, clear crop residue, and spray approved fungicide if pod spotting spreads."
+        ),
+        DiseaseGuideEntry(
             id = "mango_anthracnose",
             cropType = CropType.MANGO,
             severity = HealthStatus.MILD,
@@ -435,6 +541,36 @@ object AgronomyGuideCatalog {
             symptomsEn = "Tiny reddish-brown streaks parallel to leaf veins turn into dark necrotic patches with yellow halos.",
             controlBn = "শুকনো বা আক্রান্ত পাতার অংশ কেটে সরিয়ে ফেলুন, বাগানে পানি নিষ্কাশন ঠিক রাখুন এবং পর্যাপ্ত দূরত্ব বজায় রাখুন।",
             controlEn = "De-leaf heavily infected tissue, ensure good field drainage, and maintain proper plant spacing."
+        ),
+        DiseaseGuideEntry(
+            id = "flower_garden_care",
+            cropType = CropType.FLOWER,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.WHITE_MOLD,
+            titleBn = "ফুলের পাতার সাদা ছত্রাক ও মিলিবাগ",
+            titleEn = "Flower Powdery Mildew & Mealybug",
+            scientificName = "Podosphaera pannosa / Phenacoccus spp.",
+            cropLabelBn = "ফুল ও বাগান",
+            cropLabelEn = "Flowers & Garden",
+            symptomsBn = "গোলাপ, জবা বা গাঁদার কচি পাতা ও কুঁড়িতে সাদা গুঁড়ো ছত্রাক বা তুলোর মতো সাদা মিলিবাগ পোকা জমে।",
+            symptomsEn = "White powdery mildew or cottony white mealybug clusters on rose, hibiscus, or marigold buds and young leaves.",
+            controlBn = "সকালবেলা হালকা সাবান-পানি বা নিম তেল স্প্রে করুন, আক্রান্ত শুকনো ডাল ছাঁটাই করুন ও গাছের গোড়ায় বাতাস চলাচল রাখুন।",
+            controlEn = "Spray mild soapy water or neem oil in the morning, prune affected buds, and keep plant spacing airy."
+        ),
+        DiseaseGuideEntry(
+            id = "other_maize_blight",
+            cropType = CropType.OTHER,
+            severity = HealthStatus.MILD,
+            visualProfile = VisualSymptomProfile.DARK_SPOTS,
+            titleBn = "ভুট্টা, ডাল ও স্থানীয় ফসলের পাতা পোড়া",
+            titleEn = "Maize & Local Crop Leaf Blight",
+            scientificName = "Exserohilum turcicum / Cercospora",
+            cropLabelBn = "অন্যান্য ফসল",
+            cropLabelEn = "Other Crops",
+            symptomsBn = "ভুট্টা, মসুর বা পানের পাতায় লম্বাটে ধূসর-সবুজ বা বাদামি দাগ পড়ে এবং নিচের পাতা শুকিয়ে যায়।",
+            symptomsEn = "Elongated grayish-green or brown lesions on maize, lentil, or betel leaves spreading from lower foliage.",
+            controlBn = "জমিতে অতিরিক্ত পানি জমতে দেবেন না, আক্রান্ত পাতা সরিয়ে ফেলুন এবং সুষম পটাশ সার ব্যবহার করুন।",
+            controlEn = "Ensure good field drainage, remove heavily blighted lower leaves, and apply balanced fertilizer."
         )
     )
 }

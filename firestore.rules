@@ -39,9 +39,10 @@ service cloud.firestore {
 
     function isValidScan(data, userId) {
       return data.userId is string && data.userId == userId &&
-             data.cropType in ['RICE', 'WHEAT', 'POTATO', 'CHILI', 'VEGETABLES', 'JUTE', 'MANGO', 'BANANA', 'OTHER'] &&
+             data.cropType in ['AUTO', 'RICE', 'WHEAT', 'POTATO', 'CHILI', 'VEGETABLES', 'JUTE', 'MANGO', 'BANANA', 'FLOWER', 'OTHER'] &&
              data.cropDisplayName is string && data.cropDisplayName.size() >= 1 && data.cropDisplayName.size() <= 80 &&
              (!('cropVariety' in data) || (data.cropVariety is string && data.cropVariety.size() <= 100)) &&
+             (!('plantOverview' in data) || (data.plantOverview is string && data.plantOverview.size() <= 600)) &&
              (!('farmerNotes' in data) || (data.farmerNotes is string && data.farmerNotes.size() <= 240)) &&
              (!('farmId' in data) || (data.farmId is string && data.farmId.size() <= 128)) &&
              (!('farmName' in data) || (data.farmName is string && data.farmName.size() <= 80)) &&
@@ -85,7 +86,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(scanId) &&
                        incoming().keys().hasAll(['userId', 'cropType', 'cropDisplayName', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'farmerNotes', 'farmId', 'farmName', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'plantOverview', 'farmerNotes', 'farmId', 'farmName', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
                        isValidScan(incoming(), userId);
 
       allow update: if isOwner(userId) &&

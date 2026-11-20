@@ -63,16 +63,20 @@
         },
         "cropType": {
           "type": "string",
-          "enum": ["RICE", "WHEAT", "POTATO", "CHILI", "VEGETABLES", "JUTE", "MANGO", "BANANA", "OTHER"],
-          "description": "Target crop category."
+          "enum": ["AUTO", "RICE", "WHEAT", "POTATO", "CHILI", "VEGETABLES", "JUTE", "MANGO", "BANANA", "FLOWER", "OTHER"],
+          "description": "Target crop category or auto-identified plant/flower category."
         },
         "cropDisplayName": {
           "type": "string",
-          "description": "Localized crop name shown in UI."
+          "description": "Localized crop, fruit, or flower name shown in UI."
         },
         "cropVariety": {
           "type": "string",
           "description": "Optional farmer-provided or AI-detected variety/sub-type (e.g., BRRI Dhan-28, Tomato, Amrapali)."
+        },
+        "plantOverview": {
+          "type": "string",
+          "description": "Optional botanical origin, native region, and cultivation overview identified by AI Lens."
         },
         "farmerNotes": {
           "type": "string",

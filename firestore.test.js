@@ -285,6 +285,28 @@ test("Authenticated owner: valid Scan create (including CHILI, JUTE, MANGO), lis
     })
   );
 
+  // Valid FLOWER / AI Lens scan with plantOverview
+  await assertSucceeds(
+    scansRef.doc("scan_flower").set({
+      userId: ALICE_UID,
+      cropType: "FLOWER",
+      cropDisplayName: "জবা ফুল (Hibiscus)",
+      cropVariety: "Red Hibiscus",
+      plantOverview: "Native to tropical Asia and widely grown across Bangladeshi homestead gardens.",
+      diseaseName: "Healthy Leaf & Flower",
+      scientificName: "Hibiscus rosa-sinensis",
+      healthStatus: "HEALTHY",
+      confidencePercent: 94,
+      summary: "Vibrant petals and healthy foliage.",
+      symptoms: ["Bright red petals"],
+      immediateActions: ["Regular morning watering"],
+      preventionTips: ["Watch for mealybugs under leaves"],
+      languageCode: "bn",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
   // List scans succeeds
   await assertSucceeds(scansRef.get());
 

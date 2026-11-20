@@ -21,7 +21,8 @@ data class OfflinePreliminaryReport(
     val avgBrightnessPct: Int,
     val inferredProfile: VisualSymptomProfile,
     val activeProfile: VisualSymptomProfile,
-    val matchedGuides: List<DiseaseGuideEntry>
+    val matchedGuides: List<DiseaseGuideEntry>,
+    val looksHealthy: Boolean = false
 ) {
     val lowLightWarning: Boolean
         get() = avgBrightnessPct < 24
@@ -42,6 +43,7 @@ class OfflineCropAnalyzer {
 
         val hsv = FloatArray(3)
         var totalSamples = 0
+        var plantSamples = 0
         var greenCount = 0
         var yellowCount = 0
         var darkSpotCount = 0
@@ -61,23 +63,45 @@ class OfflineCropAnalyzer {
                 brightnessSum += value
                 totalSamples++
 
-                when {
-                    sat < 0.16f && value >= 0.72f -> whiteMoldCount++
-                    value < 0.24f || (hue in 0f..34f && sat >= 0.20f && value < 0.56f) -> darkSpotCount++
-                    hue in 28f..66f && sat >= 0.22f && value >= 0.24f -> yellowCount++
-                    hue in 66f..168f && sat >= 0.16f && value >= 0.18f -> greenCount++
+                // Exclude blown-out bright sky/paper background glare from white powdery mildew
+                val isBrightGlare = sat < 0.12f && value > 0.88f
+                if (!isBrightGlare) {
+                    when {
+                        // Powdery/downy mildew & bleached spikelets (textured pale/off-white)
+                        sat in 0.05f..0.24f && value in 0.54f..0.88f -> {
+                            whiteMoldCount++
+                            plantSamples++
+                        }
+                        // Dark brown/black lesions or rust pustules
+                        value < 0.24f || (hue in 4f..36f && sat >= 0.22f && value in 0.18f..0.64f) -> {
+                            darkSpotCount++
+                            plantSamples++
+                        }
+                        // Chlorosis / yellowing streaks
+                        hue in 28f..68f && sat >= 0.22f && value >= 0.24f -> {
+                            yellowCount++
+                            plantSamples++
+                        }
+                        // Healthy green chlorophyll foliage
+                        hue in 68f..168f && sat >= 0.16f && value >= 0.18f -> {
+                            greenCount++
+                            plantSamples++
+                        }
+                    }
                 }
                 x += step
             }
             y += step
         }
 
-        val denom = totalSamples.coerceAtLeast(1)
+        val denom = plantSamples.coerceAtLeast(totalSamples / 3).coerceAtLeast(1)
+        val totalDenom = totalSamples.coerceAtLeast(1)
         val greenPct = ((greenCount * 100f) / denom).toInt().coerceIn(0, 100)
         val yellowPct = ((yellowCount * 100f) / denom).toInt().coerceIn(0, 100)
         val darkPct = ((darkSpotCount * 100f) / denom).toInt().coerceIn(0, 100)
         val whitePct = ((whiteMoldCount * 100f) / denom).toInt().coerceIn(0, 100)
-        val brightnessPct = (((brightnessSum / denom) * 100.0)).toInt().coerceIn(0, 100)
+        val brightnessPct = (((brightnessSum / totalDenom) * 100.0)).toInt().coerceIn(0, 100)
+        val looksHealthy = greenPct >= 52 && darkPct < 10 && yellowPct < 12 && whitePct < 10
 
         val inferred = inferSymptomProfile(
             cropType = cropType,
@@ -103,7 +127,8 @@ class OfflineCropAnalyzer {
             avgBrightnessPct = brightnessPct,
             inferredProfile = inferred,
             activeProfile = active,
-            matchedGuides = guides
+            matchedGuides = guides,
+            looksHealthy = looksHealthy
         )
     }
 
@@ -136,9 +161,9 @@ class OfflineCropAnalyzer {
             return VisualSymptomProfile.YELLOWING
         }
         return when {
-            whitePct >= 14 && whitePct >= darkPct -> VisualSymptomProfile.WHITE_MOLD
-            darkPct >= 14 && darkPct >= yellowPct -> VisualSymptomProfile.DARK_SPOTS
-            yellowPct >= 14 -> VisualSymptomProfile.YELLOWING
+            whitePct >= 18 && whitePct > darkPct -> VisualSymptomProfile.WHITE_MOLD
+            darkPct >= 12 && darkPct >= yellowPct -> VisualSymptomProfile.DARK_SPOTS
+            yellowPct >= 12 -> VisualSymptomProfile.YELLOWING
             cropType == CropType.CHILI && (yellowPct >= 8 || greenPct < 45) -> VisualSymptomProfile.LEAF_CURL
             else -> VisualSymptomProfile.DARK_SPOTS
         }
@@ -150,8 +175,13 @@ class OfflineCropAnalyzer {
         farmerNotes: String?,
         profile: VisualSymptomProfile
     ): List<DiseaseGuideEntry> {
-        val cropEntries = AgronomyGuideCatalog.entries.filter { it.cropType == cropType }
-        val pool = if (cropEntries.isNotEmpty()) cropEntries else AgronomyGuideCatalog.entries
+        if (cropType == CropType.AUTO) {
+            return emptyList()
+        }
+        // Strictly stay inside the chosen crop category so Rice and Wheat never cross-contaminate.
+        val pool = AgronomyGuideCatalog.entries.filter { it.cropType == cropType }
+        if (pool.isEmpty()) return emptyList()
+
         val contextTokens = listOfNotNull(cropVariety, farmerNotes)
             .joinToString(" ")
             .lowercase()
@@ -160,8 +190,7 @@ class OfflineCropAnalyzer {
 
         return pool.sortedByDescending { entry ->
             var score = 0
-            if (entry.cropType == cropType) score += 10
-            if (entry.visualProfile == profile) score += 5
+            if (entry.visualProfile == profile) score += 6
             if (contextTokens.isNotEmpty()) {
                 val haystack = "${entry.titleBn} ${entry.titleEn} ${entry.symptomsBn} ${entry.symptomsEn}".lowercase()
                 contextTokens.forEach { token ->

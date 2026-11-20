@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Agriculture
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
@@ -51,7 +53,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -277,6 +278,7 @@ fun PendingSyncBanner(
 }
 
 fun cropIconFor(cropType: CropType): ImageVector = when (cropType) {
+    CropType.AUTO -> Icons.Rounded.AutoAwesome
     CropType.RICE -> Icons.Rounded.Grass
     CropType.WHEAT -> Icons.Rounded.Grain
     CropType.POTATO -> Icons.Rounded.Spa
@@ -285,7 +287,8 @@ fun cropIconFor(cropType: CropType): ImageVector = when (cropType) {
     CropType.JUTE -> Icons.Rounded.Park
     CropType.MANGO -> Icons.Rounded.Yard
     CropType.BANANA -> Icons.Rounded.EnergySavingsLeaf
-    CropType.OTHER -> Icons.Rounded.LocalFlorist
+    CropType.FLOWER -> Icons.Rounded.LocalFlorist
+    CropType.OTHER -> Icons.Rounded.Category
 }
 
 fun VisualSymptomProfile.label(strings: UiStrings): String = when (this) {
@@ -474,6 +477,33 @@ fun OfflinePreliminaryCard(
                     barColor = MaterialTheme.colorScheme.secondary
                 )
 
+                if (report.looksHealthy) {
+                    Surface(
+                        color = StatusHealthyBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = StatusHealthyFg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = strings.offlineHealthyLikelyBadge,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StatusHealthyFg,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
                 if (report.lowLightWarning) {
                     Surface(
                         color = StatusMildBg,
@@ -491,51 +521,79 @@ fun OfflinePreliminaryCard(
             }
         }
 
-        // Interactive Symptom Refinement
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (cropType == CropType.AUTO) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = strings.offlineSymptomFilterLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    VisualSymptomProfile.entries.forEach { profile ->
-                        FilterChip(
-                            selected = report.activeProfile == profile,
-                            onClick = { onSelectSymptom(profile) },
-                            label = { Text(profile.label(strings)) },
-                            modifier = Modifier.testTag("offline_symptom_${profile.name.lowercase()}")
-                        )
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = strings.offlineAutoSwitchHint,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        } else {
+            // Interactive Symptom Refinement
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = strings.offlineSymptomFilterLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        VisualSymptomProfile.entries.forEach { profile ->
+                            FilterChip(
+                                selected = report.activeProfile == profile,
+                                onClick = { onSelectSymptom(profile) },
+                                label = { Text(profile.label(strings)) },
+                                modifier = Modifier.testTag("offline_symptom_${profile.name.lowercase()}")
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // Matched Local Guides
-        Text(
-            text = strings.offlineMatchedGuidesTitle,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
+            if (report.matchedGuides.isNotEmpty()) {
+                // Matched Local Guides
+                Text(
+                    text = strings.offlineMatchedGuidesTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
 
-        report.matchedGuides.forEach { entry ->
-            DiseaseGuideCard(
-                entry = entry,
-                language = language,
-                strings = strings
-            )
+                report.matchedGuides.forEach { entry ->
+                    DiseaseGuideCard(
+                        entry = entry,
+                        language = language,
+                        strings = strings
+                    )
+                }
+            }
         }
 
         Surface(
@@ -684,6 +742,7 @@ fun DiagnosisDetailContent(
     scan: ScanRecord,
     strings: UiStrings,
     language: AppLanguage,
+    isOnline: Boolean = true,
     savedBadgeVisible: Boolean = false,
     agronomistNote: String = "",
     followUpState: FollowUpUiState = FollowUpUiState.Idle,
@@ -814,6 +873,47 @@ fun DiagnosisDetailContent(
             }
         }
 
+        if (!scan.plantOverview.isNullOrBlank()) {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_plant_overview_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFlorist,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = strings.resultPlantOverviewTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Text(
+                        text = scan.plantOverview,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
         if (scan.symptoms.isNotEmpty()) {
             GuidanceSectionCard(
                 title = strings.resultSymptomsTitle,
@@ -939,12 +1039,17 @@ fun DiagnosisDetailContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
+                        VoiceOutlinedTextField(
                             value = questionInput,
                             onValueChange = { questionInput = it },
-                            placeholder = { Text(strings.resultAskPlaceholder) },
+                            language = language,
+                            isOnline = isOnline,
+                            strings = strings,
+                            placeholderText = strings.resultAskPlaceholder,
                             singleLine = true,
+                            maxLength = 240,
                             shape = RoundedCornerShape(16.dp),
+                            testTagPrefix = "followup_input",
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("followup_input")

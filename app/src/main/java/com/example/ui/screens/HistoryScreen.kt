@@ -63,6 +63,7 @@ import com.example.ui.viewmodel.UiState
 fun HistoryScreen(
     strings: UiStrings,
     language: AppLanguage,
+    isOnline: Boolean,
     scansState: UiState<List<ScanRecord>>,
     selectedScan: ScanRecord?,
     followUpState: FollowUpUiState,
@@ -245,6 +246,7 @@ fun HistoryScreen(
                     scan = selectedScan,
                     strings = strings,
                     language = language,
+                    isOnline = isOnline,
                     followUpState = followUpState,
                     onAskFollowUp = { q -> onAskFollowUp(selectedScan, q) }
                 )
