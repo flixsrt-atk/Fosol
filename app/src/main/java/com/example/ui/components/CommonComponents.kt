@@ -158,17 +158,18 @@ fun NetworkStatusPill(
     pendingCount: Int,
     isSyncing: Boolean,
     strings: UiStrings,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val bgColor = when {
         isSyncing -> MaterialTheme.colorScheme.secondaryContainer
         isOnline -> StatusHealthyBg
-        else -> StatusMildBg
+        else -> StatusSevereBg
     }
     val fgColor = when {
         isSyncing -> MaterialTheme.colorScheme.onSecondaryContainer
         isOnline -> StatusHealthyFg
-        else -> StatusMildFg
+        else -> StatusSevereFg
     }
     val icon = when {
         isSyncing -> Icons.Rounded.Sync
@@ -184,19 +185,30 @@ fun NetworkStatusPill(
     Surface(
         color = bgColor,
         shape = RoundedCornerShape(50),
-        modifier = modifier.testTag("network_status_pill")
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .testTag("network_status_pill")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = fgColor,
-                modifier = Modifier.size(14.dp)
-            )
+            if (isSyncing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    strokeWidth = 2.dp,
+                    color = fgColor
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = fgColor,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -204,6 +216,101 @@ fun NetworkStatusPill(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
+        }
+    }
+}
+
+@Composable
+fun ConnectivityStatusStrip(
+    isOnline: Boolean,
+    pendingCount: Int,
+    isSyncing: Boolean,
+    strings: UiStrings,
+    onSyncNow: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val visible = !isOnline || isSyncing || pendingCount > 0
+    AnimatedVisibility(visible = visible, modifier = modifier) {
+        val bgColor = when {
+            !isOnline -> StatusSevereBg
+            isSyncing -> MaterialTheme.colorScheme.secondaryContainer
+            else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+        }
+        val fgColor = when {
+            !isOnline -> StatusSevereFg
+            isSyncing -> MaterialTheme.colorScheme.onSecondaryContainer
+            else -> MaterialTheme.colorScheme.onPrimaryContainer
+        }
+        Surface(
+            color = bgColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("connectivity_status_bar")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when {
+                    isSyncing -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = fgColor
+                        )
+                    }
+                    !isOnline -> {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudOff,
+                            contentDescription = strings.networkOfflineBadge,
+                            tint = fgColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    else -> {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudQueue,
+                            contentDescription = null,
+                            tint = fgColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = when {
+                        !isOnline && pendingCount > 0 ->
+                            "${strings.statusBarOfflineMsg} ($pendingCount)"
+                        !isOnline -> strings.statusBarOfflineMsg
+                        isSyncing -> strings.pendingSyncInProgress
+                        else -> String.format(strings.pendingSyncBannerTitle, pendingCount)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = fgColor,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isOnline && !isSyncing && pendingCount > 0) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onSyncNow)
+                            .testTag("status_bar_sync_now")
+                    ) {
+                        Text(
+                            text = strings.pendingSyncNowButton,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

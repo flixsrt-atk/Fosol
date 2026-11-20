@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
 import com.example.data.model.FarmRecord
 import com.example.data.model.ScanRecord
@@ -20,12 +21,13 @@ import com.example.i18n.stringsFor
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -146,21 +148,70 @@ class MainViewModel(
 
     private val _currentLanguage = MutableStateFlow(AppLanguage.BANGLA)
     private val syncMutex = Mutex()
+    private val syncSignal = Channel<Long>(Channel.CONFLATED)
+    private var knownPendingIds: Set<String> = pendingScans.value.mapTo(HashSet()) { it.id }
     private var followUpJob: Job? = null
+    private var retrySyncJob: Job? = null
 
     init {
+        // Dedicated serialized sync worker: never drops offline -> online recovery events or enters error spin loops.
         viewModelScope.launch {
-            combine(isOnline, pendingScans) { online, queue -> online to queue }
-                .collect { (online, queue) ->
-                    if (online && queue.isNotEmpty() && !syncMutex.isLocked) {
-                        syncPendingScansInternal(_currentLanguage.value)
-                    }
+            for (settleDelayMs in syncSignal) {
+                if (settleDelayMs > 0L) {
+                    delay(settleDelayMs)
                 }
+                if (networkMonitor.refresh()) {
+                    syncPendingScansInternal(_currentLanguage.value, allowAutoRetrySchedule = true)
+                }
+            }
         }
+
+        // Observe connectivity transitions (including initial online start and any offline -> online recovery).
+        viewModelScope.launch {
+            var wasOnline = isOnline.value
+            if (wasOnline) {
+                syncSignal.trySend(0L)
+            }
+            isOnline.collect { online ->
+                if (online) {
+                    val delayMs = if (!wasOnline) 900L else 0L
+                    syncSignal.trySend(delayMs)
+                } else {
+                    retrySyncJob?.cancel()
+                }
+                wasOnline = online
+            }
+        }
+
+        // Trigger sync only when newly added pending items exist while online (ignore error metadata updates).
+        viewModelScope.launch {
+            pendingScans.collect { queue ->
+                val currentIds = queue.mapTo(HashSet()) { it.id }
+                val hasNewItems = currentIds.any { it !in knownPendingIds }
+                knownPendingIds = currentIds
+                if (hasNewItems && networkMonitor.refresh()) {
+                    syncSignal.trySend(300L)
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        retrySyncJob?.cancel()
+        syncSignal.close()
+        networkMonitor.unregister()
     }
 
     fun setLanguage(language: AppLanguage) {
         _currentLanguage.value = language
+    }
+
+    fun refreshNetworkAndSync(language: AppLanguage = _currentLanguage.value) {
+        _currentLanguage.value = language
+        if (networkMonitor.refresh()) {
+            syncSignal.trySend(0L)
+        }
     }
 
     fun selectCrop(cropType: CropType) {
@@ -218,7 +269,7 @@ class MainViewModel(
         val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
 
         viewModelScope.launch {
-            if (!networkMonitor.checkCurrentlyOnline()) {
+            if (!networkMonitor.refresh()) {
                 handleOfflinePreliminaryCheck(
                     bitmap = bitmap,
                     cropType = cropType,
@@ -278,7 +329,8 @@ class MainViewModel(
                     )
                 },
                 onFailure = { error ->
-                    if (!networkMonitor.checkCurrentlyOnline() || aiRepository.isLikelyNetworkError(error)) {
+                    val currentlyOnline = networkMonitor.refresh()
+                    if (!currentlyOnline || aiRepository.isLikelyNetworkError(error)) {
                         handleOfflinePreliminaryCheck(
                             bitmap = bitmap,
                             cropType = cropType,
@@ -342,21 +394,30 @@ class MainViewModel(
     fun syncPendingNow(language: AppLanguage) {
         _currentLanguage.value = language
         viewModelScope.launch {
-            syncPendingScansInternal(language)
+            if (networkMonitor.refresh()) {
+                syncPendingScansInternal(language, allowAutoRetrySchedule = true)
+            }
         }
     }
 
-    private suspend fun syncPendingScansInternal(fallbackLanguage: AppLanguage) {
-        if (!networkMonitor.checkCurrentlyOnline()) return
+    private suspend fun syncPendingScansInternal(
+        fallbackLanguage: AppLanguage,
+        allowAutoRetrySchedule: Boolean
+    ) {
+        if (!networkMonitor.refresh()) return
+        var shouldScheduleRetry = false
         syncMutex.withLock {
-            val items = pendingScans.value
-            if (items.isEmpty()) return@withLock
+            if (!networkMonitor.refresh()) return@withLock
 
             _isSyncingPending.value = true
             var syncedCount = 0
             try {
+                // Ensure Firestore transport is active and flush any offline Farm/Scan changes first.
+                repository.resumeNetworkSync()
+
+                val items = pendingScans.value
                 for (item in items) {
-                    if (!networkMonitor.checkCurrentlyOnline()) break
+                    if (!networkMonitor.refresh()) break
                     val bitmap = pendingQueue.loadBitmap(item.imagePath)
                     if (bitmap == null) {
                         pendingQueue.remove(item.id)
@@ -364,7 +425,7 @@ class MainViewModel(
                     }
                     val itemLang = AppLanguage.fromCode(item.languageCode)
                     val strings = stringsFor(itemLang)
-                    val result = aiRepository.diagnoseCropImage(
+                    val result = diagnoseWithTransientRetry(
                         bitmap = bitmap,
                         cropType = item.cropType,
                         cropVariety = item.cropVariety,
@@ -406,18 +467,34 @@ class MainViewModel(
                             )
                             val saveResult = repository.saveScan(currentUserId, draftScan)
                             if (saveResult.isSuccess) {
+                                val savedScan = saveResult.getOrNull() ?: draftScan
                                 pendingQueue.remove(item.id)
                                 syncedCount++
+                                val currentDiag = _diagnosisState.value
+                                if (currentDiag is DiagnosisUiState.OfflineQueued &&
+                                    currentDiag.pendingItemId == item.id
+                                ) {
+                                    _diagnosisState.value = DiagnosisUiState.Success(
+                                        scan = savedScan,
+                                        savedToHistory = true,
+                                        agronomistNote = diagnosis.agronomistNote
+                                    )
+                                }
                             } else {
                                 pendingQueue.updateError(item.id, saveResult.exceptionOrNull()?.message)
+                                shouldScheduleRetry = true
                             }
                         },
                         onFailure = { error ->
                             pendingQueue.updateError(item.id, error.localizedMessage)
+                            networkMonitor.refresh()
+                            shouldScheduleRetry = true
                         }
                     )
                 }
+
                 if (syncedCount > 0) {
+                    repository.resumeNetworkSync()
                     val msgTemplate = stringsFor(fallbackLanguage).pendingSyncSuccessMsg
                     _syncStatusMessage.value = String.format(msgTemplate, syncedCount)
                 }
@@ -425,6 +502,50 @@ class MainViewModel(
                 _isSyncingPending.value = false
             }
         }
+
+        if (allowAutoRetrySchedule && shouldScheduleRetry && pendingScans.value.isNotEmpty() && networkMonitor.refresh()) {
+            retrySyncJob?.cancel()
+            retrySyncJob = viewModelScope.launch {
+                delay(15_000L)
+                if (networkMonitor.refresh() && pendingScans.value.isNotEmpty()) {
+                    syncSignal.trySend(0L)
+                }
+            }
+        } else if (pendingScans.value.isEmpty()) {
+            retrySyncJob?.cancel()
+        }
+    }
+
+    private suspend fun diagnoseWithTransientRetry(
+        bitmap: Bitmap,
+        cropType: CropType,
+        cropVariety: String?,
+        farmerNotes: String?,
+        language: AppLanguage
+    ): Result<CropDiagnosisResult> {
+        val first = aiRepository.diagnoseCropImage(
+            bitmap = bitmap,
+            cropType = cropType,
+            cropVariety = cropVariety,
+            farmerNotes = farmerNotes,
+            language = language
+        )
+        if (first.isSuccess) return first
+
+        val err = first.exceptionOrNull()
+        if (err != null && aiRepository.isLikelyNetworkError(err) && networkMonitor.refresh()) {
+            delay(1800L)
+            if (networkMonitor.refresh()) {
+                return aiRepository.diagnoseCropImage(
+                    bitmap = bitmap,
+                    cropType = cropType,
+                    cropVariety = cropVariety,
+                    farmerNotes = farmerNotes,
+                    language = language
+                )
+            }
+        }
+        return first
     }
 
     fun askFollowUp(scan: ScanRecord, question: String, language: AppLanguage) {

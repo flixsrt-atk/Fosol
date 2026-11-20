@@ -3,16 +3,22 @@ package com.example
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.CropType
+import com.example.data.offline.NetworkMonitor
 import com.example.data.offline.OfflineCropAnalyzer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -62,5 +68,53 @@ class ExampleRobolectricTest {
         assertTrue(report.looksHealthy)
         assertEquals(0, report.whiteMoldPct)
         assertTrue(report.greenHealthyPct >= 52)
+    }
+
+    @Test
+    fun `network monitor accurately reflects offline and online transitions`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val shadowCm = Shadows.shadowOf(cm)
+        val activeNetwork = cm.activeNetwork!!
+
+        val onlineCaps = ShadowNetworkCapabilities.newInstance()
+        Shadows.shadowOf(onlineCaps).apply {
+            addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+        }
+        shadowCm.setNetworkCapabilities(activeNetwork, onlineCaps)
+
+        val monitor = NetworkMonitor(context)
+        assertTrue(monitor.isOnline.value)
+
+        // Drop VALIDATED capability (e.g., Wi-Fi connected with no internet)
+        val unvalidatedCaps = ShadowNetworkCapabilities.newInstance()
+        Shadows.shadowOf(unvalidatedCaps).apply {
+            addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+        }
+        shadowCm.setNetworkCapabilities(activeNetwork, unvalidatedCaps)
+        assertFalse(monitor.refresh())
+        assertFalse(monitor.isOnline.value)
+
+        // Recover validated capability and confirm onLost flips offline even before activeNetwork clears
+        shadowCm.setNetworkCapabilities(activeNetwork, onlineCaps)
+        assertTrue(monitor.refresh())
+        assertTrue(monitor.isOnline.value)
+
+        shadowCm.networkCallbacks.forEach { cb ->
+            cb.onLost(activeNetwork)
+        }
+        assertFalse(monitor.isOnline.value)
+
+        // Recover via onAvailable + onCapabilitiesChanged
+        shadowCm.networkCallbacks.forEach { cb ->
+            cb.onAvailable(activeNetwork)
+            cb.onCapabilitiesChanged(activeNetwork, onlineCaps)
+        }
+        assertTrue(monitor.isOnline.value)
+
+        monitor.unregister()
     }
 }

@@ -58,6 +58,26 @@ class FarmAndScanRepository(
         }
     }
 
+    /**
+     * Nudges Firestore's internal transport after an offline -> online transition and flushes
+     * any locally cached Farm or Scan mutations to Cloud Firestore.
+     */
+    suspend fun resumeNetworkSync(): Boolean {
+        return try {
+            withTimeoutOrNull(4000L) {
+                db.enableNetwork().await()
+            }
+            withTimeoutOrNull(12_000L) {
+                db.waitForPendingWrites().await()
+                true
+            } ?: false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun observeFarms(userId: String): Flow<List<FarmRecord>> =
         db.collection("users").document(userId).collection("farms")
             .snapshots()

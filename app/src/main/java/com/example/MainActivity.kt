@@ -57,8 +57,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -84,6 +88,7 @@ import com.example.i18n.stringsFor
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.signOutUser
+import com.example.ui.components.ConnectivityStatusStrip
 import com.example.ui.components.LanguageTogglePill
 import com.example.ui.components.NetworkStatusPill
 import com.example.ui.screens.FarmsAndGuideScreen
@@ -201,12 +206,6 @@ private fun AuthenticatedShell(
     onLanguageChange: (AppLanguage) -> Unit,
     onSignOut: () -> Unit
 ) {
-    val context = LocalContext.current.applicationContext
-    val networkMonitor = remember(context) { NetworkMonitor(context) }
-    DisposableEffect(networkMonitor) {
-        onDispose { networkMonitor.unregister() }
-    }
-
     val viewModel: MainViewModel = viewModel(
         key = userId,
         factory = viewModelFactory {
@@ -214,6 +213,7 @@ private fun AuthenticatedShell(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
+                val networkMonitor = NetworkMonitor(app)
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
                 MainViewModel(
@@ -233,6 +233,19 @@ private fun AuthenticatedShell(
 
     LaunchedEffect(language) {
         viewModel.setLanguage(language)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel, language) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshNetworkAndSync(language)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
@@ -313,7 +326,9 @@ private fun AuthenticatedShell(
                             )
                             Text(
                                 text = strings.appTitle,
-                                style = MaterialTheme.typography.titleLarge
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     },
@@ -322,7 +337,8 @@ private fun AuthenticatedShell(
                             isOnline = isOnline,
                             pendingCount = pendingScans.size,
                             isSyncing = isSyncingPending,
-                            strings = strings
+                            strings = strings,
+                            onClick = { viewModel.refreshNetworkAndSync(language) }
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         LanguageTogglePill(
@@ -371,37 +387,49 @@ private fun AuthenticatedShell(
                 }
             }
         ) { innerPadding ->
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
-                        Spacer(modifier = Modifier.weight(1f))
-                        tabs.forEach { tab ->
-                            val selected = currentRoute == tab.route
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateTab(tab.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label) },
-                                modifier = Modifier.testTag(tab.tag)
-                            )
+                ConnectivityStatusStrip(
+                    isOnline = isOnline,
+                    pendingCount = pendingScans.size,
+                    isSyncing = isSyncingPending,
+                    strings = strings,
+                    onSyncNow = { viewModel.refreshNetworkAndSync(language) }
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                ) {
+                    if (useRail) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxHeight()
+                        ) {
+                            Spacer(modifier = Modifier.weight(1f))
+                            tabs.forEach { tab ->
+                                val selected = currentRoute == tab.route
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navigateTab(tab.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = { Text(tab.label) },
+                                    modifier = Modifier.testTag(tab.tag)
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
                         }
-                        Spacer(modifier = Modifier.weight(1f))
                     }
-                }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     NavHost(
                         navController = navController,
                         startDestination = ROUTE_HOME
@@ -486,6 +514,7 @@ private fun AuthenticatedShell(
                         }
                     }
                 }
+            }
             }
         }
     }
