@@ -63,7 +63,17 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        val preloadedM2 = file("/home/appuser/.m2/repository")
+        if (preloadedM2.exists() && System.getProperty("maven.repo.local").isNullOrBlank()) {
+          it.systemProperty("maven.repo.local", preloadedM2.absolutePath)
+        }
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true

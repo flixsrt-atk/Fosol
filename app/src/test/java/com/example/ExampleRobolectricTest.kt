@@ -140,7 +140,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `nearby overpass parser sorts by distance and separates agro and healthcare`() {
+    fun `nearby overpass parser sorts agro places by distance and ignores healthcare`() {
         val sampleJson = """
             {
               "elements": [
@@ -171,7 +171,7 @@ class ExampleRobolectricTest {
             }
         """.trimIndent()
 
-        val (agro, healthcare) = NearbyLocatorService.parseOverpassResponse(
+        val agro = NearbyLocatorService.parseOverpassResponse(
             jsonText = sampleJson,
             originLat = 24.8500,
             originLon = 89.3700,
@@ -182,11 +182,7 @@ class ExampleRobolectricTest {
         assertTrue(agro[0].contains("Upazila Agriculture Office"))
         assertTrue(agro[1].contains("Krishi Bandhu Seeds & Pesticides"))
 
-        assertEquals(2, healthcare.size)
-        assertTrue(healthcare[0].contains("Shibganj Pharmacy"))
-        assertTrue(healthcare[1].contains("Farther District Hospital"))
-
-        val parsed = NearbyLocatorService.parseNearbyPlaceEntry(healthcare[0])
+        val parsed = NearbyLocatorService.parseNearbyPlaceEntry(agro[0])
         assertFalse(parsed.displayText.contains("|"))
         assertNotNull(parsed.latitude)
         assertNotNull(parsed.longitude)
@@ -202,5 +198,13 @@ class ExampleRobolectricTest {
         val channel = nm.getNotificationChannel(ScanNotificationHelper.CHANNEL_ID)
         assertNotNull(channel)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+    }
+
+    @Test
+    fun `crop ai repository separates app check and high demand errors from network offline errors`() {
+        val repo = com.example.data.repository.CropAiRepository()
+        assertFalse(repo.isLikelyNetworkError(IllegalStateException("Firebase App Check token is invalid.")))
+        assertFalse(repo.isLikelyNetworkError(IllegalStateException("This model is currently experiencing high demand. 503")))
+        assertTrue(repo.isLikelyNetworkError(java.net.UnknownHostException("Unable to resolve host")))
     }
 }

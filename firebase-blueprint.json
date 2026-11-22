@@ -108,15 +108,11 @@
         },
         "nearbySummary": {
           "type": "string",
-          "description": "Optional location-aware advisory on agro shops, solutions, and nearby healthcare."
+          "description": "Optional location-aware advisory on agro shops and DAE solutions."
         },
         "nearbyAgroPlaces": {
           "type": "array",
           "description": "Real nearby agro, pesticide, market, or agriculture office places (up to 8)."
-        },
-        "nearbyHealthcarePlaces": {
-          "type": "array",
-          "description": "Real nearby hospital, clinic, or pharmacy places with distance (up to 8)."
         },
         "diseaseName": {
           "type": "string",

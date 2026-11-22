@@ -52,7 +52,7 @@ class FarmAndScanRepository(
         task.addOnFailureListener { error ->
             handleFirestoreError(error, operationType, docPath)
         }
-        val waitMillis = if (isOnlineProvider()) 4000L else 150L
+        val waitMillis = if (isOnlineProvider()) 2500L else 150L
         withTimeoutOrNull(waitMillis) {
             task.await()
         }

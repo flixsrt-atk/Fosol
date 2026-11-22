@@ -84,12 +84,6 @@ class ScanNotificationHelper(private val context: Context) {
             String.format(strings.notificationMultiTitle, count)
         }
 
-        val healthcareInfo = if (primaryScan.nearbyHealthcarePlaces.isNotEmpty()) {
-            strings.notificationHealthcareAvailableShort
-        } else {
-            ""
-        }
-
         val shortBody = buildString {
             append(primaryScan.diseaseName)
             if (primaryScan.confidencePercent > 0) {
@@ -98,10 +92,6 @@ class ScanNotificationHelper(private val context: Context) {
             if (!primaryScan.locationLabel.isNullOrBlank()) {
                 append(" • ")
                 append(primaryScan.locationLabel)
-            }
-            if (healthcareInfo.isNotBlank()) {
-                append(" • ")
-                append(healthcareInfo)
             }
         }
 

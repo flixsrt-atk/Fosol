@@ -147,7 +147,6 @@ data class ScanRecord(
     val longitude: Double? = null,
     val nearbySummary: String? = null,
     val nearbyAgroPlaces: List<String> = emptyList(),
-    val nearbyHealthcarePlaces: List<String> = emptyList(),
     val diseaseName: String = "",
     val scientificName: String = "",
     val healthStatus: String = HealthStatus.MILD.wireName,
@@ -181,8 +180,6 @@ data class ScanRecord(
             "longitude" to safeLon,
             "nearbySummary" to nearbySummary?.trim()?.takeIf { it.isNotBlank() }?.take(1000),
             "nearbyAgroPlaces" to nearbyAgroPlaces.map { it.trim() }.filter { it.isNotEmpty() }.take(8)
-                .takeIf { it.isNotEmpty() },
-            "nearbyHealthcarePlaces" to nearbyHealthcarePlaces.map { it.trim() }.filter { it.isNotEmpty() }.take(8)
                 .takeIf { it.isNotEmpty() },
             "diseaseName" to diseaseName.trim().ifBlank { "Assessment" }.take(120),
             "scientificName" to scientificName.trim().take(120),

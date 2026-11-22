@@ -40,7 +40,6 @@ import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LocalFlorist
-import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MedicalServices
@@ -1125,10 +1124,9 @@ fun DiagnosisDetailContent(
 
         if (!scan.locationLabel.isNullOrBlank() ||
             !scan.nearbySummary.isNullOrBlank() ||
-            scan.nearbyAgroPlaces.isNotEmpty() ||
-            scan.nearbyHealthcarePlaces.isNotEmpty()
+            scan.nearbyAgroPlaces.isNotEmpty()
         ) {
-            NearbySolutionsAndHealthcareCard(
+            NearbySolutionsCard(
                 scan = scan,
                 strings = strings
             )
@@ -1402,7 +1400,7 @@ private fun GuidanceSectionCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NearbySolutionsAndHealthcareCard(
+private fun NearbySolutionsCard(
     scan: ScanRecord,
     strings: UiStrings
 ) {
@@ -1560,109 +1558,6 @@ private fun NearbySolutionsAndHealthcareCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.nearbyFindDaeMapsBtn, style = MaterialTheme.typography.labelLarge)
                     }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-            // Nearby Healthcare Availability Check Section
-            val hasHealthcare = scan.nearbyHealthcarePlaces.isNotEmpty()
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalHospital,
-                            contentDescription = null,
-                            tint = if (hasHealthcare) StatusHealthyFg else StatusMildFg,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = strings.nearbyHealthcareTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Surface(
-                    color = if (hasHealthcare) StatusHealthyBg else StatusMildBg,
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(
-                        1.dp,
-                        (if (hasHealthcare) StatusHealthyFg else StatusMildFg).copy(alpha = 0.22f)
-                    ),
-                    modifier = Modifier.testTag("nearby_healthcare_status_badge")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (hasHealthcare) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = if (hasHealthcare) StatusHealthyFg else StatusMildFg,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Text(
-                            text = if (hasHealthcare) strings.nearbyHealthcareAvailableBadge
-                            else strings.nearbyHealthcareNoneBadge,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (hasHealthcare) StatusHealthyFg else StatusMildFg,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                if (hasHealthcare) {
-                    scan.nearbyHealthcarePlaces.forEach { raw ->
-                        NearbyPlaceRow(
-                            raw = raw,
-                            icon = Icons.Rounded.LocalHospital,
-                            tint = StatusHealthyFg,
-                            openInMapsLabel = strings.openInMapsLabel,
-                            onOpenMaps = { place ->
-                                openMapsPin(context, place.displayText, place.latitude, place.longitude)
-                            }
-                        )
-                    }
-                } else {
-                    Text(
-                        text = strings.nearbyHealthcareNoneDesc,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val healthQuery = listOfNotNull(
-                            "hospital clinic pharmacy",
-                            scan.locationLabel?.takeIf { it.isNotBlank() }
-                        ).joinToString(" near ")
-                        openMapsCategorySearch(context, healthQuery, scan.latitude, scan.longitude)
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .height(50.dp)
-                        .testTag("nearby_find_healthcare_maps")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocalHospital,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(strings.nearbyFindHealthcareMapsBtn, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

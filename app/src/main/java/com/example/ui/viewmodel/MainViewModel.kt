@@ -27,7 +27,9 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -160,6 +162,7 @@ class MainViewModel(
     private val syncMutex = Mutex()
     private val syncSignal = Channel<Long>(Channel.CONFLATED)
     private var knownPendingIds: Set<String> = pendingScans.value.mapTo(HashSet()) { it.id }
+    private var analyzeJob: Job? = null
     private var followUpJob: Job? = null
     private var retrySyncJob: Job? = null
 
@@ -208,6 +211,7 @@ class MainViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        analyzeJob?.cancel()
         retrySyncJob?.cancel()
         syncSignal.close()
         networkMonitor.unregister()
@@ -244,6 +248,7 @@ class MainViewModel(
     }
 
     fun resetDiagnosis() {
+        analyzeJob?.cancel()
         followUpJob?.cancel()
         _diagnosisState.value = DiagnosisUiState.Idle
         _followUpState.value = FollowUpUiState.Idle
@@ -271,6 +276,7 @@ class MainViewModel(
         language: AppLanguage
     ) {
         _currentLanguage.value = language
+        analyzeJob?.cancel()
         followUpJob?.cancel()
         _followUpState.value = FollowUpUiState.Idle
         _diagnosisState.value = DiagnosisUiState.Analyzing
@@ -278,114 +284,141 @@ class MainViewModel(
         val cleanVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }
         val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
 
-        viewModelScope.launch {
-            val locationSnapshot = nearbyLocator?.captureLocationSnapshot(selectedFarm?.location, language)
-
-            if (!networkMonitor.refresh()) {
-                handleOfflinePreliminaryCheck(
-                    bitmap = bitmap,
-                    cropType = cropType,
-                    cropVariety = cleanVariety,
-                    farmerNotes = cleanNotes,
-                    selectedFarm = selectedFarm,
-                    locationSnapshot = locationSnapshot,
-                    language = language
-                )
-                return@launch
-            }
-
-            val nearbyContext = withTimeoutOrNull(9_000L) {
-                nearbyLocator?.resolveNearbyContext(
-                    snapshot = locationSnapshot,
-                    farmLocationHint = selectedFarm?.location,
-                    language = language
-                )
-            } ?: locationSnapshot?.let {
-                NearbyContextReport(
-                    locationLabel = it.locationLabel,
-                    latitude = it.latitude,
-                    longitude = it.longitude
-                )
-            }
-
-            val encodedImage = withContext(Dispatchers.Default) {
-                ScanImageCodec.encodeToBase64(bitmap)
-            }
-
-            val result = aiRepository.diagnoseCropImage(
-                bitmap = bitmap,
-                cropType = cropType,
-                cropVariety = cleanVariety,
-                farmerNotes = cleanNotes,
-                language = language,
-                nearbyContext = nearbyContext
-            )
-            result.fold(
-                onSuccess = { diagnosis ->
-                    val resolvedCrop = when {
-                        diagnosis.detectedCropCategory != CropType.AUTO -> diagnosis.detectedCropCategory
-                        cropType != CropType.AUTO -> cropType
-                        else -> CropType.OTHER
+        analyzeJob = viewModelScope.launch {
+            try {
+                // Capture quick location snapshot (<=2.5s) & encode JPEG thumbnail concurrently.
+                val (locationSnapshot, encodedImage) = coroutineScope {
+                    val locDeferred = async {
+                        withTimeoutOrNull(2_500L) {
+                            nearbyLocator?.captureLocationSnapshot(selectedFarm?.location, language)
+                        } ?: selectedFarm?.location?.trim()?.takeIf { it.isNotBlank() }?.let {
+                            LocationSnapshot(locationLabel = it)
+                        }
                     }
-                    val resolvedDisplayName = diagnosis.detectedCropName
-                        .trim()
-                        .ifBlank { resolvedCrop.label(strings) }
-                    val resolvedVariety = diagnosis.detectedVariety.ifBlank { cleanVariety.orEmpty() }
-                        .takeIf { it.isNotBlank() }
-                    val resolvedOverview = diagnosis.plantOverview.trim().takeIf { it.isNotBlank() }
-                    val draftScan = ScanRecord(
-                        userId = currentUserId,
-                        cropType = resolvedCrop.wireName,
-                        cropDisplayName = resolvedDisplayName,
-                        cropVariety = resolvedVariety,
-                        plantOverview = resolvedOverview,
+                    val encodeDeferred = async(Dispatchers.Default) {
+                        runCatching { ScanImageCodec.encodeToBase64(bitmap) }.getOrNull()
+                    }
+                    locDeferred.await() to encodeDeferred.await()
+                }
+
+                if (!networkMonitor.refresh()) {
+                    handleOfflinePreliminaryCheck(
+                        bitmap = bitmap,
+                        cropType = cropType,
+                        cropVariety = cleanVariety,
                         farmerNotes = cleanNotes,
-                        farmId = selectedFarm?.id?.takeIf { it.isNotBlank() },
-                        farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
-                        imageBase64 = encodedImage,
-                        locationLabel = nearbyContext?.locationLabel,
-                        latitude = nearbyContext?.latitude,
-                        longitude = nearbyContext?.longitude,
-                        nearbySummary = diagnosis.nearbySolutionsAdvisory.takeIf { it.isNotBlank() },
-                        nearbyAgroPlaces = nearbyContext?.nearbyAgroPlaces.orEmpty(),
-                        nearbyHealthcarePlaces = nearbyContext?.nearbyHealthcarePlaces.orEmpty(),
-                        diseaseName = diagnosis.diseaseName,
-                        scientificName = diagnosis.scientificName,
-                        healthStatus = diagnosis.healthStatus.wireName,
-                        confidencePercent = diagnosis.confidencePercent.toLong(),
-                        summary = diagnosis.summary,
-                        symptoms = diagnosis.symptoms,
-                        immediateActions = diagnosis.immediateActions,
-                        preventionTips = diagnosis.preventionTips,
-                        languageCode = language.code
+                        selectedFarm = selectedFarm,
+                        locationSnapshot = locationSnapshot,
+                        language = language
                     )
-                    val saveResult = repository.saveScan(currentUserId, draftScan)
-                    val savedScan = saveResult.getOrNull() ?: draftScan
-                    _diagnosisState.value = DiagnosisUiState.Success(
-                        scan = savedScan,
-                        savedToHistory = saveResult.isSuccess,
-                        agronomistNote = diagnosis.agronomistNote
-                    )
-                },
-                onFailure = { error ->
-                    val currentlyOnline = networkMonitor.refresh()
-                    if (!currentlyOnline || aiRepository.isLikelyNetworkError(error)) {
-                        handleOfflinePreliminaryCheck(
+                    return@launch
+                }
+
+                val quickLocationLabel = locationSnapshot?.locationLabel ?: selectedFarm?.location
+
+                // Run Overpass agro lookup IN PARALLEL with Gemini inference so AI starts immediately.
+                val (nearbyContext, result) = coroutineScope {
+                    val nearbyDeferred = async {
+                        withTimeoutOrNull(5_500L) {
+                            nearbyLocator?.resolveNearbyContext(
+                                snapshot = locationSnapshot,
+                                farmLocationHint = selectedFarm?.location,
+                                language = language
+                            )
+                        } ?: locationSnapshot?.let {
+                            NearbyContextReport(
+                                locationLabel = it.locationLabel,
+                                latitude = it.latitude,
+                                longitude = it.longitude
+                            )
+                        }
+                    }
+                    val aiDeferred = async {
+                        aiRepository.diagnoseCropImage(
                             bitmap = bitmap,
                             cropType = cropType,
                             cropVariety = cleanVariety,
                             farmerNotes = cleanNotes,
-                            selectedFarm = selectedFarm,
-                            locationSnapshot = locationSnapshot,
-                            language = language
-                        )
-                    } else {
-                        _diagnosisState.value = DiagnosisUiState.Error(
-                            error.localizedMessage ?: strings.errorGeneric
+                            language = language,
+                            locationLabelHint = quickLocationLabel
                         )
                     }
+                    nearbyDeferred.await() to aiDeferred.await()
                 }
-            )
+
+                result.fold(
+                    onSuccess = { diagnosis ->
+                        val resolvedCrop = when {
+                            diagnosis.detectedCropCategory != CropType.AUTO -> diagnosis.detectedCropCategory
+                            cropType != CropType.AUTO -> cropType
+                            else -> CropType.OTHER
+                        }
+                        val resolvedDisplayName = diagnosis.detectedCropName
+                            .trim()
+                            .ifBlank { resolvedCrop.label(strings) }
+                        val resolvedVariety = diagnosis.detectedVariety.ifBlank { cleanVariety.orEmpty() }
+                            .takeIf { it.isNotBlank() }
+                        val resolvedOverview = diagnosis.plantOverview.trim().takeIf { it.isNotBlank() }
+                        val draftScan = ScanRecord(
+                            userId = currentUserId,
+                            cropType = resolvedCrop.wireName,
+                            cropDisplayName = resolvedDisplayName,
+                            cropVariety = resolvedVariety,
+                            plantOverview = resolvedOverview,
+                            farmerNotes = cleanNotes,
+                            farmId = selectedFarm?.id?.takeIf { it.isNotBlank() },
+                            farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
+                            imageBase64 = encodedImage,
+                            locationLabel = nearbyContext?.locationLabel,
+                            latitude = nearbyContext?.latitude,
+                            longitude = nearbyContext?.longitude,
+                            nearbySummary = diagnosis.nearbySolutionsAdvisory.takeIf { it.isNotBlank() },
+                            nearbyAgroPlaces = nearbyContext?.nearbyAgroPlaces.orEmpty(),
+                            diseaseName = diagnosis.diseaseName,
+                            scientificName = diagnosis.scientificName,
+                            healthStatus = diagnosis.healthStatus.wireName,
+                            confidencePercent = diagnosis.confidencePercent.toLong(),
+                            summary = diagnosis.summary,
+                            symptoms = diagnosis.symptoms,
+                            immediateActions = diagnosis.immediateActions,
+                            preventionTips = diagnosis.preventionTips,
+                            languageCode = language.code
+                        )
+                        val saveResult = repository.saveScan(currentUserId, draftScan)
+                        val savedScan = saveResult.getOrNull() ?: draftScan
+                        _diagnosisState.value = DiagnosisUiState.Success(
+                            scan = savedScan,
+                            savedToHistory = saveResult.isSuccess,
+                            agronomistNote = diagnosis.agronomistNote
+                        )
+                    },
+                    onFailure = { error ->
+                        val currentlyOnline = networkMonitor.refresh()
+                        if (!currentlyOnline || aiRepository.isLikelyNetworkError(error)) {
+                            handleOfflinePreliminaryCheck(
+                                bitmap = bitmap,
+                                cropType = cropType,
+                                cropVariety = cleanVariety,
+                                farmerNotes = cleanNotes,
+                                selectedFarm = selectedFarm,
+                                locationSnapshot = locationSnapshot,
+                                language = language
+                            )
+                        } else {
+                            _diagnosisState.value = DiagnosisUiState.Error(
+                                error.localizedMessage ?: strings.errorGeneric
+                            )
+                        }
+                    }
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Unexpected error during crop photo analysis", e)
+                _diagnosisState.value = DiagnosisUiState.Error(
+                    e.localizedMessage ?: strings.errorGeneric
+                )
+            }
         }
     }
 
@@ -527,7 +560,6 @@ class MainViewModel(
                                 longitude = nearbyContext.longitude,
                                 nearbySummary = diagnosis.nearbySolutionsAdvisory.takeIf { it.isNotBlank() },
                                 nearbyAgroPlaces = nearbyContext.nearbyAgroPlaces,
-                                nearbyHealthcarePlaces = nearbyContext.nearbyHealthcarePlaces,
                                 diseaseName = diagnosis.diseaseName,
                                 scientificName = diagnosis.scientificName,
                                 healthStatus = diagnosis.healthStatus.wireName,

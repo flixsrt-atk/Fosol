@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.firebase.forceRefreshAppCheckToken
 import com.example.data.location.NearbyContextReport
 import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
@@ -24,9 +25,15 @@ import org.json.JSONObject
 private const val TAG = "CropAiRepository"
 private const val PRIMARY_MODEL_NAME = "gemini-3.8-flash"
 private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
-private const val MODEL_TIMEOUT_MS = 45_000L
+private const val PRIMARY_TIMEOUT_MS = 18_000L
+private const val FALLBACK_TIMEOUT_MS = 28_000L
+private const val CHAT_TIMEOUT_MS = 25_000L
+private const val PRIMARY_COOLDOWN_MS = 120_000L
 
 class CropAiRepository {
+
+    @Volatile
+    private var primaryCooldownUntilMs: Long = 0L
 
     private val diagnosisSchema = Schema.obj(
         properties = mapOf(
@@ -66,7 +73,7 @@ class CropAiRepository {
             ),
             "agronomistNote" to Schema.string(description = "Short note on when to contact a local agriculture officer or horticulturist"),
             "nearbySolutionsAdvisory" to Schema.string(
-                description = "3-4 practical sentences on (1) what specific active ingredient / agro-input or organic input to ask for at local Upazila agro/pesticide dealers or Upazila Agriculture Office (DAE / Krishi Office) in the user's area, (2) local regional advice for that location, and (3) pesticide-handling safety & whether nearby healthcare/pharmacy is available based strictly on the provided nearby findings"
+                description = "2-3 practical sentences on (1) what specific active ingredient / agro-input or organic input to ask for at local Upazila agro/pesticide dealers or Upazila Agriculture Office (DAE / Krishi Office) in the user's area, and (2) local regional management advice for that location"
             )
         )
     )
@@ -107,10 +114,11 @@ class CropAiRepository {
         cropVariety: String?,
         farmerNotes: String?,
         language: AppLanguage,
-        nearbyContext: NearbyContextReport? = null
+        nearbyContext: NearbyContextReport? = null,
+        locationLabelHint: String? = null
     ): Result<CropDiagnosisResult> {
         return try {
-            val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 1024)
+            val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 800)
             val cropContext = when (cropType) {
                 CropType.AUTO -> "Unselected / AI Lens mode — identify any crop, fruit, vegetable, tree, herb, or flower directly from the photo"
                 CropType.RICE -> "Rice / Paddy (ধান - Boro, Aman, or Aus leaf, stem, or panicle)"
@@ -157,7 +165,7 @@ class CropAiRepository {
                 ""
             }
             val locationInstruction = buildString {
-                val locLabel = nearbyContext?.locationLabel?.takeIf { it.isNotBlank() }
+                val locLabel = (nearbyContext?.locationLabel ?: locationLabelHint)?.trim()?.takeIf { it.isNotBlank() }
                 if (locLabel != null) {
                     appendLine("Nearby Location Context: The farmer is in or near \"$locLabel\" (Bangladesh).")
                 } else {
@@ -167,13 +175,7 @@ class CropAiRepository {
                 if (agroList.isNotEmpty()) {
                     appendLine("Mapped nearby markets / agro / agriculture offices: ${agroList.take(3).joinToString("; ") { it.substringBefore('|') }}.")
                 }
-                val healthList = nearbyContext?.nearbyHealthcarePlaces.orEmpty()
-                if (healthList.isNotEmpty()) {
-                    appendLine("Mapped nearby healthcare facilities: ${healthList.take(3).joinToString("; ") { it.substringBefore('|') }}.")
-                } else if (nearbyContext?.lookupAttemptedOnline == true) {
-                    appendLine("Nearby healthcare check: No hospital/clinic/pharmacy was mapped within 12 km on OpenStreetMap. Remind the farmer to confirm their nearest Upazila Health Complex and wear protective mask/gloves before mixing or spraying chemical pesticides.")
-                }
-                append("Populate nearbySolutionsAdvisory with practical guidance on: (a) what specific pesticide/fungicide active ingredient or bio-control input to ask for from an approved Upazila agro dealer / BCIC dealer / local market, (b) getting free lab verification from the local Upazila Agriculture Office (DAE / উপসহকারী কৃষি কর্মকর্তা), and (c) nearby healthcare safety status. NEVER invent fake shop names.")
+                append("Populate nearbySolutionsAdvisory with practical guidance on: (a) what specific pesticide/fungicide active ingredient or bio-control input to ask for from an approved Upazila agro dealer / BCIC dealer / local market, and (b) getting free lab verification from the local Upazila Agriculture Office (DAE / উপসহকারী কৃষি কর্মকর্তা). NEVER invent fake shop names.")
             }
             val langInstruction = if (language == AppLanguage.BANGLA) {
                 "Respond strictly in natural, easy-to-understand Bangla (বাংলা) suitable for Bangladeshi farmers and gardeners (except scientificName in Latin). Keep sentences clear and practical."
@@ -197,29 +199,7 @@ class CropAiRepository {
                 text(prompt)
             }
 
-            val response = try {
-                withTimeout(MODEL_TIMEOUT_MS) {
-                    primaryStructuredModel.generateContent(requestContent)
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME timed out; retrying with $FALLBACK_MODEL_NAME", e)
-                delay(500L)
-                withTimeout(MODEL_TIMEOUT_MS) {
-                    fallbackStructuredModel.generateContent(requestContent)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (isTransientModelOverloadError(e)) {
-                    Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME busy; retrying with $FALLBACK_MODEL_NAME", e)
-                    delay(600L)
-                    withTimeout(MODEL_TIMEOUT_MS) {
-                        fallbackStructuredModel.generateContent(requestContent)
-                    }
-                } else {
-                    throw e
-                }
-            }
+            val response = executeStructuredWithResilience(requestContent)
 
             val jsonText = response.text ?: throw IllegalStateException("Empty AI response")
             val json = JSONObject(jsonText)
@@ -253,44 +233,134 @@ class CropAiRepository {
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Crop diagnosis timed out on both primary and fallback models", e)
             val msg = if (language == AppLanguage.BANGLA) {
-                "পরীক্ষায় সময় বেশি লাগছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"
+                "AI সার্ভার সাড়া দিতে সময় বেশি নিচ্ছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
             } else {
-                "Analysis timed out. Please check your connection and try again."
+                "AI analysis timed out. Please try again."
             }
             Result.failure(Exception(msg, e))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Crop diagnosis failed", e)
-            if (isTransientModelOverloadError(e)) {
-                val msg = if (language == AppLanguage.BANGLA) {
-                    "AI সার্ভারে এখন সাময়িকভাবে অতিরিক্ত চাপ রয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
-                } else {
-                    "The AI server is experiencing temporary high demand. Please try again shortly."
+            val friendlyMsg = mapFriendlyErrorMessage(e, language)
+            Result.failure(if (friendlyMsg != null) Exception(friendlyMsg, e) else e)
+        }
+    }
+
+    private suspend fun executeStructuredWithResilience(
+        requestContent: com.google.firebase.ai.type.Content
+    ): com.google.firebase.ai.type.GenerateContentResponse {
+        val now = System.currentTimeMillis()
+        val skipPrimary = now < primaryCooldownUntilMs
+
+        if (!skipPrimary) {
+            try {
+                return withTimeout(PRIMARY_TIMEOUT_MS) {
+                    primaryStructuredModel.generateContent(requestContent)
                 }
-                Result.failure(Exception(msg, e))
-            } else {
-                Result.failure(e)
+            } catch (e: TimeoutCancellationException) {
+                Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME timed out (${PRIMARY_TIMEOUT_MS}ms); switching to $FALLBACK_MODEL_NAME", e)
+                primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                when {
+                    isAppCheckTokenError(e) -> {
+                        Log.w(TAG, "App Check token rejected on primary model; force-refreshing token and retrying", e)
+                        forceRefreshAppCheckToken()
+                        delay(350L)
+                        return runFallbackWithSingleOverloadRetry(requestContent)
+                    }
+                    isTransientModelOverloadError(e) -> {
+                        Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME overloaded; cooling down and switching to $FALLBACK_MODEL_NAME", e)
+                        primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
+                        delay(350L)
+                    }
+                    else -> throw e
+                }
+            }
+        } else {
+            Log.d(TAG, "Primary model in cool-down; using fast $FALLBACK_MODEL_NAME directly.")
+        }
+
+        return runFallbackWithSingleOverloadRetry(requestContent)
+    }
+
+    private suspend fun runFallbackWithSingleOverloadRetry(
+        requestContent: com.google.firebase.ai.type.Content
+    ): com.google.firebase.ai.type.GenerateContentResponse {
+        return try {
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                fallbackStructuredModel.generateContent(requestContent)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            when {
+                isAppCheckTokenError(e) -> {
+                    Log.w(TAG, "App Check token error on fallback model; refreshing once and retrying", e)
+                    forceRefreshAppCheckToken()
+                    delay(350L)
+                    withTimeout(FALLBACK_TIMEOUT_MS) {
+                        fallbackStructuredModel.generateContent(requestContent)
+                    }
+                }
+                isTransientModelOverloadError(e) -> {
+                    Log.w(TAG, "Fallback model $FALLBACK_MODEL_NAME briefly busy; retrying once after 1s", e)
+                    delay(1_000L)
+                    withTimeout(FALLBACK_TIMEOUT_MS) {
+                        fallbackStructuredModel.generateContent(requestContent)
+                    }
+                }
+                else -> throw e
             }
         }
     }
 
+    private fun mapFriendlyErrorMessage(e: Exception, language: AppLanguage): String? {
+        return when {
+            isAppCheckTokenError(e) -> if (language == AppLanguage.BANGLA) {
+                "Firebase App Check যাচাইকরণ ব্যর্থ হয়েছে। ফোনে VPN চালু থাকলে বন্ধ করুন, ইন্টারনেট/তারিখ ঠিক আছে কিনা দেখে আবার চেষ্টা করুন।"
+            } else {
+                "Firebase App Check verification failed. If you are using a VPN, please disable it, check your internet/time settings, and tap Try Again."
+            }
+            isTransientModelOverloadError(e) -> if (language == AppLanguage.BANGLA) {
+                "AI সার্ভারে এখন সাময়িকভাবে অতিরিক্ত চাপ রয়েছে। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।"
+            } else {
+                "The AI server is experiencing temporary high demand. Please wait a few seconds and try again."
+            }
+            else -> null
+        }
+    }
+
     fun isLikelyNetworkError(throwable: Throwable): Boolean {
+        if (isAppCheckTokenError(throwable) || isTransientModelOverloadError(throwable)) {
+            return false
+        }
         return generateSequence(throwable) { it.cause }.any { cause ->
             val name = cause.javaClass.simpleName.lowercase()
             val msg = cause.message.orEmpty().lowercase()
             cause is java.io.IOException ||
-                cause is TimeoutCancellationException ||
-                name.contains("network") ||
-                name.contains("timeout") ||
                 name.contains("unknownhost") ||
                 msg.contains("unable to resolve host") ||
                 msg.contains("failed to connect") ||
-                msg.contains("network") ||
-                msg.contains("offline") ||
-                msg.contains("timed out") ||
-                msg.contains("timeout") ||
-                (name.contains("unavailable") && !msg.contains("high demand") && !msg.contains("overloaded"))
+                msg.contains("network error") ||
+                msg.contains("no address associated") ||
+                msg.contains("offline")
+        }
+    }
+
+    private fun isAppCheckTokenError(throwable: Throwable): Boolean {
+        return generateSequence(throwable) { it.cause }.any { cause ->
+            val msg = cause.message.orEmpty().lowercase()
+            val name = cause.javaClass.simpleName.lowercase()
+            msg.contains("app check") ||
+                msg.contains("appcheck") ||
+                msg.contains("firebase token") ||
+                msg.contains("attestation") ||
+                (msg.contains("token") && msg.contains("invalid")) ||
+                (msg.contains("403") && (msg.contains("firebase") || msg.contains("forbidden"))) ||
+                name.contains("appcheck")
         }
     }
 
@@ -304,8 +374,10 @@ class CropAiRepository {
                 msg.contains("resource exhausted") ||
                 msg.contains("too many requests") ||
                 msg.contains("try again later") ||
+                msg.contains("deadline exceeded") ||
                 msg.contains("503") ||
                 msg.contains("429") ||
+                msg.contains("500") ||
                 name.contains("serviceunavailable") ||
                 name.contains("quota")
         }
@@ -338,34 +410,47 @@ class CropAiRepository {
         """.trimIndent()
 
         val accumulated = StringBuilder()
-        try {
-            withTimeout(MODEL_TIMEOUT_MS) {
-                primaryChatModel.generateContentStream(prompt).collect { chunk ->
-                    val text = chunk.text.orEmpty()
-                    if (text.isNotEmpty()) {
-                        accumulated.append(text)
-                        emit(accumulated.toString())
+        val skipPrimary = System.currentTimeMillis() < primaryCooldownUntilMs
+        var streamCompleted = false
+
+        if (!skipPrimary) {
+            try {
+                withTimeout(CHAT_TIMEOUT_MS) {
+                    primaryChatModel.generateContentStream(prompt).collect { chunk ->
+                        val text = chunk.text.orEmpty()
+                        if (text.isNotEmpty()) {
+                            accumulated.append(text)
+                            emit(accumulated.toString())
+                        }
                     }
                 }
-            }
-        } catch (e: TimeoutCancellationException) {
-            if (accumulated.isNotEmpty()) throw e
-            Log.w(TAG, "Primary chat model timed out; retrying with $FALLBACK_MODEL_NAME", e)
-            withTimeout(MODEL_TIMEOUT_MS) {
-                fallbackChatModel.generateContentStream(prompt).collect { chunk ->
-                    val text = chunk.text.orEmpty()
-                    if (text.isNotEmpty()) {
-                        accumulated.append(text)
-                        emit(accumulated.toString())
+                streamCompleted = accumulated.isNotEmpty()
+            } catch (e: TimeoutCancellationException) {
+                if (accumulated.isNotEmpty()) throw e
+                Log.w(TAG, "Primary chat model timed out; retrying with $FALLBACK_MODEL_NAME", e)
+                primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (accumulated.isNotEmpty()) throw e
+                when {
+                    isAppCheckTokenError(e) -> {
+                        forceRefreshAppCheckToken()
+                        delay(350L)
                     }
+                    isTransientModelOverloadError(e) -> {
+                        Log.w(TAG, "Primary chat model busy; retrying with $FALLBACK_MODEL_NAME", e)
+                        primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
+                        delay(350L)
+                    }
+                    else -> throw Exception(mapFriendlyErrorMessage(e, language) ?: e.localizedMessage, e)
                 }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (accumulated.isEmpty() && isTransientModelOverloadError(e)) {
-                Log.w(TAG, "Primary chat model busy; retrying with $FALLBACK_MODEL_NAME", e)
-                withTimeout(MODEL_TIMEOUT_MS) {
+        }
+
+        if (!streamCompleted) {
+            try {
+                withTimeout(CHAT_TIMEOUT_MS) {
                     fallbackChatModel.generateContentStream(prompt).collect { chunk ->
                         val text = chunk.text.orEmpty()
                         if (text.isNotEmpty()) {
@@ -374,8 +459,11 @@ class CropAiRepository {
                         }
                     }
                 }
-            } else {
+            } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                val friendly = mapFriendlyErrorMessage(e, language)
+                if (friendly != null) throw Exception(friendly, e) else throw e
             }
         }
     }

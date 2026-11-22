@@ -285,7 +285,7 @@ test("Authenticated owner: valid Scan create (including CHILI, JUTE, MANGO), lis
     })
   );
 
-  // Valid FLOWER / AI Lens scan with plantOverview, saved imageBase64, and nearby location/agro/healthcare data
+  // Valid FLOWER / AI Lens scan with plantOverview, saved imageBase64, and nearby location/agro data
   await assertSucceeds(
     scansRef.doc("scan_flower").set({
       userId: ALICE_UID,
@@ -299,7 +299,6 @@ test("Authenticated owner: valid Scan create (including CHILI, JUTE, MANGO), lis
       longitude: 89.3145,
       nearbySummary: "Consult Shibganj Upazila Agriculture Office or local bazaar agro dealers.",
       nearbyAgroPlaces: ["Krishi Bazar Agro — Agrarian Shop (1.2 km)|25.015,89.318"],
-      nearbyHealthcarePlaces: ["Shibganj Upazila Health Complex — Hospital (2.1 km)|25.021,89.322"],
       diseaseName: "Healthy Leaf & Flower",
       scientificName: "Hibiscus rosa-sinensis",
       healthStatus: "HEALTHY",

@@ -51,12 +51,8 @@ data class NearbyContextReport(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val nearbyAgroPlaces: List<String> = emptyList(),
-    val nearbyHealthcarePlaces: List<String> = emptyList(),
     val lookupAttemptedOnline: Boolean = false
-) {
-    val hasNearbyHealthcare: Boolean
-        get() = nearbyHealthcarePlaces.isNotEmpty()
-}
+)
 
 class NearbyLocatorService(
     context: Context,
@@ -100,7 +96,7 @@ class NearbyLocatorService(
     }
 
     /**
-     * Resolves real nearby agro/pesticide/market spots & real nearby healthcare facilities
+     * Resolves real nearby agro/pesticide/market spots and agriculture offices
      * around the farmer's coordinates (or forward-geocoded farmLocationHint) using OpenStreetMap Overpass API.
      */
     suspend fun resolveNearbyContext(
@@ -142,13 +138,12 @@ class NearbyLocatorService(
             label = reverseGeocode(lat, lon, language) ?: cleanHint
         }
 
-        val parsed = queryOverpassNearby(lat, lon, language)
+        val agroPlaces = queryOverpassNearby(lat, lon, language)
         NearbyContextReport(
             locationLabel = label?.take(140),
             latitude = lat,
             longitude = lon,
-            nearbyAgroPlaces = parsed.first.take(MAX_PLACES_PER_CATEGORY),
-            nearbyHealthcarePlaces = parsed.second.take(MAX_PLACES_PER_CATEGORY),
+            nearbyAgroPlaces = agroPlaces.take(MAX_PLACES_PER_CATEGORY),
             lookupAttemptedOnline = true
         )
     }
@@ -278,12 +273,10 @@ class NearbyLocatorService(
         lat: Double,
         lon: Double,
         language: AppLanguage
-    ): Pair<List<String>, List<String>> {
+    ): List<String> {
         val query = """
-            [out:json][timeout:8];
+            [out:json][timeout:6];
             (
-              node["amenity"~"^(hospital|clinic|doctors|pharmacy)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
-              way["amenity"~"^(hospital|clinic|doctors|pharmacy)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
               node["shop"~"^(agrarian|farm|garden_centre|hardware|chemist|trade|seeds|fertilizer)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
               way["shop"~"^(agrarian|farm|garden_centre|hardware|chemist|trade|seeds|fertilizer)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
               node["amenity"="marketplace"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
@@ -291,7 +284,7 @@ class NearbyLocatorService(
               node["office"~"^(government|agricultural)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
               way["office"~"^(government|agricultural)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
             );
-            out center 60;
+            out center 50;
         """.trimIndent()
 
         for (endpoint in OVERPASS_ENDPOINTS) {
@@ -318,7 +311,7 @@ class NearbyLocatorService(
                 Log.w(TAG, "Overpass lookup failed on $endpoint: ${e.message}")
             }
         }
-        return emptyList<String>() to emptyList()
+        return emptyList()
     }
 
     companion object {
@@ -333,9 +326,9 @@ class NearbyLocatorService(
         )
 
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .writeTimeout(6, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(4, TimeUnit.SECONDS)
             .build()
 
         internal fun parseOverpassResponse(
@@ -343,24 +336,22 @@ class NearbyLocatorService(
             originLat: Double,
             originLon: Double,
             language: AppLanguage
-        ): Pair<List<String>, List<String>> {
+        ): List<String> {
             val root = try {
                 JSONObject(jsonText)
             } catch (_: Exception) {
-                return emptyList<String>() to emptyList()
+                return emptyList()
             }
-            val elements = root.optJSONArray("elements") ?: return emptyList<String>() to emptyList()
+            val elements = root.optJSONArray("elements") ?: return emptyList()
 
             data class Candidate(
                 val name: String,
                 val category: String,
                 val distanceKm: Double,
                 val lat: Double,
-                val lon: Double,
-                val isHealthcare: Boolean
+                val lon: Double
             )
 
-            val healthcare = mutableListOf<Candidate>()
             val agroPlaces = mutableListOf<Candidate>()
             val seenKeys = HashSet<String>()
 
@@ -390,12 +381,7 @@ class NearbyLocatorService(
                     else -> ""
                 }
 
-                val isHealthcare = amenity in setOf("hospital", "clinic", "doctors", "pharmacy")
                 val categoryLabel = when {
-                    amenity == "hospital" -> if (language == AppLanguage.BANGLA) "হাসপাতাল" else "Hospital"
-                    amenity == "clinic" || amenity == "doctors" ->
-                        if (language == AppLanguage.BANGLA) "ক্লিনিক/স্বাস্থ্যকেন্দ্র" else "Clinic"
-                    amenity == "pharmacy" -> if (language == AppLanguage.BANGLA) "ফার্মেসি" else "Pharmacy"
                     shop in setOf("agrarian", "farm", "seeds", "fertilizer", "garden_centre") ->
                         if (language == AppLanguage.BANGLA) "কৃষি/বীজ ও কীটনাশক দোকান" else "Agro / Seed & Pesticide Shop"
                     shop == "hardware" || shop == "trade" || shop == "chemist" ->
@@ -417,31 +403,28 @@ class NearbyLocatorService(
                 }
 
                 val displayName = rawName.ifBlank { categoryLabel }
-                val dedupeKey = "${displayName.lowercase()}|$isHealthcare"
+                val dedupeKey = displayName.lowercase()
                 if (!seenKeys.add(dedupeKey)) continue
 
                 val distKm = haversineKm(originLat, originLon, elLat, elLon)
-                val item = Candidate(
-                    name = displayName,
-                    category = categoryLabel,
-                    distanceKm = distKm,
-                    lat = elLat,
-                    lon = elLon,
-                    isHealthcare = isHealthcare
+                agroPlaces.add(
+                    Candidate(
+                        name = displayName,
+                        category = categoryLabel,
+                        distanceKm = distKm,
+                        lat = elLat,
+                        lon = elLon
+                    )
                 )
-                if (isHealthcare) healthcare.add(item) else agroPlaces.add(item)
             }
 
-            fun formatList(list: List<Candidate>): List<String> =
-                list.sortedBy { it.distanceKm }
-                    .take(MAX_PLACES_PER_CATEGORY)
-                    .map { c ->
-                        val distStr = formatDistance(c.distanceKm, language)
-                        val cleanText = "${c.name} — ${c.category} ($distStr)".take(140)
-                        "$cleanText|${String.format(Locale.US, "%.5f,%.5f", c.lat, c.lon)}"
-                    }
-
-            return formatList(agroPlaces) to formatList(healthcare)
+            return agroPlaces.sortedBy { it.distanceKm }
+                .take(MAX_PLACES_PER_CATEGORY)
+                .map { c ->
+                    val distStr = formatDistance(c.distanceKm, language)
+                    val cleanText = "${c.name} — ${c.category} ($distStr)".take(140)
+                    "$cleanText|${String.format(Locale.US, "%.5f,%.5f", c.lat, c.lon)}"
+                }
         }
 
         internal fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

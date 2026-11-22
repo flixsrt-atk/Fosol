@@ -9,6 +9,9 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "AppCheckInit"
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
@@ -23,6 +26,9 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
         }
+
+        val appCheck = FirebaseAppCheck.getInstance()
+        appCheck.setTokenAutoRefreshEnabled(true)
 
         val metaPrefs = context.getSharedPreferences(APPCHECK_META_PREFS, Context.MODE_PRIVATE)
         val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
@@ -40,7 +46,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             metaPrefs.edit()
                 .putBoolean(KEY_HAS_INTENT_DEBUG_TOKEN, true)
                 .commit()
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+            appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
             Log.d(TAG, "DebugAppCheckProviderFactory installed with Intent debug token.")
@@ -50,7 +56,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         val hasIntentDebugToken = metaPrefs.getBoolean(KEY_HAS_INTENT_DEBUG_TOKEN, false)
         if (BuildConfig.DEBUG && (hasIntentDebugToken || isProbablyEmulator())) {
             Log.d(TAG, "Installing DebugAppCheckProviderFactory for emulator/preview environment.")
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+            appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
             return
@@ -64,7 +70,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         if (resId != 0) {
             val siteKey = context.getString(resId)
             if (siteKey.isNotBlank()) {
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                appCheck.installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                 )
                 Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
@@ -78,7 +84,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 
         if (BuildConfig.DEBUG) {
             Log.w(TAG, "Falling back to DebugAppCheckProviderFactory because recaptcha_site_key is unavailable.")
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+            appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
         }
@@ -87,18 +93,35 @@ fun configureAppCheck(context: Context, intent: Intent?) {
     }
 }
 
+suspend fun forceRefreshAppCheckToken(): Boolean {
+    return try {
+        withTimeoutOrNull(5_000L) {
+            FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
+            true
+        } ?: false
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Log.w(TAG, "App Check token force-refresh failed: ${e.message}")
+        false
+    }
+}
+
 private fun isProbablyEmulator(): Boolean {
     return (Build.BRAND.startsWith("generic") && Build.DEVICE.startsWith("generic")) ||
         Build.FINGERPRINT.startsWith("generic") ||
         Build.FINGERPRINT.startsWith("unknown") ||
         Build.FINGERPRINT.contains("robolectric", ignoreCase = true) ||
+        Build.FINGERPRINT.contains("emulator", ignoreCase = true) ||
         Build.HARDWARE.contains("goldfish") ||
         Build.HARDWARE.contains("ranchu") ||
         Build.HARDWARE.contains("robolectric", ignoreCase = true) ||
         Build.MODEL.contains("google_sdk") ||
         Build.MODEL.contains("Emulator") ||
+        Build.MODEL.contains("sdk_gphone", ignoreCase = true) ||
         Build.MODEL.contains("Android SDK built for") ||
         Build.MANUFACTURER.contains("Genymotion") ||
+        Build.DEVICE.contains("emu", ignoreCase = true) ||
         Build.PRODUCT == "sdk" ||
         Build.PRODUCT == "google_sdk" ||
         Build.PRODUCT == "sdk_x86" ||

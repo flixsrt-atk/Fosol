@@ -52,7 +52,6 @@ service cloud.firestore {
              (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
              (!('nearbySummary' in data) || (data.nearbySummary is string && data.nearbySummary.size() <= 1000)) &&
              (!('nearbyAgroPlaces' in data) || (data.nearbyAgroPlaces is list && data.nearbyAgroPlaces.size() <= 8 && (data.nearbyAgroPlaces.size() == 0 || data.nearbyAgroPlaces[0] is string))) &&
-             (!('nearbyHealthcarePlaces' in data) || (data.nearbyHealthcarePlaces is list && data.nearbyHealthcarePlaces.size() <= 8 && (data.nearbyHealthcarePlaces.size() == 0 || data.nearbyHealthcarePlaces[0] is string))) &&
              data.diseaseName is string && data.diseaseName.size() >= 1 && data.diseaseName.size() <= 120 &&
              data.scientificName is string && data.scientificName.size() <= 120 &&
              data.healthStatus in ['HEALTHY', 'MILD', 'SEVERE'] &&
@@ -93,7 +92,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(scanId) &&
                        incoming().keys().hasAll(['userId', 'cropType', 'cropDisplayName', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'plantOverview', 'farmerNotes', 'farmId', 'farmName', 'imageBase64', 'locationLabel', 'latitude', 'longitude', 'nearbySummary', 'nearbyAgroPlaces', 'nearbyHealthcarePlaces', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'plantOverview', 'farmerNotes', 'farmId', 'farmName', 'imageBase64', 'locationLabel', 'latitude', 'longitude', 'nearbySummary', 'nearbyAgroPlaces', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
                        isValidScan(incoming(), userId);
 
       allow update: if isOwner(userId) &&
