@@ -15,6 +15,8 @@ import com.google.firebase.appcheck.interop.InteropAppCheckTokenProvider
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -51,6 +53,8 @@ private var cachedSiteKey: String? = null
 
 @Volatile
 private var recaptchaProviderInstalled: Boolean = false
+
+private val tokenMutex = Mutex()
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
@@ -186,6 +190,40 @@ private fun extractErrorDetails(result: AppCheckTokenResult?): String? {
     return if (chain.isEmpty()) err.javaClass.simpleName else chain.joinToString(" | ")
 }
 
+private fun installDeferredRecaptchaIfNeeded(context: Context?, appCheck: FirebaseAppCheck) {
+    if (context != null &&
+        currentAppCheckMode == AppCheckProviderMode.RECAPTCHA &&
+        !recaptchaProviderInstalled &&
+        hasValidatedInternet(context)
+    ) {
+        val siteKey = cachedSiteKey ?: resolveRecaptchaSiteKey(context)
+        if (!siteKey.isNullOrBlank()) {
+            cachedSiteKey = siteKey
+            appCheck.installAppCheckProviderFactory(
+                RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+            )
+            appCheck.setTokenAutoRefreshEnabled(true)
+            recaptchaProviderInstalled = true
+            Log.d(TAG, "Installed deferred RecaptchaAppCheckProviderFactory now that network is available.")
+        }
+    }
+}
+
+internal fun isRetryManagerBackoffOrRejection(errorText: String?): Boolean {
+    val msg = errorText?.lowercase().orEmpty()
+    if (msg.isBlank()) return false
+    return msg.contains("too many attempts") ||
+        msg.contains("app attestation failed") ||
+        msg.contains("permission_denied") ||
+        msg.contains("error returned from api") ||
+        msg.contains(" 400") ||
+        msg.contains(" 403") ||
+        msg.contains(" 404") ||
+        msg.contains("code: 400") ||
+        msg.contains("code: 403") ||
+        msg.contains("code: 404")
+}
+
 /**
  * Firebase App Check returns a dummy Base64 JSON string like `eyJlcnJvciI6...` (`{"error":"..."}`)
  * without dots instead of throwing when attestation fails. A genuine App Check JWT has 3 non-empty
@@ -199,39 +237,24 @@ fun isValidAppCheckJwt(token: String?): Boolean {
 }
 
 /**
- * Verifies that App Check currently produces a real JWT token. If the provider has not yet been
- * installed (after an offline startup) or returned a dummy error token, this installs/resets the
- * provider when online and fetches a fresh token once.
+ * Verifies that App Check currently produces a real JWT token. Serialized with a mutex so
+ * concurrent callers do not trip Firebase's RetryManager backoff; preserves the true underlying
+ * attestation error instead of overwriting it with "Too many attempts."
  */
 suspend fun ensureValidAppCheckToken(
     context: Context? = null,
     forceRefresh: Boolean = false
-): AppCheckTokenStatus {
-    return try {
+): AppCheckTokenStatus = tokenMutex.withLock {
+    return@withLock try {
         val appCheck = FirebaseAppCheck.getInstance()
         val tokenProvider: InteropAppCheckTokenProvider = appCheck
-        if (context != null &&
-            currentAppCheckMode == AppCheckProviderMode.RECAPTCHA &&
-            !recaptchaProviderInstalled &&
-            hasValidatedInternet(context)
-        ) {
-            val siteKey = cachedSiteKey ?: resolveRecaptchaSiteKey(context)
-            if (!siteKey.isNullOrBlank()) {
-                cachedSiteKey = siteKey
-                appCheck.installAppCheckProviderFactory(
-                    RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-                )
-                appCheck.setTokenAutoRefreshEnabled(true)
-                recaptchaProviderInstalled = true
-                Log.d(TAG, "Installed deferred RecaptchaAppCheckProviderFactory now that network is available.")
-            }
-        }
+        installDeferredRecaptchaIfNeeded(context, appCheck)
 
         val firstResult = withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
             tokenProvider.getToken(forceRefresh).await()
         }
         if (isValidAppCheckJwt(firstResult?.token)) {
-            return AppCheckTokenStatus(
+            return@withLock AppCheckTokenStatus(
                 validJwt = true,
                 mode = currentAppCheckMode
             )
@@ -243,24 +266,22 @@ suspend fun ensureValidAppCheckToken(
             Log.w(TAG, "Initial App Check token invalid (${currentAppCheckMode.label}): $firstError")
         }
 
-        // First attempt produced a dummy/empty token or timed out: clear cache and retry once.
-        var recovered = false
+        // If Firebase's RetryManager already recorded an API rejection or active backoff,
+        // do NOT immediately fire a second token exchange 450ms later (it only escalates backoff
+        // and masks the real error with "Too many attempts.").
+        if (isRetryManagerBackoffOrRejection(firstError)) {
+            return@withLock AppCheckTokenStatus(
+                validJwt = false,
+                mode = currentAppCheckMode,
+                failureReason = firstError
+            )
+        }
+
+        // Otherwise clear any stale cached dummy token and attempt one clean refresh.
         if (context != null) {
             val persistenceKey = runCatching { FirebaseApp.getInstance().persistenceKey }.getOrNull()
             if (persistenceKey != null) {
                 clearTokenCacheSync(context, persistenceKey)
-            }
-            if (currentAppCheckMode == AppCheckProviderMode.RECAPTCHA && hasValidatedInternet(context)) {
-                val siteKey = cachedSiteKey ?: resolveRecaptchaSiteKey(context)
-                if (!siteKey.isNullOrBlank()) {
-                    cachedSiteKey = siteKey
-                    appCheck.installAppCheckProviderFactory(
-                        RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-                    )
-                    appCheck.setTokenAutoRefreshEnabled(true)
-                    recaptchaProviderInstalled = true
-                    recovered = true
-                }
             }
         }
 
@@ -269,15 +290,21 @@ suspend fun ensureValidAppCheckToken(
             tokenProvider.getToken(true).await()
         }
         val valid = isValidAppCheckJwt(retryResult?.token)
-        val retryError = if (valid) null else (extractErrorDetails(retryResult) ?: firstError)
-        if (!valid && retryError != null) {
-            Log.w(TAG, "Retry App Check token still invalid (${currentAppCheckMode.label}): $retryError")
+        val rawRetryError = if (valid) null else extractErrorDetails(retryResult)
+        val effectiveError = when {
+            valid -> null
+            rawRetryError != null && !rawRetryError.contains("too many attempts", ignoreCase = true) -> rawRetryError
+            firstError != null -> firstError
+            else -> rawRetryError
+        }
+        if (!valid && effectiveError != null) {
+            Log.w(TAG, "Retry App Check token still invalid (${currentAppCheckMode.label}): $effectiveError")
         }
         AppCheckTokenStatus(
             validJwt = valid,
             mode = currentAppCheckMode,
-            recoveredProvider = recovered,
-            failureReason = if (valid) null else (retryError ?: "Dummy or empty token (${currentAppCheckMode.label})")
+            recoveredProvider = false,
+            failureReason = if (valid) null else (effectiveError ?: "Dummy or empty token (${currentAppCheckMode.label})")
         )
     } catch (ce: CancellationException) {
         throw ce
@@ -292,7 +319,12 @@ suspend fun ensureValidAppCheckToken(
 }
 
 suspend fun warmUpAppCheck(context: Context) {
-    if (!hasValidatedInternet(context) && currentAppCheckMode == AppCheckProviderMode.RECAPTCHA) {
+    if (currentAppCheckMode == AppCheckProviderMode.RECAPTCHA) {
+        if (hasValidatedInternet(context)) {
+            runCatching {
+                installDeferredRecaptchaIfNeeded(context, FirebaseAppCheck.getInstance())
+            }
+        }
         return
     }
     ensureValidAppCheckToken(context = context, forceRefresh = false)

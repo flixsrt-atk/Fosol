@@ -354,23 +354,34 @@ class CropAiRepository(
                 val status = lastTokenStatus
                 val modeLabel = (status?.mode ?: currentAppCheckMode).label
                 val isLocalAcquisitionFailure = status != null && !status.validJwt
-                val reasonSuffix = status?.failureReason
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() && !it.startsWith("Dummy or empty") }
+                val rawReason = status?.failureReason?.trim().orEmpty()
+                val lowerReason = rawReason.lowercase()
+                val isAttestationOrThrottle = lowerReason.contains("app attestation failed") ||
+                    lowerReason.contains("too many attempts") ||
+                    lowerReason.contains("permission_denied") ||
+                    lowerReason.contains("403")
+                val reasonSuffix = rawReason
+                    .takeIf { it.isNotBlank() && !it.startsWith("Dummy or empty") }
                     ?.take(140)
                     ?.let { "\n[$it]" }
                     .orEmpty()
                 if (language == AppLanguage.BANGLA) {
-                    if (isLocalAcquisitionFailure) {
-                        "নিরাপত্তা টোকেন তৈরি করা যায়নি ($modeLabel)। ফোনে VPN বা Private DNS চালু থাকলে বন্ধ করুন, Google Play Services ও ইন্টারনেট/সময় ঠিক আছে কিনা দেখে আবার চেষ্টা করুন।$reasonSuffix"
-                    } else {
-                        "Firebase App Check টোকেন সার্ভার থেকে যাচাই হয়নি ($modeLabel)। ফোনে VPN চালু থাকলে বন্ধ করুন, ইন্টারনেট/তারিখ ঠিক করুন অথবা অফলাইন মোডে স্ক্যান করে রাখুন।"
+                    when {
+                        isLocalAcquisitionFailure && isAttestationOrThrottle ->
+                            "নিরাপত্তা যাচাই সাময়িকভাবে প্রত্যাখ্যাত বা অপেক্ষমাণ ($modeLabel)। Play Store-এর বাইরে ইনস্টল করা APK-তে reCAPTCHA যাচাই আটকাতে পারে—অ্যাপটি সম্পূর্ণ বন্ধ করে আবার খুলুন বা AI Studio Preview ব্যবহার করুন।$reasonSuffix"
+                        isLocalAcquisitionFailure ->
+                            "নিরাপত্তা টোকেন তৈরি করা যায়নি ($modeLabel)। ফোনে VPN বা Private DNS চালু থাকলে বন্ধ করুন, Google Play Services ও ইন্টারনেট/সময় ঠিক আছে কিনা দেখে আবার চেষ্টা করুন।$reasonSuffix"
+                        else ->
+                            "Firebase App Check টোকেন সার্ভার থেকে যাচাই হয়নি ($modeLabel)। ফোনে VPN চালু থাকলে বন্ধ করুন, ইন্টারনেট/তারিখ ঠিক করুন অথবা অফলাইন মোডে স্ক্যান করে রাখুন।"
                     }
                 } else {
-                    if (isLocalAcquisitionFailure) {
-                        "Could not obtain a valid security token ($modeLabel). Disable any VPN or Private DNS, verify internet, automatic date/time, and Google Play Services, then tap Try Again.$reasonSuffix"
-                    } else {
-                        "Firebase App Check rejected the token ($modeLabel). If you are using a VPN, disable it and check date/time; on sideloaded debug builds, reCAPTCHA Enterprise may also block verification outside Google Play or AI Studio Preview."
+                    when {
+                        isLocalAcquisitionFailure && isAttestationOrThrottle ->
+                            "Security attestation was rejected or is in cooldown ($modeLabel). On sideloaded APKs outside Google Play, reCAPTCHA Enterprise may reject verification—force-close & reopen the app, enable non-Play-Store distribution on the Firebase reCAPTCHA key, or use AI Studio Preview.$reasonSuffix"
+                        isLocalAcquisitionFailure ->
+                            "Could not obtain a valid security token ($modeLabel). Disable any VPN or Private DNS, verify internet, automatic date/time, and Google Play Services, then tap Try Again.$reasonSuffix"
+                        else ->
+                            "Firebase App Check rejected the token ($modeLabel). If you are using a VPN, disable it and check date/time; on sideloaded debug builds, reCAPTCHA Enterprise may also block verification outside Google Play or AI Studio Preview."
                     }
                 }
             }

@@ -216,4 +216,13 @@ class ExampleRobolectricTest {
         assertFalse(com.example.data.firebase.isValidAppCheckJwt("header.payload"))
         assertTrue(com.example.data.firebase.isValidAppCheckJwt("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signature"))
     }
+
+    @Test
+    fun `app check backoff detector flags retry manager and api rejection errors`() {
+        assertTrue(com.example.data.firebase.isRetryManagerBackoffOrRejection("Too many attempts."))
+        assertTrue(com.example.data.firebase.isRetryManagerBackoffOrRejection("Error returned from API. code: 403 body: App attestation failed."))
+        assertTrue(com.example.data.firebase.isRetryManagerBackoffOrRejection("Error returned from API. code: 400"))
+        assertFalse(com.example.data.firebase.isRetryManagerBackoffOrRejection("Timed out waiting for reCAPTCHA token"))
+        assertFalse(com.example.data.firebase.isRetryManagerBackoffOrRejection(null))
+    }
 }
