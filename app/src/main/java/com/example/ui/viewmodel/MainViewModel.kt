@@ -187,6 +187,9 @@ class MainViewModel(
             }
             isOnline.collect { online ->
                 if (online) {
+                    launch(Dispatchers.IO) {
+                        runCatching { aiRepository.warmUpAppCheckIfReady() }
+                    }
                     val delayMs = if (!wasOnline) 900L else 0L
                     syncSignal.trySend(delayMs)
                 } else {

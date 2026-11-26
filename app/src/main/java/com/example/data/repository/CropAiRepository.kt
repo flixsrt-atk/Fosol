@@ -1,8 +1,12 @@
 package com.example.data.repository
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
-import com.example.data.firebase.forceRefreshAppCheckToken
+import com.example.data.firebase.AppCheckTokenStatus
+import com.example.data.firebase.currentAppCheckMode
+import com.example.data.firebase.ensureValidAppCheckToken
+import com.example.data.firebase.warmUpAppCheck
 import com.example.data.location.NearbyContextReport
 import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
@@ -30,10 +34,20 @@ private const val FALLBACK_TIMEOUT_MS = 28_000L
 private const val CHAT_TIMEOUT_MS = 25_000L
 private const val PRIMARY_COOLDOWN_MS = 120_000L
 
-class CropAiRepository {
+class CropAiRepository(
+    private val appContext: Context? = null
+) {
 
     @Volatile
     private var primaryCooldownUntilMs: Long = 0L
+
+    @Volatile
+    private var lastTokenStatus: AppCheckTokenStatus? = null
+
+    suspend fun warmUpAppCheckIfReady() {
+        val ctx = appContext ?: return
+        warmUpAppCheck(ctx)
+    }
 
     private val diagnosisSchema = Schema.obj(
         properties = mapOf(
@@ -199,6 +213,10 @@ class CropAiRepository {
                 text(prompt)
             }
 
+            if (appContext != null) {
+                lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = false)
+            }
+
             val response = executeStructuredWithResilience(requestContent)
 
             val jsonText = response.text ?: throw IllegalStateException("Empty AI response")
@@ -266,9 +284,9 @@ class CropAiRepository {
             } catch (e: Exception) {
                 when {
                     isAppCheckTokenError(e) -> {
-                        Log.w(TAG, "App Check token rejected on primary model; force-refreshing token and retrying", e)
-                        forceRefreshAppCheckToken()
-                        delay(350L)
+                        Log.w(TAG, "App Check token rejected on primary model; resetting/refreshing token and retrying", e)
+                        lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
+                        delay(450L)
                         return runFallbackWithSingleOverloadRetry(requestContent)
                     }
                     isTransientModelOverloadError(e) -> {
@@ -299,8 +317,8 @@ class CropAiRepository {
             when {
                 isAppCheckTokenError(e) -> {
                     Log.w(TAG, "App Check token error on fallback model; refreshing once and retrying", e)
-                    forceRefreshAppCheckToken()
-                    delay(350L)
+                    lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
+                    delay(450L)
                     withTimeout(FALLBACK_TIMEOUT_MS) {
                         fallbackStructuredModel.generateContent(requestContent)
                     }
@@ -319,10 +337,23 @@ class CropAiRepository {
 
     private fun mapFriendlyErrorMessage(e: Exception, language: AppLanguage): String? {
         return when {
-            isAppCheckTokenError(e) -> if (language == AppLanguage.BANGLA) {
-                "Firebase App Check যাচাইকরণ ব্যর্থ হয়েছে। ফোনে VPN চালু থাকলে বন্ধ করুন, ইন্টারনেট/তারিখ ঠিক আছে কিনা দেখে আবার চেষ্টা করুন।"
-            } else {
-                "Firebase App Check verification failed. If you are using a VPN, please disable it, check your internet/time settings, and tap Try Again."
+            isAppCheckTokenError(e) -> {
+                val status = lastTokenStatus
+                val modeLabel = (status?.mode ?: currentAppCheckMode).label
+                val isLocalAcquisitionFailure = status != null && !status.validJwt
+                if (language == AppLanguage.BANGLA) {
+                    if (isLocalAcquisitionFailure) {
+                        "নিরাপত্তা টোকেন তৈরি করা যায়নি ($modeLabel)। ফোনে VPN বা Private DNS চালু থাকলে বন্ধ করুন, Google Play Services ও ইন্টারনেট/সময় ঠিক আছে কিনা দেখে আবার চেষ্টা করুন।"
+                    } else {
+                        "Firebase App Check টোকেন সার্ভার থেকে যাচাই হয়নি ($modeLabel)। ফোনে VPN চালু থাকলে বন্ধ করুন, ইন্টারনেট/তারিখ ঠিক করুন অথবা অফলাইন মোডে স্ক্যান করে রাখুন।"
+                    }
+                } else {
+                    if (isLocalAcquisitionFailure) {
+                        "Could not obtain a valid security token ($modeLabel). Disable any VPN or Private DNS, verify internet, automatic date/time, and Google Play Services, then tap Try Again."
+                    } else {
+                        "Firebase App Check rejected the token ($modeLabel). If you are using a VPN, disable it and check date/time; on sideloaded debug builds, reCAPTCHA Enterprise may also block verification outside Google Play or AI Studio Preview."
+                    }
+                }
             }
             isTransientModelOverloadError(e) -> if (language == AppLanguage.BANGLA) {
                 "AI সার্ভারে এখন সাময়িকভাবে অতিরিক্ত চাপ রয়েছে। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।"
@@ -409,6 +440,10 @@ class CropAiRepository {
             Always remind the user to consult a local Upazila agriculture officer (উপজেলা কৃষি অফিসার / উপসহকারী কৃষি কর্মকর্তা) before applying strong chemical pesticides.
         """.trimIndent()
 
+        if (appContext != null) {
+            lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = false)
+        }
+
         val accumulated = StringBuilder()
         val skipPrimary = System.currentTimeMillis() < primaryCooldownUntilMs
         var streamCompleted = false
@@ -435,8 +470,8 @@ class CropAiRepository {
                 if (accumulated.isNotEmpty()) throw e
                 when {
                     isAppCheckTokenError(e) -> {
-                        forceRefreshAppCheckToken()
-                        delay(350L)
+                        lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
+                        delay(450L)
                     }
                     isTransientModelOverloadError(e) -> {
                         Log.w(TAG, "Primary chat model busy; retrying with $FALLBACK_MODEL_NAME", e)

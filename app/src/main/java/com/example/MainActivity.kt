@@ -87,6 +87,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.firebase.configureAppCheck
+import com.example.data.firebase.warmUpAppCheck
 import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CropType
 import com.example.data.model.ScanRecord
@@ -117,10 +118,12 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_SCAN = "scan"
@@ -156,6 +159,12 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
+            val appCtx = applicationContext
+            LaunchedEffect(Unit) {
+                withContext(Dispatchers.IO) {
+                    warmUpAppCheck(appCtx)
+                }
+            }
             HealthyCroppingTheme {
                 HealthyCroppingRoot(
                     pendingOpenHistory = openHistoryFlag,
@@ -279,7 +288,7 @@ private fun AuthenticatedShell(
                         db = db,
                         isOnlineProvider = { networkMonitor.checkCurrentlyOnline() }
                     ),
-                    aiRepository = CropAiRepository(),
+                    aiRepository = CropAiRepository(app),
                     networkMonitor = networkMonitor,
                     offlineAnalyzer = OfflineCropAnalyzer(),
                     pendingQueue = PendingScanQueue(app),

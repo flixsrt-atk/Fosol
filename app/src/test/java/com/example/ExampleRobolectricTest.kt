@@ -207,4 +207,13 @@ class ExampleRobolectricTest {
         assertFalse(repo.isLikelyNetworkError(IllegalStateException("This model is currently experiencing high demand. 503")))
         assertTrue(repo.isLikelyNetworkError(java.net.UnknownHostException("Unable to resolve host")))
     }
+
+    @Test
+    fun `app check jwt validator rejects dummy error tokens and accepts real 3-part tokens`() {
+        assertFalse(com.example.data.firebase.isValidAppCheckJwt(null))
+        assertFalse(com.example.data.firebase.isValidAppCheckJwt(""))
+        assertFalse(com.example.data.firebase.isValidAppCheckJwt("eyJlcnJvciI6IlVOS05PV05fRVJST1IifQ=="))
+        assertFalse(com.example.data.firebase.isValidAppCheckJwt("header.payload"))
+        assertTrue(com.example.data.firebase.isValidAppCheckJwt("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signature"))
+    }
 }
