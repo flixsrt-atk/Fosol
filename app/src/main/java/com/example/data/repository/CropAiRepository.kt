@@ -284,8 +284,15 @@ class CropAiRepository(
             } catch (e: Exception) {
                 when {
                     isAppCheckTokenError(e) -> {
+                        val preflightAlreadyFailed = lastTokenStatus?.validJwt == false
+                        if (preflightAlreadyFailed) {
+                            throw e
+                        }
                         Log.w(TAG, "App Check token rejected on primary model; resetting/refreshing token and retrying", e)
                         lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
+                        if (lastTokenStatus?.validJwt == false) {
+                            throw e
+                        }
                         delay(450L)
                         return runFallbackWithSingleOverloadRetry(requestContent)
                     }
@@ -316,8 +323,14 @@ class CropAiRepository(
         } catch (e: Exception) {
             when {
                 isAppCheckTokenError(e) -> {
+                    if (lastTokenStatus?.validJwt == false) {
+                        throw e
+                    }
                     Log.w(TAG, "App Check token error on fallback model; refreshing once and retrying", e)
                     lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
+                    if (lastTokenStatus?.validJwt == false) {
+                        throw e
+                    }
                     delay(450L)
                     withTimeout(FALLBACK_TIMEOUT_MS) {
                         fallbackStructuredModel.generateContent(requestContent)
@@ -341,15 +354,21 @@ class CropAiRepository(
                 val status = lastTokenStatus
                 val modeLabel = (status?.mode ?: currentAppCheckMode).label
                 val isLocalAcquisitionFailure = status != null && !status.validJwt
+                val reasonSuffix = status?.failureReason
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() && !it.startsWith("Dummy or empty") }
+                    ?.take(140)
+                    ?.let { "\n[$it]" }
+                    .orEmpty()
                 if (language == AppLanguage.BANGLA) {
                     if (isLocalAcquisitionFailure) {
-                        "নিরাপত্তা টোকেন তৈরি করা যায়নি ($modeLabel)। ফোনে VPN বা Private DNS চালু থাকলে বন্ধ করুন, Google Play Services ও ইন্টারনেট/সময় ঠিক আছে কিনা দেখে আবার চেষ্টা করুন।"
+                        "নিরাপত্তা টোকেন তৈরি করা যায়নি ($modeLabel)। ফোনে VPN বা Private DNS চালু থাকলে বন্ধ করুন, Google Play Services ও ইন্টারনেট/সময় ঠিক আছে কিনা দেখে আবার চেষ্টা করুন।$reasonSuffix"
                     } else {
                         "Firebase App Check টোকেন সার্ভার থেকে যাচাই হয়নি ($modeLabel)। ফোনে VPN চালু থাকলে বন্ধ করুন, ইন্টারনেট/তারিখ ঠিক করুন অথবা অফলাইন মোডে স্ক্যান করে রাখুন।"
                     }
                 } else {
                     if (isLocalAcquisitionFailure) {
-                        "Could not obtain a valid security token ($modeLabel). Disable any VPN or Private DNS, verify internet, automatic date/time, and Google Play Services, then tap Try Again."
+                        "Could not obtain a valid security token ($modeLabel). Disable any VPN or Private DNS, verify internet, automatic date/time, and Google Play Services, then tap Try Again.$reasonSuffix"
                     } else {
                         "Firebase App Check rejected the token ($modeLabel). If you are using a VPN, disable it and check date/time; on sideloaded debug builds, reCAPTCHA Enterprise may also block verification outside Google Play or AI Studio Preview."
                     }

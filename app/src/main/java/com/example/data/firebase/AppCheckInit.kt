@@ -2,12 +2,16 @@ package com.example.data.firebase
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
 import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
+import com.google.firebase.appcheck.AppCheckTokenResult
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.appcheck.interop.InteropAppCheckTokenProvider
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -22,6 +26,7 @@ private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_S
 private const val APPCHECK_META_PREFS = "healthy_cropping_appcheck_meta"
 private const val KEY_HAS_INTENT_DEBUG_TOKEN = "has_intent_debug_token"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
+private const val TOKEN_TIMEOUT_MS = 15_000L
 
 enum class AppCheckProviderMode(val label: String) {
     DEBUG_INTENT("Debug-Intent"),
@@ -43,6 +48,9 @@ var currentAppCheckMode: AppCheckProviderMode = AppCheckProviderMode.UNCONFIGURE
 
 @Volatile
 private var cachedSiteKey: String? = null
+
+@Volatile
+private var recaptchaProviderInstalled: Boolean = false
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
@@ -76,6 +84,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 DebugAppCheckProviderFactory.getInstance()
             )
             appCheck.setTokenAutoRefreshEnabled(true)
+            recaptchaProviderInstalled = false
             currentAppCheckMode = AppCheckProviderMode.DEBUG_INTENT
             Log.d(TAG, "DebugAppCheckProviderFactory installed with Intent debug token.")
             return
@@ -88,6 +97,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 DebugAppCheckProviderFactory.getInstance()
             )
             appCheck.setTokenAutoRefreshEnabled(true)
+            recaptchaProviderInstalled = false
             currentAppCheckMode = if (hasIntentDebugToken) {
                 AppCheckProviderMode.DEBUG_INTENT
             } else {
@@ -99,12 +109,19 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         val siteKey = resolveRecaptchaSiteKey(context)
         if (!siteKey.isNullOrBlank()) {
             cachedSiteKey = siteKey
-            appCheck.installAppCheckProviderFactory(
-                RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-            )
-            appCheck.setTokenAutoRefreshEnabled(true)
             currentAppCheckMode = AppCheckProviderMode.RECAPTCHA
-            Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
+            if (hasValidatedInternet(context)) {
+                appCheck.installAppCheckProviderFactory(
+                    RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+                )
+                appCheck.setTokenAutoRefreshEnabled(true)
+                recaptchaProviderInstalled = true
+                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
+            } else {
+                // Defer Recaptcha.fetchTaskClient until online so an offline cold start cannot poison the task.
+                recaptchaProviderInstalled = false
+                Log.d(TAG, "Offline at startup; deferring RecaptchaAppCheckProviderFactory until network returns.")
+            }
             return
         }
 
@@ -114,11 +131,23 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 DebugAppCheckProviderFactory.getInstance()
             )
             appCheck.setTokenAutoRefreshEnabled(true)
+            recaptchaProviderInstalled = false
             currentAppCheckMode = AppCheckProviderMode.DEBUG_EMULATOR
         }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
+}
+
+private fun hasValidatedInternet(context: Context): Boolean {
+    return runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(true)
 }
 
 private fun resolveRecaptchaSiteKey(context: Context): String? {
@@ -148,6 +177,15 @@ private fun clearTokenCacheSync(context: Context, persistenceKey: String) {
     }
 }
 
+private fun extractErrorDetails(result: AppCheckTokenResult?): String? {
+    val err = result?.error ?: return null
+    val chain = generateSequence<Throwable>(err) { it.cause }
+        .mapNotNull { it.message?.trim()?.takeIf { msg -> msg.isNotEmpty() } }
+        .distinct()
+        .toList()
+    return if (chain.isEmpty()) err.javaClass.simpleName else chain.joinToString(" | ")
+}
+
 /**
  * Firebase App Check returns a dummy Base64 JSON string like `eyJlcnJvciI6...` (`{"error":"..."}`)
  * without dots instead of throwing when attestation fails. A genuine App Check JWT has 3 non-empty
@@ -161,9 +199,9 @@ fun isValidAppCheckJwt(token: String?): Boolean {
 }
 
 /**
- * Verifies that App Check currently produces a real JWT token. If the provider returns a dummy
- * error token (e.g., because reCAPTCHA initialized while the phone was offline), this resets the
- * provider factory and fetches a fresh token once.
+ * Verifies that App Check currently produces a real JWT token. If the provider has not yet been
+ * installed (after an offline startup) or returned a dummy error token, this installs/resets the
+ * provider when online and fetches a fresh token once.
  */
 suspend fun ensureValidAppCheckToken(
     context: Context? = null,
@@ -171,24 +209,48 @@ suspend fun ensureValidAppCheckToken(
 ): AppCheckTokenStatus {
     return try {
         val appCheck = FirebaseAppCheck.getInstance()
-        val firstToken = withTimeoutOrNull(8_000L) {
-            appCheck.getAppCheckToken(forceRefresh).await().token
+        val tokenProvider: InteropAppCheckTokenProvider = appCheck
+        if (context != null &&
+            currentAppCheckMode == AppCheckProviderMode.RECAPTCHA &&
+            !recaptchaProviderInstalled &&
+            hasValidatedInternet(context)
+        ) {
+            val siteKey = cachedSiteKey ?: resolveRecaptchaSiteKey(context)
+            if (!siteKey.isNullOrBlank()) {
+                cachedSiteKey = siteKey
+                appCheck.installAppCheckProviderFactory(
+                    RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+                )
+                appCheck.setTokenAutoRefreshEnabled(true)
+                recaptchaProviderInstalled = true
+                Log.d(TAG, "Installed deferred RecaptchaAppCheckProviderFactory now that network is available.")
+            }
         }
-        if (isValidAppCheckJwt(firstToken)) {
+
+        val firstResult = withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
+            tokenProvider.getToken(forceRefresh).await()
+        }
+        if (isValidAppCheckJwt(firstResult?.token)) {
             return AppCheckTokenStatus(
                 validJwt = true,
                 mode = currentAppCheckMode
             )
         }
 
-        // First attempt produced a dummy/empty token or timed out: recover provider if possible.
+        val firstError = extractErrorDetails(firstResult)
+            ?: if (firstResult == null) "Timed out waiting for ${currentAppCheckMode.label} token" else null
+        if (firstError != null) {
+            Log.w(TAG, "Initial App Check token invalid (${currentAppCheckMode.label}): $firstError")
+        }
+
+        // First attempt produced a dummy/empty token or timed out: clear cache and retry once.
         var recovered = false
         if (context != null) {
             val persistenceKey = runCatching { FirebaseApp.getInstance().persistenceKey }.getOrNull()
             if (persistenceKey != null) {
                 clearTokenCacheSync(context, persistenceKey)
             }
-            if (currentAppCheckMode == AppCheckProviderMode.RECAPTCHA) {
+            if (currentAppCheckMode == AppCheckProviderMode.RECAPTCHA && hasValidatedInternet(context)) {
                 val siteKey = cachedSiteKey ?: resolveRecaptchaSiteKey(context)
                 if (!siteKey.isNullOrBlank()) {
                     cachedSiteKey = siteKey
@@ -196,21 +258,26 @@ suspend fun ensureValidAppCheckToken(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
                     appCheck.setTokenAutoRefreshEnabled(true)
+                    recaptchaProviderInstalled = true
                     recovered = true
                 }
             }
         }
 
         delay(450L)
-        val retryToken = withTimeoutOrNull(8_000L) {
-            appCheck.getAppCheckToken(true).await().token
+        val retryResult = withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
+            tokenProvider.getToken(true).await()
         }
-        val valid = isValidAppCheckJwt(retryToken)
+        val valid = isValidAppCheckJwt(retryResult?.token)
+        val retryError = if (valid) null else (extractErrorDetails(retryResult) ?: firstError)
+        if (!valid && retryError != null) {
+            Log.w(TAG, "Retry App Check token still invalid (${currentAppCheckMode.label}): $retryError")
+        }
         AppCheckTokenStatus(
             validJwt = valid,
             mode = currentAppCheckMode,
             recoveredProvider = recovered,
-            failureReason = if (valid) null else "Dummy or empty token (${currentAppCheckMode.label})"
+            failureReason = if (valid) null else (retryError ?: "Dummy or empty token (${currentAppCheckMode.label})")
         )
     } catch (ce: CancellationException) {
         throw ce
@@ -225,6 +292,9 @@ suspend fun ensureValidAppCheckToken(
 }
 
 suspend fun warmUpAppCheck(context: Context) {
+    if (!hasValidatedInternet(context) && currentAppCheckMode == AppCheckProviderMode.RECAPTCHA) {
+        return
+    }
     ensureValidAppCheckToken(context = context, forceRefresh = false)
 }
 
