@@ -64,7 +64,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,11 +127,13 @@ fun ScanScreen(
     val varietyOptions = remember(selectedCrop) { CropVarietyCatalog.optionsFor(selectedCrop) }
 
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isDecodingPhoto by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var mediaMessage by remember { mutableStateOf<String?>(null) }
     var showExtraInfo by remember { mutableStateOf(false) }
     var lastManualCrop by remember { mutableStateOf(CropType.RICE) }
     val isAutoLens = selectedCrop == CropType.AUTO
+    val coroutineScope = rememberCoroutineScope()
 
     fun hasLocationPerm(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -162,11 +168,14 @@ fun ScanScreen(
         }
     }
 
-    val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            val bmp = decodeBitmapFromUri(context, uri)
+    fun loadPhotoAsync(uri: Uri) {
+        isDecodingPhoto = true
+        mediaMessage = null
+        coroutineScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                decodeBitmapFromUri(context, uri)
+            }
+            isDecodingPhoto = false
             if (bmp != null) {
                 capturedBitmap = bmp
                 mediaMessage = null
@@ -174,6 +183,14 @@ fun ScanScreen(
             } else {
                 mediaMessage = strings.errorGeneric
             }
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            loadPhotoAsync(uri)
         }
     }
 
@@ -182,30 +199,27 @@ fun ScanScreen(
     ) { success ->
         val uri = pendingCameraUri
         if (success && uri != null) {
-            val bmp = decodeBitmapFromUri(context, uri)
-            if (bmp != null) {
-                capturedBitmap = bmp
-                mediaMessage = null
-                onResetScan()
-            } else {
-                mediaMessage = strings.errorGeneric
-            }
+            loadPhotoAsync(uri)
         }
     }
 
     fun launchCamera() {
-        try {
-            val scanDir = File(context.cacheDir, "scans").apply { mkdirs() }
-            val photoFile = File(scanDir, "crop_scan_${System.currentTimeMillis()}.jpg")
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                photoFile
-            )
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
-        } catch (_: Exception) {
-            mediaMessage = strings.cameraUnavailable
+        coroutineScope.launch {
+            try {
+                val uri = withContext(Dispatchers.IO) {
+                    val scanDir = File(context.cacheDir, "scans").apply { mkdirs() }
+                    val photoFile = File(scanDir, "crop_scan_${System.currentTimeMillis()}.jpg")
+                    FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        photoFile
+                    )
+                }
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
+            } catch (_: Exception) {
+                mediaMessage = strings.cameraUnavailable
+            }
         }
     }
 
@@ -720,7 +734,18 @@ fun ScanScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             val bmp = capturedBitmap
-                            if (bmp != null) {
+                            if (isDecodingPhoto) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(225.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator()
+                                }
+                            } else if (bmp != null) {
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
                                     contentDescription = selectedCrop.label(strings),

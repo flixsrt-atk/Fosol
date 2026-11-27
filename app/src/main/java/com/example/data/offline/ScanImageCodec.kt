@@ -3,11 +3,17 @@ package com.example.data.offline
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 object ScanImageCodec {
     private const val MAX_DIM_PX = 420
     private const val MAX_BASE64_CHARS = 140_000
+    private const val CACHE_MAX_ENTRIES = 24
+
+    private val decodedCache = object : LruCache<String, Bitmap>(CACHE_MAX_ENTRIES) {}
 
     fun encodeToBase64(bitmap: Bitmap): String? {
         return try {
@@ -31,18 +37,43 @@ object ScanImageCodec {
         }
     }
 
+    fun getCachedBitmap(encoded: String?): Bitmap? {
+        if (encoded.isNullOrBlank()) return null
+        val key = cacheKey(encoded)
+        return decodedCache.get(key)?.takeIf { !it.isRecycled }
+    }
+
+    suspend fun decodeFromBase64Async(encoded: String?): Bitmap? {
+        if (encoded.isNullOrBlank()) return null
+        getCachedBitmap(encoded)?.let { return it }
+        return withContext(Dispatchers.Default) {
+            decodeFromBase64(encoded)
+        }
+    }
+
     fun decodeFromBase64(encoded: String?): Bitmap? {
         if (encoded.isNullOrBlank()) return null
+        val key = cacheKey(encoded)
+        decodedCache.get(key)?.takeIf { !it.isRecycled }?.let { return it }
         return try {
             val bytes = Base64.decode(encoded, Base64.DEFAULT)
             if (bytes.isEmpty()) return null
             val opts = BitmapFactory.Options().apply {
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also { bmp ->
+                decodedCache.put(key, bmp)
+            }
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun cacheKey(encoded: String): String {
+        val len = encoded.length
+        val prefix = encoded.take(16)
+        val suffix = encoded.takeLast(16)
+        return "$len:${encoded.hashCode()}:$prefix:$suffix"
     }
 
     private fun scaleDown(source: Bitmap, maxDim: Int): Bitmap {

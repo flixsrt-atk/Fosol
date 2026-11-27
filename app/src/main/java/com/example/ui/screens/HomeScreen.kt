@@ -40,7 +40,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -448,8 +449,13 @@ fun RecentScanCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val thumbBitmap = remember(scan.imageBase64) {
-        ScanImageCodec.decodeFromBase64(scan.imageBase64)
+    val thumbBitmap by produceState(
+        initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
+        key1 = scan.imageBase64
+    ) {
+        if (value == null && !scan.imageBase64.isNullOrBlank()) {
+            value = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+        }
     }
     Card(
         shape = RoundedCornerShape(22.dp),
@@ -525,9 +531,10 @@ fun RecentScanCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (thumbBitmap != null) {
+                val thumb = thumbBitmap
+                if (thumb != null) {
                     Image(
-                        bitmap = thumbBitmap.asImageBitmap(),
+                        bitmap = thumb.asImageBitmap(),
                         contentDescription = scan.cropDisplayName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

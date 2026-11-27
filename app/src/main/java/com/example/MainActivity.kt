@@ -62,7 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -152,12 +152,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         // STEP 1: Configure App Check with launch intent before any UI or Firebase operations
         configureAppCheck(this, intent)
         consumeNotificationExtras(intent)
 
-        enableEdgeToEdge()
         setContent {
             val appCtx = applicationContext
             LaunchedEffect(Unit) {
@@ -397,14 +397,15 @@ private fun AuthenticatedShell(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(topAuraColor, Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.06f),
-                        radius = size.width * 0.72f
-                    )
+            .drawWithCache {
+                val auraBrush = Brush.radialGradient(
+                    colors = listOf(topAuraColor, Color.Transparent),
+                    center = Offset(size.width * 0.88f, size.height * 0.06f),
+                    radius = size.width * 0.72f
                 )
+                onDrawBehind {
+                    drawCircle(brush = auraBrush)
+                }
             }
     ) {
         val useRail = maxWidth >= 600.dp

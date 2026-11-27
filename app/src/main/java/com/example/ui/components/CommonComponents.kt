@@ -68,6 +68,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -876,8 +877,13 @@ fun DiagnosisDetailContent(
 ) {
     val status = scan.statusEnum()
     var questionInput by remember { mutableStateOf("") }
-    val savedPhotoBitmap = remember(scan.imageBase64) {
-        ScanImageCodec.decodeFromBase64(scan.imageBase64)
+    val savedPhotoBitmap by produceState(
+        initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
+        key1 = scan.imageBase64
+    ) {
+        if (value == null && !scan.imageBase64.isNullOrBlank()) {
+            value = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+        }
     }
 
     Column(
@@ -910,7 +916,8 @@ fun DiagnosisDetailContent(
             }
         }
 
-        if (savedPhotoBitmap != null) {
+        val photo = savedPhotoBitmap
+        if (photo != null) {
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -922,7 +929,7 @@ fun DiagnosisDetailContent(
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Image(
-                        bitmap = savedPhotoBitmap.asImageBitmap(),
+                        bitmap = photo.asImageBitmap(),
                         contentDescription = scan.cropDisplayName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

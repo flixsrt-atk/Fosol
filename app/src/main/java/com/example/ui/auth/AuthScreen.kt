@@ -45,7 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,21 +82,21 @@ fun AuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(auraColor, Color.Transparent),
-                        center = Offset(size.width * 0.15f, size.height * 0.08f),
-                        radius = size.width * 0.85f
-                    )
+            .drawWithCache {
+                val topBrush = Brush.radialGradient(
+                    colors = listOf(auraColor, Color.Transparent),
+                    center = Offset(size.width * 0.15f, size.height * 0.08f),
+                    radius = size.width * 0.85f
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(warmGlow, Color.Transparent),
-                        center = Offset(size.width * 0.92f, size.height * 0.25f),
-                        radius = size.width * 0.6f
-                    )
+                val warmBrush = Brush.radialGradient(
+                    colors = listOf(warmGlow, Color.Transparent),
+                    center = Offset(size.width * 0.92f, size.height * 0.25f),
+                    radius = size.width * 0.6f
                 )
+                onDrawBehind {
+                    drawCircle(brush = topBrush)
+                    drawCircle(brush = warmBrush)
+                }
             }
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {

@@ -6,10 +6,13 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import com.example.data.model.CropType
 import com.example.i18n.AppLanguage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -38,10 +41,28 @@ data class PendingScanItem(
 
 class PendingScanQueue(context: Context) {
 
-    private val queueDir = File(context.applicationContext.filesDir, "pending_scans").apply { mkdirs() }
-    private val manifestFile = File(queueDir, "queue.json")
+    private val appContext = context.applicationContext
+    private val queueDir by lazy { File(appContext.filesDir, "pending_scans") }
+    private val manifestFile by lazy { File(queueDir, "queue.json") }
     private val mutex = Mutex()
-    private val itemsFlow = MutableStateFlow<List<PendingScanItem>>(readManifestSync())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val itemsFlow = MutableStateFlow<List<PendingScanItem>>(emptyList())
+    private var manifestLoaded = false
+
+    init {
+        ioScope.launch {
+            mutex.withLock {
+                ensureLoadedLocked()
+            }
+        }
+    }
+
+    private fun ensureLoadedLocked() {
+        if (manifestLoaded) return
+        queueDir.mkdirs()
+        itemsFlow.value = readManifestSync()
+        manifestLoaded = true
+    }
 
     fun observePending(userId: String): Flow<List<PendingScanItem>> =
         itemsFlow.map { list ->
@@ -63,6 +84,7 @@ class PendingScanQueue(context: Context) {
         language: AppLanguage
     ): PendingScanItem = withContext(Dispatchers.IO) {
         val id = UUID.randomUUID().toString()
+        queueDir.mkdirs()
         val imageFile = File(queueDir, "$id.jpg")
         val scaled = scaleBitmap(bitmap, maxDim = 1024)
         FileOutputStream(imageFile).use { out ->
@@ -85,6 +107,7 @@ class PendingScanQueue(context: Context) {
             lastError = null
         )
         mutex.withLock {
+            ensureLoadedLocked()
             val updated = itemsFlow.value + item
             writeManifestSync(updated)
             itemsFlow.value = updated
@@ -94,6 +117,7 @@ class PendingScanQueue(context: Context) {
 
     suspend fun remove(id: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            ensureLoadedLocked()
             val current = itemsFlow.value
             val target = current.firstOrNull { it.id == id }
             if (target != null) {
@@ -107,6 +131,7 @@ class PendingScanQueue(context: Context) {
 
     suspend fun updateError(id: String, error: String?) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            ensureLoadedLocked()
             val updated = itemsFlow.value.map { item ->
                 if (item.id == id) item.copy(lastError = error) else item
             }
