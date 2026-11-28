@@ -7,9 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.location.LocationSnapshot
 import com.example.data.location.NearbyContextReport
 import com.example.data.location.NearbyLocatorService
+import com.example.data.model.CareReminder
 import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
 import com.example.data.model.FarmRecord
+import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
 import com.example.data.model.VisualSymptomProfile
 import com.example.data.offline.NetworkMonitor
@@ -20,9 +22,11 @@ import com.example.data.offline.PendingScanQueue
 import com.example.data.offline.ScanImageCodec
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
+import com.example.data.repository.ReminderRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
 import com.example.notifications.ScanNotificationHelper
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +40,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -85,7 +90,8 @@ class MainViewModel(
     private val pendingQueue: PendingScanQueue,
     private val currentUserId: String,
     private val nearbyLocator: NearbyLocatorService? = null,
-    private val notificationHelper: ScanNotificationHelper? = null
+    private val notificationHelper: ScanNotificationHelper? = null,
+    private val reminderRepository: ReminderRepository? = null
 ) : ViewModel() {
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
@@ -96,6 +102,14 @@ class MainViewModel(
             started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
+
+    val upcomingReminders: StateFlow<List<CareReminder>> =
+        (reminderRepository?.observeUpcoming(currentUserId) ?: flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
 
     val farmsState: StateFlow<UiState<List<FarmRecord>>> = repository.observeFarms(currentUserId)
         .map<List<FarmRecord>, UiState<List<FarmRecord>>> { UiState.Success(it) }
@@ -143,6 +157,9 @@ class MainViewModel(
     private val _selectedFarmId = MutableStateFlow<String?>(null)
     val selectedFarmId: StateFlow<String?> = _selectedFarmId.asStateFlow()
 
+    private val _followUpParentScan = MutableStateFlow<ScanRecord?>(null)
+    val followUpParentScan: StateFlow<ScanRecord?> = _followUpParentScan.asStateFlow()
+
     private val _diagnosisState = MutableStateFlow<DiagnosisUiState>(DiagnosisUiState.Idle)
     val diagnosisState: StateFlow<DiagnosisUiState> = _diagnosisState.asStateFlow()
 
@@ -167,6 +184,9 @@ class MainViewModel(
     private var retrySyncJob: Job? = null
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { reminderRepository?.rescheduleAllActiveAlarms() }
+        }
         // Dedicated serialized sync worker: never drops offline -> online recovery events or enters error spin loops.
         viewModelScope.launch {
             for (settleDelayMs in syncSignal) {
@@ -270,6 +290,110 @@ class MainViewModel(
         _syncStatusMessage.value = null
     }
 
+    fun canScheduleExactAlarms(): Boolean = reminderRepository?.canScheduleExactAlarms() ?: true
+
+    fun buildExactAlarmSettingsIntent() = reminderRepository?.buildExactAlarmSettingsIntent()
+
+    fun startFollowUpScan(parentScan: ScanRecord) {
+        analyzeJob?.cancel()
+        followUpJob?.cancel()
+        _followUpParentScan.value = parentScan
+        _selectedCrop.value = parentScan.cropEnum()
+        _selectedVariety.value = parentScan.cropVariety.orEmpty()
+        _selectedFarmId.value = parentScan.farmId
+        _farmerNotes.value = ""
+        _diagnosisState.value = DiagnosisUiState.Idle
+        _followUpState.value = FollowUpUiState.Idle
+    }
+
+    fun clearFollowUpParent() {
+        _followUpParentScan.value = null
+    }
+
+    fun markTreatmentStarted(scan: ScanRecord, language: AppLanguage) {
+        val strings = stringsFor(language)
+        if (scan.id.isBlank()) return
+        viewModelScope.launch {
+            repository.markTreatmentStarted(currentUserId, scan.id).fold(
+                onSuccess = {
+                    val nowTs = Timestamp.now()
+                    val currentDiag = _diagnosisState.value
+                    if (currentDiag is DiagnosisUiState.Success && currentDiag.scan.id == scan.id) {
+                        _diagnosisState.value = currentDiag.copy(
+                            scan = currentDiag.scan.copy(treatmentStartedAt = nowTs)
+                        )
+                    }
+                    _syncStatusMessage.value = strings.treatmentStartedSuccessMsg
+                },
+                onFailure = { e ->
+                    _actionError.value = e.localizedMessage ?: strings.errorGeneric
+                }
+            )
+        }
+    }
+
+    fun scheduleCareReminder(
+        scan: ScanRecord,
+        triggerAtEpochMs: Long,
+        repeatRule: RepeatRule,
+        customIntervalDays: Int?,
+        note: String?,
+        language: AppLanguage
+    ) {
+        val repo = reminderRepository ?: return
+        val strings = stringsFor(language)
+        viewModelScope.launch {
+            repo.scheduleReminderForScan(
+                userId = currentUserId,
+                scan = scan,
+                triggerAtEpochMs = triggerAtEpochMs,
+                repeatRule = repeatRule,
+                customIntervalDays = customIntervalDays,
+                note = note
+            ).fold(
+                onSuccess = {
+                    _syncStatusMessage.value = strings.reminderScheduledMsg
+                },
+                onFailure = { e ->
+                    _actionError.value = e.localizedMessage ?: strings.errorGeneric
+                }
+            )
+        }
+    }
+
+    fun markReminderDone(reminderId: String, language: AppLanguage) {
+        val repo = reminderRepository ?: return
+        val strings = stringsFor(language)
+        viewModelScope.launch {
+            repo.markDone(reminderId, currentUserId).fold(
+                onSuccess = { _syncStatusMessage.value = strings.reminderDoneMsg },
+                onFailure = { e -> _actionError.value = e.localizedMessage ?: strings.errorGeneric }
+            )
+        }
+    }
+
+    fun snoozeReminder(reminderId: String, language: AppLanguage) {
+        val repo = reminderRepository ?: return
+        val strings = stringsFor(language)
+        viewModelScope.launch {
+            repo.snoozeOneHour(reminderId, currentUserId).fold(
+                onSuccess = { _syncStatusMessage.value = strings.reminderSnoozedMsg },
+                onFailure = { e -> _actionError.value = e.localizedMessage ?: strings.errorGeneric }
+            )
+        }
+    }
+
+    fun deleteReminder(reminderId: String, language: AppLanguage) {
+        val repo = reminderRepository ?: return
+        val strings = stringsFor(language)
+        viewModelScope.launch {
+            repo.deleteReminder(currentUserId, reminderId).fold(
+                onSuccess = { _syncStatusMessage.value = strings.reminderDeletedMsg },
+                onFailure = { e -> _actionError.value = e.localizedMessage ?: strings.errorGeneric }
+            )
+        }
+    }
+
     fun analyzeCropPhoto(
         bitmap: Bitmap,
         cropType: CropType,
@@ -286,6 +410,7 @@ class MainViewModel(
         val strings = stringsFor(language)
         val cleanVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }
         val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
+        val activeParentScan = _followUpParentScan.value
 
         analyzeJob = viewModelScope.launch {
             try {
@@ -312,8 +437,10 @@ class MainViewModel(
                         farmerNotes = cleanNotes,
                         selectedFarm = selectedFarm,
                         locationSnapshot = locationSnapshot,
-                        language = language
+                        language = language,
+                        parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() }
                     )
+                    _followUpParentScan.value = null
                     return@launch
                 }
 
@@ -343,7 +470,8 @@ class MainViewModel(
                             cropVariety = cleanVariety,
                             farmerNotes = cleanNotes,
                             language = language,
-                            locationLabelHint = quickLocationLabel
+                            locationLabelHint = quickLocationLabel,
+                            parentScan = activeParentScan
                         )
                     }
                     nearbyDeferred.await() to aiDeferred.await()
@@ -362,6 +490,7 @@ class MainViewModel(
                         val resolvedVariety = diagnosis.detectedVariety.ifBlank { cleanVariety.orEmpty() }
                             .takeIf { it.isNotBlank() }
                         val resolvedOverview = diagnosis.plantOverview.trim().takeIf { it.isNotBlank() }
+                        val parentId = activeParentScan?.id?.takeIf { it.isNotBlank() }
                         val draftScan = ScanRecord(
                             userId = currentUserId,
                             cropType = resolvedCrop.wireName,
@@ -381,6 +510,8 @@ class MainViewModel(
                             scientificName = diagnosis.scientificName,
                             healthStatus = diagnosis.healthStatus.wireName,
                             confidencePercent = diagnosis.confidencePercent.toLong(),
+                            recoveryProbability = diagnosis.recoveryProbability?.toLong(),
+                            parentScanId = parentId,
                             summary = diagnosis.summary,
                             symptoms = diagnosis.symptoms,
                             immediateActions = diagnosis.immediateActions,
@@ -389,6 +520,10 @@ class MainViewModel(
                         )
                         val saveResult = repository.saveScan(currentUserId, draftScan)
                         val savedScan = saveResult.getOrNull() ?: draftScan
+                        if (saveResult.isSuccess && parentId != null && savedScan.id.isNotBlank()) {
+                            repository.linkFollowUpScan(currentUserId, parentId, savedScan.id)
+                        }
+                        _followUpParentScan.value = null
                         _diagnosisState.value = DiagnosisUiState.Success(
                             scan = savedScan,
                             savedToHistory = saveResult.isSuccess,
@@ -405,8 +540,10 @@ class MainViewModel(
                                 farmerNotes = cleanNotes,
                                 selectedFarm = selectedFarm,
                                 locationSnapshot = locationSnapshot,
-                                language = language
+                                language = language,
+                                parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() }
                             )
+                            _followUpParentScan.value = null
                         } else {
                             _diagnosisState.value = DiagnosisUiState.Error(
                                 error.localizedMessage ?: strings.errorGeneric
@@ -432,7 +569,8 @@ class MainViewModel(
         farmerNotes: String?,
         selectedFarm: FarmRecord?,
         locationSnapshot: LocationSnapshot?,
-        language: AppLanguage
+        language: AppLanguage,
+        parentScanId: String? = null
     ) {
         val report = offlineAnalyzer.analyze(
             bitmap = bitmap,
@@ -452,7 +590,8 @@ class MainViewModel(
                 locationLabel = locationSnapshot?.locationLabel ?: selectedFarm?.location,
                 latitude = locationSnapshot?.latitude,
                 longitude = locationSnapshot?.longitude,
-                language = language
+                language = language,
+                parentScanId = parentScanId
             )
         }.getOrNull()
 
@@ -496,6 +635,7 @@ class MainViewModel(
                 repository.resumeNetworkSync()
 
                 val knownFarms = (farmsState.value as? UiState.Success)?.data.orEmpty()
+                val knownScans = (scansState.value as? UiState.Success)?.data.orEmpty()
                 val items = pendingScans.value
                 for (item in items) {
                     if (!networkMonitor.refresh()) break
@@ -507,6 +647,9 @@ class MainViewModel(
                     val itemLang = AppLanguage.fromCode(item.languageCode)
                     val strings = stringsFor(itemLang)
                     val farmHint = knownFarms.firstOrNull { it.id == item.farmId }?.location ?: item.locationLabel
+                    val itemParentScan = item.parentScanId?.let { pId ->
+                        knownScans.firstOrNull { it.id == pId }
+                    }
                     val itemSnapshot = LocationSnapshot(
                         latitude = item.latitude,
                         longitude = item.longitude,
@@ -532,7 +675,8 @@ class MainViewModel(
                         cropVariety = item.cropVariety,
                         farmerNotes = item.farmerNotes,
                         language = itemLang,
-                        nearbyContext = nearbyContext
+                        nearbyContext = nearbyContext,
+                        parentScan = itemParentScan
                     )
                     result.fold(
                         onSuccess = { diagnosis ->
@@ -567,6 +711,8 @@ class MainViewModel(
                                 scientificName = diagnosis.scientificName,
                                 healthStatus = diagnosis.healthStatus.wireName,
                                 confidencePercent = diagnosis.confidencePercent.toLong(),
+                                recoveryProbability = diagnosis.recoveryProbability?.toLong(),
+                                parentScanId = item.parentScanId,
                                 summary = diagnosis.summary,
                                 symptoms = diagnosis.symptoms,
                                 immediateActions = diagnosis.immediateActions,
@@ -576,6 +722,9 @@ class MainViewModel(
                             val saveResult = repository.saveScan(currentUserId, draftScan)
                             if (saveResult.isSuccess) {
                                 val savedScan = saveResult.getOrNull() ?: draftScan
+                                if (!item.parentScanId.isNullOrBlank() && savedScan.id.isNotBlank()) {
+                                    repository.linkFollowUpScan(currentUserId, item.parentScanId, savedScan.id)
+                                }
                                 pendingQueue.remove(item.id)
                                 syncedRecords.add(savedScan)
                                 val currentDiag = _diagnosisState.value
@@ -600,6 +749,8 @@ class MainViewModel(
                         }
                     )
                 }
+
+                runCatching { reminderRepository?.syncWithFirestore(currentUserId) }
 
                 if (syncedRecords.isNotEmpty()) {
                     repository.resumeNetworkSync()
@@ -631,7 +782,8 @@ class MainViewModel(
         cropVariety: String?,
         farmerNotes: String?,
         language: AppLanguage,
-        nearbyContext: NearbyContextReport? = null
+        nearbyContext: NearbyContextReport? = null,
+        parentScan: ScanRecord? = null
     ): Result<CropDiagnosisResult> {
         val first = aiRepository.diagnoseCropImage(
             bitmap = bitmap,
@@ -639,7 +791,8 @@ class MainViewModel(
             cropVariety = cropVariety,
             farmerNotes = farmerNotes,
             language = language,
-            nearbyContext = nearbyContext
+            nearbyContext = nearbyContext,
+            parentScan = parentScan
         )
         if (first.isSuccess) return first
 
@@ -653,7 +806,8 @@ class MainViewModel(
                     cropVariety = cropVariety,
                     farmerNotes = farmerNotes,
                     language = language,
-                    nearbyContext = nearbyContext
+                    nearbyContext = nearbyContext,
+                    parentScan = parentScan
                 )
             }
         }

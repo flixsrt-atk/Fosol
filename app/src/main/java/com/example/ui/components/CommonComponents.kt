@@ -873,7 +873,12 @@ fun DiagnosisDetailContent(
     savedBadgeVisible: Boolean = false,
     agronomistNote: String = "",
     followUpState: FollowUpUiState = FollowUpUiState.Idle,
-    onAskFollowUp: ((String) -> Unit)? = null
+    onAskFollowUp: ((String) -> Unit)? = null,
+    followUpScan: ScanRecord? = null,
+    onSetReminderClick: (() -> Unit)? = null,
+    onMarkTreatmentStarted: (() -> Unit)? = null,
+    onTakeFollowUpScan: (() -> Unit)? = null,
+    onOpenFollowUpScan: ((ScanRecord) -> Unit)? = null
 ) {
     val status = scan.statusEnum()
     var questionInput by remember { mutableStateOf("") }
@@ -1058,6 +1063,26 @@ fun DiagnosisDetailContent(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
+        }
+
+        if (onSetReminderClick != null || onMarkTreatmentStarted != null || scan.treatmentStartedAt != null) {
+            DiagnosisQuickActionsRow(
+                scan = scan,
+                strings = strings,
+                language = language,
+                onSetReminderClick = onSetReminderClick,
+                onMarkTreatmentStarted = onMarkTreatmentStarted
+            )
+        }
+
+        if (scan.recoveryProbability != null || followUpScan != null || (onTakeFollowUpScan != null && scan.id.isNotBlank())) {
+            BeforeAfterRecoveryCard(
+                scan = scan,
+                followUpScan = followUpScan,
+                strings = strings,
+                onTakeFollowUpScan = onTakeFollowUpScan,
+                onOpenFollowUpScan = onOpenFollowUpScan
+            )
         }
 
         if (!scan.plantOverview.isNullOrBlank()) {

@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.CareReminder
 import com.example.data.model.CropType
 import com.example.data.model.FarmRecord
 import com.example.data.model.HealthStatus
@@ -64,6 +65,7 @@ import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.HealthStatusBadge
+import com.example.ui.components.HomeCareRemindersCard
 import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
 import com.example.ui.viewmodel.UiState
@@ -82,6 +84,13 @@ fun HomeScreen(
     onStartScan: (CropType) -> Unit,
     onOpenHistory: () -> Unit,
     onSelectScan: (ScanRecord) -> Unit,
+    upcomingReminders: List<CareReminder> = emptyList(),
+    canScheduleExactAlarms: Boolean = true,
+    onMarkReminderDone: (String) -> Unit = {},
+    onSnoozeReminder: (String) -> Unit = {},
+    onDeleteReminder: (String) -> Unit = {},
+    onOpenReminderScan: (String) -> Unit = {},
+    onRequestExactAlarmPermission: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val farms = (farmsState as? UiState.Success)?.data.orEmpty()
@@ -247,6 +256,22 @@ fun HomeScreen(
                         value = healthyCount.toString(),
                         label = strings.homeStatsHealthy,
                         modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            if (upcomingReminders.isNotEmpty()) {
+                item {
+                    HomeCareRemindersCard(
+                        reminders = upcomingReminders,
+                        canScheduleExactAlarms = canScheduleExactAlarms,
+                        strings = strings,
+                        language = language,
+                        onDone = onMarkReminderDone,
+                        onSnooze = onSnoozeReminder,
+                        onDelete = onDeleteReminder,
+                        onOpenScan = onOpenReminderScan,
+                        onRequestExactAlarmPermission = onRequestExactAlarmPermission
                     )
                 }
             }

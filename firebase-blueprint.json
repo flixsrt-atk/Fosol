@@ -152,6 +152,23 @@
           "enum": ["bn", "en"],
           "description": "Language in which the scan result was generated."
         },
+        "treatmentStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp set when the farmer marks treatment as started."
+        },
+        "parentScanId": {
+          "type": "string",
+          "description": "Optional ID of the baseline scan when this scan is a follow-up re-scan."
+        },
+        "lastFollowUpScanId": {
+          "type": "string",
+          "description": "Optional ID of the most recent follow-up re-scan linked to this baseline scan."
+        },
+        "recoveryProbability": {
+          "type": "integer",
+          "description": "Optional AI-assessed plant recovery probability percentage (0 to 100)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -179,6 +196,85 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CareReminder": {
+      "title": "CareReminder",
+      "description": "Scheduled crop care treatment or follow-up re-scan reminder synchronized with local Room alarms.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Google user UID."
+        },
+        "scanId": {
+          "type": "string",
+          "description": "Linked Scan document ID."
+        },
+        "cropDisplayName": {
+          "type": "string",
+          "description": "Localized crop or plant display name (1 to 80 characters)."
+        },
+        "diseaseName": {
+          "type": "string",
+          "description": "Localized disease or care title (1 to 120 characters)."
+        },
+        "imageThumbBase64": {
+          "type": "string",
+          "description": "Optional compact Base64 JPEG thumbnail (<= 60000 characters)."
+        },
+        "triggerAtEpochMs": {
+          "type": "integer",
+          "description": "Scheduled alarm timestamp in UTC epoch milliseconds."
+        },
+        "repeatRule": {
+          "type": "string",
+          "enum": ["ONCE", "DAILY", "EVERY_3_DAYS", "WEEKLY", "CUSTOM"],
+          "description": "Reminder recurrence rule."
+        },
+        "customIntervalDays": {
+          "type": "integer",
+          "description": "Optional custom recurrence interval in days (1 to 90), required when repeatRule is CUSTOM."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional care note (0 to 300 characters)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "SNOOZED", "DONE", "DISMISSED"],
+          "description": "Current lifecycle status of the care reminder."
+        },
+        "completedAtEpochMs": {
+          "type": "integer",
+          "description": "Optional epoch timestamp when the reminder was marked done."
+        },
+        "updatedAtEpochMs": {
+          "type": "integer",
+          "description": "Client mutation timestamp in UTC epoch milliseconds for conflict resolution."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "scanId",
+        "cropDisplayName",
+        "diseaseName",
+        "triggerAtEpochMs",
+        "repeatRule",
+        "status",
+        "updatedAtEpochMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -193,6 +289,12 @@
         "$ref": "#/entities/Scan"
       },
       "description": "User-owned crop disease scan history and advisory records."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": {
+        "$ref": "#/entities/CareReminder"
+      },
+      "description": "User-owned crop care treatment reminders synchronized across devices."
     }
   }
 }

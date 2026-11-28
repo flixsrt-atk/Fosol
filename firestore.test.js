@@ -435,3 +435,181 @@ test("Cross-user isolation: Alice cannot read, list, create, update, or delete B
   await assertFails(bobScans.doc("bob_scan").get());
   await assertFails(bobScans.doc("bob_scan").delete());
 });
+
+test("Authenticated owner: scan treatmentStartedAt, lastFollowUpScanId, and recoveryProbability rules succeed and validate bounds", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const scansRef = aliceDb.collection("users").doc(ALICE_UID).collection("scans");
+
+  await assertSucceeds(
+    scansRef.doc("scan_base").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "ধান",
+      diseaseName: "ধানের ব্লাস্ট",
+      scientificName: "Pyricularia oryzae",
+      healthStatus: "MILD",
+      confidencePercent: 86,
+      recoveryProbability: 78,
+      summary: "Leaf lesions detected.",
+      symptoms: ["Gray spots"],
+      immediateActions: ["Spray fungicide"],
+      preventionTips: ["Balanced potash"],
+      languageCode: "bn",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Follow-up scan referencing parentScanId
+  await assertSucceeds(
+    scansRef.doc("scan_followup_1").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "ধান",
+      parentScanId: "scan_base",
+      diseaseName: "সুস্থ হওয়ার পথে",
+      scientificName: "Oryza sativa",
+      healthStatus: "HEALTHY",
+      confidencePercent: 91,
+      recoveryProbability: 92,
+      summary: "New leaves look green and healthy.",
+      symptoms: [],
+      immediateActions: ["Continue monitoring"],
+      preventionTips: ["Keep proper water level"],
+      languageCode: "bn",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Partial update to mark treatment started & link follow-up scan
+  await assertSucceeds(
+    scansRef.doc("scan_base").update({
+      treatmentStartedAt: new Date(Date.now() - 2000),
+      lastFollowUpScanId: "scan_followup_1",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject out-of-range recoveryProbability (> 100)
+  await assertFails(
+    scansRef.doc("scan_bad_recovery").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "ধান",
+      diseaseName: "Blast",
+      scientificName: "",
+      healthStatus: "MILD",
+      confidencePercent: 80,
+      recoveryProbability: 120,
+      summary: "Test",
+      symptoms: [],
+      immediateActions: [],
+      preventionTips: [],
+      languageCode: "en",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+});
+
+test("CareReminders: owner CRUD with ONCE & CUSTOM repeats succeeds; invalid bounds & cross-user access fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 10000);
+  const triggerAt = Date.now() + 86_400_000;
+  const aliceReminders = aliceDb.collection("users").doc(ALICE_UID).collection("reminders");
+
+  // Unauthenticated blocked
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("reminders").get());
+
+  // Valid create without optional note/imageThumbBase64
+  await assertSucceeds(
+    aliceReminders.doc("rem_1").set({
+      userId: ALICE_UID,
+      scanId: "scan_1",
+      cropDisplayName: "ধান",
+      diseaseName: "ধানের ব্লাস্ট",
+      triggerAtEpochMs: triggerAt,
+      repeatRule: "EVERY_3_DAYS",
+      status: "PENDING",
+      updatedAtEpochMs: Date.now() - 1000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid CUSTOM interval reminder with note and thumbnail
+  await assertSucceeds(
+    aliceReminders.doc("rem_custom").set({
+      userId: ALICE_UID,
+      scanId: "scan_1",
+      cropDisplayName: "Rice",
+      diseaseName: "Rice Blast",
+      imageThumbBase64: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==",
+      triggerAtEpochMs: triggerAt,
+      repeatRule: "CUSTOM",
+      customIntervalDays: 5,
+      note: "Spray in the late afternoon",
+      status: "PENDING",
+      updatedAtEpochMs: Date.now() - 1000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Partial update: snooze & mark done
+  await assertSucceeds(
+    aliceReminders.doc("rem_1").update({
+      status: "SNOOZED",
+      triggerAtEpochMs: triggerAt + 3_600_000,
+      updatedAtEpochMs: Date.now(),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    aliceReminders.doc("rem_1").update({
+      status: "DONE",
+      completedAtEpochMs: Date.now(),
+      updatedAtEpochMs: Date.now(),
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // Reject CUSTOM without customIntervalDays
+  await assertFails(
+    aliceReminders.doc("rem_bad_custom").set({
+      userId: ALICE_UID,
+      scanId: "scan_1",
+      cropDisplayName: "Rice",
+      diseaseName: "Rice Blast",
+      triggerAtEpochMs: triggerAt,
+      repeatRule: "CUSTOM",
+      status: "PENDING",
+      updatedAtEpochMs: Date.now(),
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject immutable scanId modification
+  await assertFails(
+    aliceReminders.doc("rem_1").update({
+      scanId: "scan_other",
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Cross-user Bob cannot read, modify, or delete Alice's reminder
+  const bobViewOfAlice = bobDb.collection("users").doc(ALICE_UID).collection("reminders");
+  await assertFails(bobViewOfAlice.get());
+  await assertFails(bobViewOfAlice.doc("rem_1").get());
+  await assertFails(bobViewOfAlice.doc("rem_1").delete());
+
+  // Owner list and delete succeed
+  await assertSucceeds(aliceReminders.get());
+  await assertSucceeds(aliceReminders.doc("rem_custom").delete());
+});
+

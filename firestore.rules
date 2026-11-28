@@ -61,6 +61,28 @@ service cloud.firestore {
              data.immediateActions is list && data.immediateActions.size() <= 10 && (data.immediateActions.size() == 0 || data.immediateActions[0] is string) &&
              data.preventionTips is list && data.preventionTips.size() <= 10 && (data.preventionTips.size() == 0 || data.preventionTips[0] is string) &&
              data.languageCode in ['bn', 'en'] &&
+             (!('treatmentStartedAt' in data) || (data.treatmentStartedAt is timestamp && data.treatmentStartedAt <= request.time)) &&
+             (!('parentScanId' in data) || isValidId(data.parentScanId)) &&
+             (!('lastFollowUpScanId' in data) || isValidId(data.lastFollowUpScanId)) &&
+             (!('recoveryProbability' in data) || (data.recoveryProbability is int && data.recoveryProbability >= 0 && data.recoveryProbability <= 100)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReminder(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidId(data.scanId) &&
+             data.cropDisplayName is string && data.cropDisplayName.size() >= 1 && data.cropDisplayName.size() <= 80 &&
+             data.diseaseName is string && data.diseaseName.size() >= 1 && data.diseaseName.size() <= 120 &&
+             (!('imageThumbBase64' in data) || data.imageThumbBase64 == null || (data.imageThumbBase64 is string && data.imageThumbBase64.size() <= 60000)) &&
+             data.triggerAtEpochMs is int && data.triggerAtEpochMs > 0 &&
+             data.repeatRule in ['ONCE', 'DAILY', 'EVERY_3_DAYS', 'WEEKLY', 'CUSTOM'] &&
+             (!('customIntervalDays' in data) || data.customIntervalDays == null || (data.customIntervalDays is int && data.customIntervalDays >= 1 && data.customIntervalDays <= 90)) &&
+             (data.repeatRule != 'CUSTOM' || ('customIntervalDays' in data && data.customIntervalDays is int && data.customIntervalDays >= 1 && data.customIntervalDays <= 90)) &&
+             (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 300)) &&
+             data.status in ['PENDING', 'SNOOZED', 'DONE', 'DISMISSED'] &&
+             (!('completedAtEpochMs' in data) || data.completedAtEpochMs == null || (data.completedAtEpochMs is int && data.completedAtEpochMs >= 0)) &&
+             data.updatedAtEpochMs is int && data.updatedAtEpochMs > 0 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -92,7 +114,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(scanId) &&
                        incoming().keys().hasAll(['userId', 'cropType', 'cropDisplayName', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'plantOverview', 'farmerNotes', 'farmId', 'farmName', 'imageBase64', 'locationLabel', 'latitude', 'longitude', 'nearbySummary', 'nearbyAgroPlaces', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'plantOverview', 'farmerNotes', 'farmId', 'farmName', 'imageBase64', 'locationLabel', 'latitude', 'longitude', 'nearbySummary', 'nearbyAgroPlaces', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'treatmentStartedAt', 'parentScanId', 'lastFollowUpScanId', 'recoveryProbability', 'createdAt', 'updatedAt']) &&
                        isValidScan(incoming(), userId);
 
       allow update: if isOwner(userId) &&
@@ -100,9 +122,30 @@ service cloud.firestore {
                        isValidScan(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['farmId', 'farmName', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['farmId', 'farmName', 'treatmentStartedAt', 'lastFollowUpScanId', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(scanId);
+    }
+
+    match /users/{userId}/reminders/{reminderId} {
+      allow get: if isOwner(userId) && isValidId(reminderId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(reminderId) &&
+                       incoming().keys().hasAll(['userId', 'scanId', 'cropDisplayName', 'diseaseName', 'triggerAtEpochMs', 'repeatRule', 'status', 'updatedAtEpochMs', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'scanId', 'cropDisplayName', 'diseaseName', 'imageThumbBase64', 'triggerAtEpochMs', 'repeatRule', 'customIntervalDays', 'note', 'status', 'completedAtEpochMs', 'updatedAtEpochMs', 'createdAt', 'updatedAt']) &&
+                       isValidReminder(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(reminderId) &&
+                       isValidReminder(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().scanId == existing().scanId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['cropDisplayName', 'diseaseName', 'imageThumbBase64', 'triggerAtEpochMs', 'repeatRule', 'customIntervalDays', 'note', 'status', 'completedAtEpochMs', 'updatedAtEpochMs', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(reminderId);
     }
   }
 }

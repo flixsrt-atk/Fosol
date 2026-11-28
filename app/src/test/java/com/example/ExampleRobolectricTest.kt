@@ -189,15 +189,62 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `notification helper creates sync result channel`() {
+    fun `notification helper creates sync result and care reminder channels`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val helper = ScanNotificationHelper(context)
         helper.ensureChannel(AppLanguage.BANGLA)
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = nm.getNotificationChannel(ScanNotificationHelper.CHANNEL_ID)
+        val reminderChannel = nm.getNotificationChannel(ScanNotificationHelper.REMINDER_CHANNEL_ID)
         assertNotNull(channel)
+        assertNotNull(reminderChannel)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, reminderChannel.importance)
+    }
+
+    @Test
+    fun `care reminder dao persists active reminders and marks synced`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.HealthyCroppingDatabase::class.java
+        ).allowMainThreadQueries().build()
+        val dao = db.careReminderDao()
+
+        val futureMs = System.currentTimeMillis() + 3_600_000L
+        val entity = com.example.data.local.CareReminderEntity(
+            id = "rem_test_1",
+            userId = "farmer_1",
+            scanId = "scan_1",
+            cropDisplayName = "Rice",
+            diseaseName = "Rice Blast",
+            imageThumbBase64 = null,
+            triggerAtEpochMs = futureMs,
+            repeatRule = com.example.data.model.RepeatRule.DAILY.wireName,
+            customIntervalDays = null,
+            note = "Spray fungicide",
+            status = com.example.data.model.ReminderStatus.PENDING.wireName,
+            completedAtEpochMs = null,
+            updatedAtEpochMs = 1_750_000_000_000L,
+            pendingCloudSync = true,
+            existsOnCloud = false,
+            isDeleted = false
+        )
+        dao.upsert(entity)
+        val pending = dao.getPendingSync("farmer_1")
+        assertEquals(1, pending.size)
+
+        dao.markSynced("rem_test_1", 1_750_000_000_000L)
+        val syncedEntity = dao.getById("rem_test_1")
+        assertNotNull(syncedEntity)
+        assertFalse(syncedEntity!!.pendingCloudSync)
+        assertTrue(syncedEntity.existsOnCloud)
+
+        val scheduler = com.example.notifications.ExactAlarmScheduler(context)
+        scheduler.scheduleReminder(syncedEntity)
+        scheduler.cancelReminder(syncedEntity.id)
+        db.close()
     }
 
     @Test

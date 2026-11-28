@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.CareReminderEntity
 import com.example.data.model.ScanRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
@@ -38,14 +39,22 @@ class ScanNotificationHelper(private val context: Context) {
             val strings = stringsFor(language)
             val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
-            val channel = NotificationChannel(
+            val syncChannel = NotificationChannel(
                 CHANNEL_ID,
                 strings.notificationChannelName,
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = strings.notificationChannelDesc
             }
-            manager.createNotificationChannel(channel)
+            val reminderChannel = NotificationChannel(
+                REMINDER_CHANNEL_ID,
+                strings.reminderNotifChannelName,
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = strings.reminderNotifChannelDesc
+            }
+            manager.createNotificationChannel(syncChannel)
+            manager.createNotificationChannel(reminderChannel)
         }
     }
 
@@ -125,10 +134,94 @@ class ScanNotificationHelper(private val context: Context) {
         }
     }
 
+    fun notifyCareReminder(
+        reminder: CareReminderEntity,
+        language: AppLanguage
+    ) {
+        if (!hasNotificationPermission()) {
+            Log.d(TAG, "POST_NOTIFICATIONS permission not granted; skipping care reminder alert.")
+            return
+        }
+        ensureChannel(language)
+        val strings = stringsFor(language)
+
+        val openIntent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_HISTORY, true)
+            if (reminder.scanId.isNotBlank()) {
+                putExtra(EXTRA_OPEN_SCAN_ID, reminder.scanId)
+            }
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            appContext,
+            (reminder.id.hashCode() and 0x0FFFFFFF) + 50_000,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val doneIntent = Intent(appContext, ReminderAlarmReceiver::class.java).apply {
+            action = ReminderAlarmReceiver.ACTION_MARK_DONE
+            putExtra(ReminderAlarmReceiver.EXTRA_REMINDER_ID, reminder.id)
+        }
+        val donePendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            (reminder.id.hashCode() and 0x0FFFFFFF) + 200_000,
+            doneIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val snoozeIntent = Intent(appContext, ReminderAlarmReceiver::class.java).apply {
+            action = ReminderAlarmReceiver.ACTION_SNOOZE
+            putExtra(ReminderAlarmReceiver.EXTRA_REMINDER_ID, reminder.id)
+        }
+        val snoozePendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            (reminder.id.hashCode() and 0x0FFFFFFF) + 400_000,
+            snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = String.format(strings.reminderNotifTitleFmt, reminder.cropDisplayName)
+        val body = reminder.note?.takeIf { it.isNotBlank() }?.let { noteText ->
+            "${reminder.diseaseName} — $noteText"
+        } ?: String.format(strings.reminderNotifDefaultBodyFmt, reminder.diseaseName)
+
+        val notification = NotificationCompat.Builder(appContext, REMINDER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_crop)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(contentPendingIntent)
+            .addAction(0, strings.reminderActionDone, donePendingIntent)
+            .addAction(0, strings.reminderActionSnooze, snoozePendingIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(appContext).notify(
+                reminderNotificationId(reminder.id),
+                notification
+            )
+        } catch (se: SecurityException) {
+            Log.w(TAG, "SecurityException posting care reminder notification", se)
+        }
+    }
+
+    fun cancelCareReminderNotification(reminderId: String) {
+        NotificationManagerCompat.from(appContext).cancel(reminderNotificationId(reminderId))
+    }
+
+    private fun reminderNotificationId(reminderId: String): Int =
+        REMINDER_NOTIFICATION_ID_BASE + (reminderId.hashCode() and 0x0FFF)
+
     companion object {
         private const val TAG = "ScanNotificationHelper"
         const val CHANNEL_ID = "crop_sync_results"
+        const val REMINDER_CHANNEL_ID = "crop_care_reminders"
         private const val NOTIFICATION_ID_BASE = 4100
+        private const val REMINDER_NOTIFICATION_ID_BASE = 5100
         const val EXTRA_OPEN_HISTORY = "extra_open_history"
         const val EXTRA_OPEN_SCAN_ID = "extra_open_scan_id"
     }

@@ -97,6 +97,7 @@ import com.example.data.offline.PendingScanQueue
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
 import com.example.data.repository.LanguageRepository
+import com.example.data.repository.ReminderRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.i18n.stringsFor
@@ -283,6 +284,13 @@ private fun AuthenticatedShell(
                 val networkMonitor = NetworkMonitor(app)
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
+                val scanNotifHelper = ScanNotificationHelper(app)
+                val reminderRepo = ReminderRepository(
+                    context = app,
+                    db = db,
+                    isOnlineProvider = { networkMonitor.checkCurrentlyOnline() },
+                    notificationHelper = scanNotifHelper
+                )
                 MainViewModel(
                     repository = FarmAndScanRepository(
                         db = db,
@@ -294,7 +302,8 @@ private fun AuthenticatedShell(
                     pendingQueue = PendingScanQueue(app),
                     currentUserId = userId,
                     nearbyLocator = NearbyLocatorService(app),
-                    notificationHelper = ScanNotificationHelper(app)
+                    notificationHelper = scanNotifHelper,
+                    reminderRepository = reminderRepo
                 )
             }
         }
@@ -305,10 +314,12 @@ private fun AuthenticatedShell(
         notificationHelper.ensureChannel(language)
     }
 
+    var canScheduleExactAlarms by remember { mutableStateOf(viewModel.canScheduleExactAlarms()) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel, language) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                canScheduleExactAlarms = viewModel.canScheduleExactAlarms()
                 viewModel.refreshNetworkAndSync(language)
             }
         }
@@ -320,6 +331,7 @@ private fun AuthenticatedShell(
 
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val pendingScans by viewModel.pendingScans.collectAsStateWithLifecycle()
+    val upcomingReminders by viewModel.upcomingReminders.collectAsStateWithLifecycle()
     val isSyncingPending by viewModel.isSyncingPending.collectAsStateWithLifecycle()
     val syncStatusMessage by viewModel.syncStatusMessage.collectAsStateWithLifecycle()
     val farmsState by viewModel.farmsState.collectAsStateWithLifecycle()
@@ -328,6 +340,7 @@ private fun AuthenticatedShell(
     val selectedVariety by viewModel.selectedVariety.collectAsStateWithLifecycle()
     val farmerNotes by viewModel.farmerNotes.collectAsStateWithLifecycle()
     val selectedFarmId by viewModel.selectedFarmId.collectAsStateWithLifecycle()
+    val followUpParentScan by viewModel.followUpParentScan.collectAsStateWithLifecycle()
     val diagnosisState by viewModel.diagnosisState.collectAsStateWithLifecycle()
     val followUpState by viewModel.followUpState.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
@@ -337,6 +350,10 @@ private fun AuthenticatedShell(
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_HOME
 
     var historySelectedScan by remember { mutableStateOf<ScanRecord?>(null) }
+    val allScans = (scansState as? com.example.ui.viewmodel.UiState.Success)?.data.orEmpty()
+    val liveHistorySelectedScan = historySelectedScan?.let { selected ->
+        allScans.firstOrNull { it.id.isNotBlank() && it.id == selected.id } ?: selected
+    }
     var showSignOutConfirm by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -607,6 +624,7 @@ private fun AuthenticatedShell(
                                 isSyncingPending = isSyncingPending,
                                 onSyncPending = { viewModel.syncPendingNow(language) },
                                 onStartScan = { crop: CropType ->
+                                    viewModel.clearFollowUpParent()
                                     viewModel.selectCrop(crop)
                                     navigateTab(ROUTE_SCAN)
                                 },
@@ -615,6 +633,24 @@ private fun AuthenticatedShell(
                                     viewModel.resetFollowUp()
                                     historySelectedScan = scan
                                     navigateTab(ROUTE_HISTORY)
+                                },
+                                upcomingReminders = upcomingReminders,
+                                canScheduleExactAlarms = canScheduleExactAlarms,
+                                onMarkReminderDone = { id -> viewModel.markReminderDone(id, language) },
+                                onSnoozeReminder = { id -> viewModel.snoozeReminder(id, language) },
+                                onDeleteReminder = { id -> viewModel.deleteReminder(id, language) },
+                                onOpenReminderScan = { targetScanId ->
+                                    val matched = allScans.firstOrNull { it.id == targetScanId }
+                                    if (matched != null) {
+                                        viewModel.resetFollowUp()
+                                        historySelectedScan = matched
+                                    }
+                                    navigateTab(ROUTE_HISTORY)
+                                },
+                                onRequestExactAlarmPermission = {
+                                    viewModel.buildExactAlarmSettingsIntent()?.let { settingsIntent ->
+                                        runCatching { context.startActivity(settingsIntent) }
+                                    }
                                 }
                             )
                         }
@@ -641,7 +677,31 @@ private fun AuthenticatedShell(
                                 onAskFollowUp = { scan, q ->
                                     viewModel.askFollowUp(scan, q, language)
                                 },
-                                onResetScan = viewModel::resetDiagnosis
+                                onResetScan = viewModel::resetDiagnosis,
+                                followUpParentScan = followUpParentScan,
+                                allScans = allScans,
+                                onClearFollowUpParent = viewModel::clearFollowUpParent,
+                                onMarkTreatmentStarted = { scan ->
+                                    viewModel.markTreatmentStarted(scan, language)
+                                },
+                                onScheduleReminder = { scan, triggerAtMs, repeatRule, customDays, note ->
+                                    viewModel.scheduleCareReminder(
+                                        scan = scan,
+                                        triggerAtEpochMs = triggerAtMs,
+                                        repeatRule = repeatRule,
+                                        customIntervalDays = customDays,
+                                        note = note,
+                                        language = language
+                                    )
+                                },
+                                onTakeFollowUpScan = { scan ->
+                                    viewModel.startFollowUpScan(scan)
+                                },
+                                onOpenHistoryScan = { followUp ->
+                                    viewModel.resetFollowUp()
+                                    historySelectedScan = followUp
+                                    navigateTab(ROUTE_HISTORY)
+                                }
                             )
                         }
                         composable(ROUTE_HISTORY) {
@@ -650,7 +710,7 @@ private fun AuthenticatedShell(
                                 language = language,
                                 isOnline = isOnline,
                                 scansState = scansState,
-                                selectedScan = historySelectedScan,
+                                selectedScan = liveHistorySelectedScan,
                                 followUpState = followUpState,
                                 onSelectScan = { scan ->
                                     viewModel.resetFollowUp()
@@ -660,7 +720,27 @@ private fun AuthenticatedShell(
                                 onAskFollowUp = { scan, q ->
                                     viewModel.askFollowUp(scan, q, language)
                                 },
-                                onStartScan = { navigateTab(ROUTE_SCAN) }
+                                onStartScan = {
+                                    viewModel.clearFollowUpParent()
+                                    navigateTab(ROUTE_SCAN)
+                                },
+                                onMarkTreatmentStarted = { scan ->
+                                    viewModel.markTreatmentStarted(scan, language)
+                                },
+                                onScheduleReminder = { scan, triggerAtMs, repeatRule, customDays, note ->
+                                    viewModel.scheduleCareReminder(
+                                        scan = scan,
+                                        triggerAtEpochMs = triggerAtMs,
+                                        repeatRule = repeatRule,
+                                        customIntervalDays = customDays,
+                                        note = note,
+                                        language = language
+                                    )
+                                },
+                                onTakeFollowUpScan = { parentScan ->
+                                    viewModel.startFollowUpScan(parentScan)
+                                    navigateTab(ROUTE_SCAN)
+                                }
                             )
                         }
                         composable(ROUTE_FARMS_GUIDE) {

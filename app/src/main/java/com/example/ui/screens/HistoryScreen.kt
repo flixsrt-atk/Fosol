@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -46,16 +51,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.model.HealthStatus
+import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
+import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
 
@@ -72,10 +81,31 @@ fun HistoryScreen(
     onDeleteScan: (String) -> Unit,
     onAskFollowUp: (ScanRecord, String) -> Unit,
     onStartScan: () -> Unit,
+    onMarkTreatmentStarted: (ScanRecord) -> Unit = {},
+    onScheduleReminder: (ScanRecord, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
+    onTakeFollowUpScan: (ScanRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var statusFilter by remember { mutableStateOf<HealthStatus?>(null) }
     var deleteCandidateId by remember { mutableStateOf<String?>(null) }
+    var reminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    fun ensureNotificationPrompt() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -258,18 +288,53 @@ fun HistoryScreen(
                     }
                 }
 
+                val allScans = (scansState as? UiState.Success)?.data.orEmpty()
+                val followUpScan = selectedScan.lastFollowUpScanId?.let { fId ->
+                    allScans.firstOrNull { it.id == fId }
+                } ?: allScans.firstOrNull {
+                    selectedScan.id.isNotBlank() && it.parentScanId == selectedScan.id
+                }
+
                 DiagnosisDetailContent(
                     scan = selectedScan,
                     strings = strings,
                     language = language,
                     isOnline = isOnline,
                     followUpState = followUpState,
-                    onAskFollowUp = { q -> onAskFollowUp(selectedScan, q) }
+                    onAskFollowUp = { q -> onAskFollowUp(selectedScan, q) },
+                    followUpScan = followUpScan,
+                    onSetReminderClick = {
+                        ensureNotificationPrompt()
+                        reminderTargetScan = selectedScan
+                    },
+                    onMarkTreatmentStarted = { onMarkTreatmentStarted(selectedScan) },
+                    onTakeFollowUpScan = {
+                        onSelectScan(null)
+                        onTakeFollowUpScan(selectedScan)
+                    },
+                    onOpenFollowUpScan = { followUp ->
+                        onSelectScan(followUp)
+                    }
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+
+    val reminderScan = reminderTargetScan
+    if (reminderScan != null) {
+        SetCareReminderDialog(
+            scan = reminderScan,
+            strings = strings,
+            language = language,
+            isOnline = isOnline,
+            onDismiss = { reminderTargetScan = null },
+            onConfirm = { triggerAtMs, repeatRule, customDays, note ->
+                onScheduleReminder(reminderScan, triggerAtMs, repeatRule, customDays, note)
+                reminderTargetScan = null
+            }
+        )
     }
 
     if (deleteCandidateId != null) {

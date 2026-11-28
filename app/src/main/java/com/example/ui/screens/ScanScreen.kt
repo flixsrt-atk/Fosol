@@ -86,12 +86,14 @@ import com.example.R
 import com.example.data.model.CropType
 import com.example.data.model.CropVarietyCatalog
 import com.example.data.model.FarmRecord
+import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
 import com.example.data.model.VisualSymptomProfile
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
 import com.example.ui.components.OfflinePreliminaryCard
+import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
 import com.example.ui.viewmodel.DiagnosisUiState
@@ -119,6 +121,13 @@ fun ScanScreen(
     onRefineOfflineSymptom: (VisualSymptomProfile) -> Unit,
     onAskFollowUp: (ScanRecord, String) -> Unit,
     onResetScan: () -> Unit,
+    followUpParentScan: ScanRecord? = null,
+    allScans: List<ScanRecord> = emptyList(),
+    onClearFollowUpParent: () -> Unit = {},
+    onMarkTreatmentStarted: (ScanRecord) -> Unit = {},
+    onScheduleReminder: (ScanRecord, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
+    onTakeFollowUpScan: (ScanRecord) -> Unit = {},
+    onOpenHistoryScan: (ScanRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -127,6 +136,7 @@ fun ScanScreen(
     val varietyOptions = remember(selectedCrop) { CropVarietyCatalog.optionsFor(selectedCrop) }
 
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var reminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
     var isDecodingPhoto by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var mediaMessage by remember { mutableStateOf<String?>(null) }
@@ -240,6 +250,59 @@ fun ScanScreen(
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
+            }
+
+            if (followUpParentScan != null) {
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("followup_context_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = strings.followUpBannerTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = String.format(
+                                        strings.followUpBannerDescFmt,
+                                        "${followUpParentScan.cropDisplayName} • ${followUpParentScan.diseaseName}"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            TextButton(
+                                onClick = onClearFollowUpParent,
+                                modifier = Modifier.testTag("followup_banner_clear")
+                            ) {
+                                Text(strings.followUpBannerClear)
+                            }
+                        }
+                    }
+                }
             }
 
             // Mode Selector: Auto (AI Lens) vs. Manual Crop Select
@@ -1049,15 +1112,35 @@ fun ScanScreen(
                 }
                 is DiagnosisUiState.Success -> {
                     item {
+                        val liveScan = allScans.firstOrNull { it.id.isNotBlank() && it.id == diagnosisState.scan.id }
+                            ?: diagnosisState.scan
+                        val linkedFollowUp = liveScan.lastFollowUpScanId?.let { fId ->
+                            allScans.firstOrNull { it.id == fId }
+                        } ?: allScans.firstOrNull {
+                            liveScan.id.isNotBlank() && it.parentScanId == liveScan.id
+                        }
                         DiagnosisDetailContent(
-                            scan = diagnosisState.scan,
+                            scan = liveScan,
                             strings = strings,
                             language = language,
                             isOnline = isOnline,
                             savedBadgeVisible = diagnosisState.savedToHistory,
                             agronomistNote = diagnosisState.agronomistNote,
                             followUpState = followUpState,
-                            onAskFollowUp = { q -> onAskFollowUp(diagnosisState.scan, q) }
+                            onAskFollowUp = { q -> onAskFollowUp(liveScan, q) },
+                            followUpScan = linkedFollowUp,
+                            onSetReminderClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationGranted) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                reminderTargetScan = liveScan
+                            },
+                            onMarkTreatmentStarted = { onMarkTreatmentStarted(liveScan) },
+                            onTakeFollowUpScan = {
+                                capturedBitmap = null
+                                onTakeFollowUpScan(liveScan)
+                            },
+                            onOpenFollowUpScan = onOpenHistoryScan
                         )
                     }
                     item {
@@ -1084,6 +1167,21 @@ fun ScanScreen(
                 }
             }
         }
+    }
+
+    val reminderScan = reminderTargetScan
+    if (reminderScan != null) {
+        SetCareReminderDialog(
+            scan = reminderScan,
+            strings = strings,
+            language = language,
+            isOnline = isOnline,
+            onDismiss = { reminderTargetScan = null },
+            onConfirm = { triggerAtMs, repeatRule, customDays, note ->
+                onScheduleReminder(reminderScan, triggerAtMs, repeatRule, customDays, note)
+                reminderTargetScan = null
+            }
+        )
     }
 }
 

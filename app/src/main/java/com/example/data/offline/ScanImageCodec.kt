@@ -37,6 +37,30 @@ object ScanImageCodec {
         }
     }
 
+    suspend fun encodeCompactThumbBase64(existingBase64: String?): String? {
+        if (existingBase64.isNullOrBlank()) return null
+        if (existingBase64.length <= 55_000) return existingBase64
+        return withContext(Dispatchers.Default) {
+            try {
+                val decoded = decodeFromBase64(existingBase64) ?: return@withContext null
+                val scaled = scaleDown(decoded, 160)
+                val baos = ByteArrayOutputStream()
+                var quality = 56
+                var encoded = ""
+                while (quality >= 30) {
+                    baos.reset()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                    encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                    if (encoded.length <= 55_000) return@withContext encoded
+                    quality -= 10
+                }
+                if (encoded.length <= 55_000) encoded else null
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+
     fun getCachedBitmap(encoded: String?): Bitmap? {
         if (encoded.isNullOrBlank()) return null
         val key = cacheKey(encoded)

@@ -204,6 +204,56 @@ class FarmAndScanRepository(
         }
     }
 
+    suspend fun markTreatmentStarted(userId: String, scanId: String): Result<Unit> {
+        val docPath = "users/$userId/scans/$scanId"
+        return try {
+            val uid = requireAuthorizedUser(userId)
+            require(scanId.isNotBlank()) { "Scan ID must not be blank." }
+            val task = db.collection("users").document(uid).collection("scans").document(scanId)
+                .update(
+                    mapOf(
+                        "treatmentStartedAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            awaitOfflineSafe(task, OperationType.UPDATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun linkFollowUpScan(
+        userId: String,
+        parentScanId: String,
+        followUpScanId: String
+    ): Result<Unit> {
+        val docPath = "users/$userId/scans/$parentScanId"
+        return try {
+            val uid = requireAuthorizedUser(userId)
+            require(parentScanId.isNotBlank() && followUpScanId.isNotBlank()) {
+                "Parent and follow-up scan IDs must not be blank."
+            }
+            val task = db.collection("users").document(uid).collection("scans").document(parentScanId)
+                .update(
+                    mapOf(
+                        "lastFollowUpScanId" to followUpScanId.take(128),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            awaitOfflineSafe(task, OperationType.UPDATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteScan(userId: String, scanId: String): Result<Unit> {
         val docPath = "users/$userId/scans/$scanId"
         return try {

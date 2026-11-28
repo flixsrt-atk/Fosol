@@ -72,6 +72,7 @@ class CropAiRepository(
                 description = "Overall triage severity"
             ),
             "confidencePercent" to Schema.integer(description = "Integer confidence between 0 and 100"),
+            "recoveryProbability" to Schema.integer(description = "Estimated integer probability of plant recovery (0 to 100) assuming recommended care is followed; use 90-100 for HEALTHY plants"),
             "summary" to Schema.string(description = "2-3 simple farmer/gardener-friendly sentences explaining what was found"),
             "symptoms" to Schema.array(
                 items = Schema.string(),
@@ -129,7 +130,8 @@ class CropAiRepository(
         farmerNotes: String?,
         language: AppLanguage,
         nearbyContext: NearbyContextReport? = null,
-        locationLabelHint: String? = null
+        locationLabelHint: String? = null,
+        parentScan: ScanRecord? = null
     ): Result<CropDiagnosisResult> {
         return try {
             val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 800)
@@ -197,12 +199,29 @@ class CropAiRepository(
                 "Respond in clear, simple English suitable for Bangladeshi farmers and gardeners (except scientificName in Latin)."
             }
 
+            val followUpInstruction = if (parentScan != null) {
+                val prevSymptoms = parentScan.symptoms.take(4).joinToString("; ").ifBlank { "none recorded" }
+                val prevRecovery = parentScan.recoveryProbability?.let { "$it%" } ?: "not previously scored"
+                """
+                FOLLOW-UP RE-SCAN MODE:
+                This photo is a follow-up check compared to an earlier scan of the same plant/plot:
+                - Previous crop/plant: ${parentScan.cropDisplayName} (${parentScan.cropType})
+                - Previous finding: ${parentScan.diseaseName} | Severity: ${parentScan.healthStatus} | Previous recovery probability: $prevRecovery
+                - Previous symptoms: $prevSymptoms
+                - Previous summary: ${parentScan.summary}
+                Compare current foliage/lesions with the earlier baseline. Clearly mention in summary whether the plant is healing, stable, or spreading, and provide an updated realistic recoveryProbability (0-100).
+                """.trimIndent()
+            } else {
+                ""
+            }
+
             val prompt = """
                 You are an expert Bangladeshi botanist, plant pathologist, and field agronomist aligned with BRRI (Bangladesh Rice Research Institute), BARI (Bangladesh Agricultural Research Institute), and DAE crop manuals.
                 Analyze the provided photo for Bangladesh's climate and growing conditions.
                 $accuracyInstruction
                 $varietyInstruction
                 $notesInstruction
+                $followUpInstruction
                 $locationInstruction
                 If the photo is blurry or does not clearly show a plant/flower, give an honest cautious assessment with MILD status and lower confidencePercent, advising a clearer daylight photo.
                 $langInstruction
@@ -229,6 +248,22 @@ class CropAiRepository(
                 else -> CropType.OTHER
             }
 
+            val parsedStatus = HealthStatus.fromWire(json.optString("healthStatus", "MILD"))
+            val rawRecovery = if (json.has("recoveryProbability") && !json.isNull("recoveryProbability")) {
+                json.optInt("recoveryProbability", -1)
+            } else {
+                -1
+            }
+            val resolvedRecovery = if (rawRecovery in 0..100) {
+                rawRecovery
+            } else {
+                when (parsedStatus) {
+                    HealthStatus.HEALTHY -> 95
+                    HealthStatus.MILD -> 72
+                    HealthStatus.SEVERE -> 42
+                }
+            }
+
             val result = CropDiagnosisResult(
                 detectedCropCategory = resolvedCategory,
                 detectedCropName = json.optString("detectedCropName", "").trim(),
@@ -238,8 +273,9 @@ class CropAiRepository(
                 },
                 scientificName = json.optString("scientificName", ""),
                 detectedVariety = json.optString("detectedVariety", "").ifBlank { cleanVariety.orEmpty() },
-                healthStatus = HealthStatus.fromWire(json.optString("healthStatus", "MILD")),
+                healthStatus = parsedStatus,
                 confidencePercent = json.optInt("confidencePercent", 75).coerceIn(0, 100),
+                recoveryProbability = resolvedRecovery,
                 summary = json.optString("summary", ""),
                 symptoms = json.optJSONArray("symptoms").toStringList(limit = 6),
                 immediateActions = json.optJSONArray("immediateActions").toStringList(limit = 6),

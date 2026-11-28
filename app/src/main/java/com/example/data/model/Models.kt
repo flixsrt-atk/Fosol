@@ -156,6 +156,10 @@ data class ScanRecord(
     val immediateActions: List<String> = emptyList(),
     val preventionTips: List<String> = emptyList(),
     val languageCode: String = AppLanguage.BANGLA.code,
+    val treatmentStartedAt: Timestamp? = null,
+    val parentScanId: String? = null,
+    val lastFollowUpScanId: String? = null,
+    val recoveryProbability: Long? = null,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 ) {
@@ -190,11 +194,18 @@ data class ScanRecord(
             "immediateActions" to immediateActions.map { it.trim() }.filter { it.isNotEmpty() }.take(10),
             "preventionTips" to preventionTips.map { it.trim() }.filter { it.isNotEmpty() }.take(10),
             "languageCode" to if (languageCode == "en") "en" else "bn",
+            "parentScanId" to parentScanId?.trim()?.takeIf { it.matches(VALID_DOC_ID_REGEX) },
+            "lastFollowUpScanId" to lastFollowUpScanId?.trim()?.takeIf { it.matches(VALID_DOC_ID_REGEX) },
+            "recoveryProbability" to recoveryProbability?.coerceIn(0L, 100L),
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         @Suppress("UNCHECKED_CAST")
         return raw.filterValues { it != null } as Map<String, Any>
+    }
+
+    private companion object {
+        val VALID_DOC_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
     }
 }
 
@@ -207,6 +218,7 @@ data class CropDiagnosisResult(
     val detectedVariety: String,
     val healthStatus: HealthStatus,
     val confidencePercent: Int,
+    val recoveryProbability: Int? = null,
     val summary: String,
     val symptoms: List<String>,
     val immediateActions: List<String>,
@@ -214,6 +226,134 @@ data class CropDiagnosisResult(
     val agronomistNote: String,
     val nearbySolutionsAdvisory: String = ""
 )
+
+enum class RepeatRule(val wireName: String) {
+    ONCE("ONCE"),
+    DAILY("DAILY"),
+    EVERY_3_DAYS("EVERY_3_DAYS"),
+    WEEKLY("WEEKLY"),
+    CUSTOM("CUSTOM");
+
+    fun label(strings: UiStrings, customDays: Int? = null): String = when (this) {
+        ONCE -> strings.reminderRepeatOnce
+        DAILY -> strings.reminderRepeatDaily
+        EVERY_3_DAYS -> strings.reminderRepeatEvery3Days
+        WEEKLY -> strings.reminderRepeatWeekly
+        CUSTOM -> {
+            val days = (customDays ?: 1).coerceIn(1, 90)
+            String.format(strings.reminderRepeatCustomFmt, days)
+        }
+    }
+
+    fun intervalDaysOrNull(customDays: Int?): Int? = when (this) {
+        ONCE -> null
+        DAILY -> 1
+        EVERY_3_DAYS -> 3
+        WEEKLY -> 7
+        CUSTOM -> (customDays ?: 2).coerceIn(1, 90)
+    }
+
+    fun nextOccurrenceMs(fromEpochMs: Long, customDays: Int?, nowMs: Long = System.currentTimeMillis()): Long? {
+        val stepDays = intervalDaysOrNull(customDays) ?: return null
+        val stepMs = stepDays * 86_400_000L
+        var candidate = fromEpochMs + stepMs
+        while (candidate <= nowMs + 60_000L) {
+            candidate += stepMs
+        }
+        return candidate
+    }
+
+    companion object {
+        fun fromWire(raw: String?): RepeatRule =
+            entries.firstOrNull { it.wireName == raw } ?: ONCE
+    }
+}
+
+enum class ReminderStatus(val wireName: String) {
+    PENDING("PENDING"),
+    SNOOZED("SNOOZED"),
+    DONE("DONE"),
+    DISMISSED("DISMISSED");
+
+    companion object {
+        fun fromWire(raw: String?): ReminderStatus =
+            entries.firstOrNull { it.wireName == raw } ?: PENDING
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CareReminder(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val scanId: String = "",
+    val cropDisplayName: String = "",
+    val diseaseName: String = "",
+    val imageThumbBase64: String? = null,
+    val triggerAtEpochMs: Long = 0L,
+    val repeatRule: String = RepeatRule.ONCE.wireName,
+    val customIntervalDays: Long? = null,
+    val note: String? = null,
+    val status: String = ReminderStatus.PENDING.wireName,
+    val completedAtEpochMs: Long? = null,
+    val updatedAtEpochMs: Long = 0L,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+) {
+    fun repeatEnum(): RepeatRule = RepeatRule.fromWire(repeatRule)
+    fun statusEnum(): ReminderStatus = ReminderStatus.fromWire(status)
+
+    fun toCreateMap(uid: String): Map<String, Any> {
+        val rule = repeatEnum()
+        val safeCustomDays = if (rule == RepeatRule.CUSTOM) {
+            (customIntervalDays ?: 2L).coerceIn(1L, 90L)
+        } else {
+            customIntervalDays?.coerceIn(1L, 90L)
+        }
+        val raw = mutableMapOf<String, Any?>(
+            "userId" to uid,
+            "scanId" to scanId.trim().take(128),
+            "cropDisplayName" to cropDisplayName.trim().ifBlank { "Crop" }.take(80),
+            "diseaseName" to diseaseName.trim().ifBlank { "Care Reminder" }.take(120),
+            "imageThumbBase64" to imageThumbBase64?.takeIf { it.isNotBlank() && it.length <= 60_000 },
+            "triggerAtEpochMs" to triggerAtEpochMs.coerceAtLeast(1L),
+            "repeatRule" to rule.wireName,
+            "customIntervalDays" to safeCustomDays,
+            "note" to note?.trim()?.takeIf { it.isNotBlank() }?.take(300),
+            "status" to statusEnum().wireName,
+            "completedAtEpochMs" to completedAtEpochMs?.coerceAtLeast(0L),
+            "updatedAtEpochMs" to updatedAtEpochMs.coerceAtLeast(1L),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        @Suppress("UNCHECKED_CAST")
+        return raw.filterValues { it != null } as Map<String, Any>
+    }
+
+    fun toUpdateMap(): Map<String, Any> {
+        val rule = repeatEnum()
+        val safeCustomDays = if (rule == RepeatRule.CUSTOM) {
+            (customIntervalDays ?: 2L).coerceIn(1L, 90L)
+        } else {
+            customIntervalDays?.coerceIn(1L, 90L)
+        }
+        val raw = mutableMapOf<String, Any?>(
+            "cropDisplayName" to cropDisplayName.trim().ifBlank { "Crop" }.take(80),
+            "diseaseName" to diseaseName.trim().ifBlank { "Care Reminder" }.take(120),
+            "imageThumbBase64" to imageThumbBase64?.takeIf { it.isNotBlank() && it.length <= 60_000 },
+            "triggerAtEpochMs" to triggerAtEpochMs.coerceAtLeast(1L),
+            "repeatRule" to rule.wireName,
+            "customIntervalDays" to safeCustomDays,
+            "note" to note?.trim()?.takeIf { it.isNotBlank() }?.take(300),
+            "status" to statusEnum().wireName,
+            "completedAtEpochMs" to completedAtEpochMs?.coerceAtLeast(0L),
+            "updatedAtEpochMs" to updatedAtEpochMs.coerceAtLeast(1L),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        @Suppress("UNCHECKED_CAST")
+        return raw.filterValues { it != null } as Map<String, Any>
+    }
+}
 
 data class CropVarietyOption(
     val id: String,

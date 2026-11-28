@@ -35,6 +35,7 @@ data class PendingScanItem(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val languageCode: String,
+    val parentScanId: String? = null,
     val createdAtMillis: Long,
     val lastError: String? = null
 )
@@ -81,7 +82,8 @@ class PendingScanQueue(context: Context) {
         locationLabel: String? = null,
         latitude: Double? = null,
         longitude: Double? = null,
-        language: AppLanguage
+        language: AppLanguage,
+        parentScanId: String? = null
     ): PendingScanItem = withContext(Dispatchers.IO) {
         val id = UUID.randomUUID().toString()
         queueDir.mkdirs()
@@ -103,6 +105,7 @@ class PendingScanQueue(context: Context) {
             latitude = latitude?.takeIf { !it.isNaN() && !it.isInfinite() },
             longitude = longitude?.takeIf { !it.isNaN() && !it.isInfinite() },
             languageCode = language.code,
+            parentScanId = parentScanId?.trim()?.takeIf { it.isNotBlank() }?.take(128),
             createdAtMillis = System.currentTimeMillis(),
             lastError = null
         )
@@ -178,6 +181,7 @@ class PendingScanQueue(context: Context) {
                         latitude = lat,
                         longitude = lon,
                         languageCode = obj.optString("languageCode", AppLanguage.BANGLA.code),
+                        parentScanId = obj.optString("parentScanId").takeIf { it.isNotBlank() },
                         createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis()),
                         lastError = obj.optString("lastError").takeIf { it.isNotBlank() }
                     )
@@ -207,6 +211,7 @@ class PendingScanQueue(context: Context) {
                     if (item.latitude != null) put("latitude", item.latitude)
                     if (item.longitude != null) put("longitude", item.longitude)
                     put("languageCode", item.languageCode)
+                    put("parentScanId", item.parentScanId.orEmpty())
                     put("createdAtMillis", item.createdAtMillis)
                     put("lastError", item.lastError.orEmpty())
                 }
