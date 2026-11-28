@@ -220,13 +220,16 @@ fun HealthyCroppingRoot(
 
     LaunchedEffect(Unit) {
         if (auth.currentUser == null) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = {},
-                onUnauthenticated = {},
-                scope = scope
-            )
+            kotlinx.coroutines.delay(250L)
+            if (auth.currentUser == null) {
+                attemptAutoSignIn(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {},
+                    onUnauthenticated = {},
+                    scope = scope
+                )
+            }
         }
     }
 

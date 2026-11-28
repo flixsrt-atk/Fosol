@@ -143,12 +143,16 @@ class MainViewModel(
     val diseaseGuides: StateFlow<List<DiseaseGuideEntry>> =
         (diseaseGuideDao?.observeAll()?.map { entities ->
             val domain = entities.map { it.toDomain() }
-            if (domain.isNotEmpty()) domain else DiseaseKnowledgeCatalog.loadEntries(appContext)
-        } ?: flowOf(DiseaseKnowledgeCatalog.loadEntries(appContext)))
+            domain.ifEmpty {
+                withContext(Dispatchers.IO) { DiseaseKnowledgeCatalog.loadEntries(appContext) }
+            }
+        } ?: kotlinx.coroutines.flow.flow {
+            emit(withContext(Dispatchers.IO) { DiseaseKnowledgeCatalog.loadEntries(appContext) })
+        })
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = DiseaseKnowledgeCatalog.loadEntries(appContext)
+                initialValue = emptyList()
             )
 
     val farmsState: StateFlow<UiState<List<FarmRecord>>> = repository.observeFarms(currentUserId)

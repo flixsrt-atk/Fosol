@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -79,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -105,9 +108,12 @@ import com.example.ui.theme.statusHealthyColors
 import com.example.ui.theme.statusMildColors
 import com.example.ui.theme.statusSevereColors
 import com.example.ui.viewmodel.FollowUpUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 @Composable
 fun LanguageTogglePill(
@@ -1945,5 +1951,56 @@ internal fun openMapsCategorySearch(context: Context, query: String, lat: Double
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
+}
+
+private object SampledDrawableCache {
+    val bitmaps = ConcurrentHashMap<Pair<Int, Int>, ImageBitmap>()
+}
+
+@Composable
+fun SampledDrawableImage(
+    @DrawableRes resId: Int,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    maxDimPx: Int = 900
+) {
+    val context = LocalContext.current
+    val cacheKey = remember(resId, maxDimPx) { resId to maxDimPx }
+    val cached = SampledDrawableCache.bitmaps[cacheKey]
+    val imageBitmap by produceState(initialValue = cached, key1 = cacheKey) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                SampledDrawableCache.bitmaps[cacheKey] ?: runCatching {
+                    val res = context.resources
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeResource(res, resId, bounds)
+                    var sampleSize = 1
+                    val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+                    while (maxSide / (sampleSize * 2) >= maxDimPx) {
+                        sampleSize *= 2
+                    }
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    BitmapFactory.decodeResource(res, resId, opts)?.asImageBitmap()?.also { bmp ->
+                        SampledDrawableCache.bitmaps.putIfAbsent(cacheKey, bmp)
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+
+    val loaded = imageBitmap
+    if (loaded != null) {
+        Image(
+            bitmap = loaded,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier
+        )
+    } else {
+        Box(
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+        )
+    }
 }
 

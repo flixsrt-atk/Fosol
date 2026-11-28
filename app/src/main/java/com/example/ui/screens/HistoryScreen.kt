@@ -53,7 +53,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -65,6 +64,7 @@ import com.example.data.model.ScanRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
+import com.example.ui.components.SampledDrawableImage
 import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
@@ -234,10 +234,11 @@ fun HistoryScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.img_empty_scan),
+                                    SampledDrawableImage(
+                                        resId = R.drawable.img_empty_scan,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
+                                        maxDimPx = 420,
                                         modifier = Modifier
                                             .size(140.dp)
                                             .clip(RoundedCornerShape(22.dp))

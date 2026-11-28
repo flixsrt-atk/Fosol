@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +54,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -61,6 +61,7 @@ import com.example.R
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.LanguageTogglePill
+import com.example.ui.components.SampledDrawableImage
 
 @Composable
 fun AuthScreen(
@@ -74,6 +75,10 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isDisposed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { isDisposed = true }
+    }
 
     val auraColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
     val warmGlow = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.32f)
@@ -169,10 +174,11 @@ fun AuthScreen(
                             .fillMaxWidth()
                             .height(225.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_hero_farm),
+                        SampledDrawableImage(
+                            resId = R.drawable.img_hero_farm,
                             contentDescription = strings.authHeadline,
                             contentScale = ContentScale.Crop,
+                            maxDimPx = 960,
                             modifier = Modifier.fillMaxSize()
                         )
                         Box(
@@ -264,16 +270,22 @@ fun AuthScreen(
                             context = context,
                             credentialManager = credentialManager,
                             onAuthSuccess = {
-                                isLoading = false
+                                if (!isDisposed) {
+                                    isLoading = false
+                                }
                                 onAuthSuccess()
                             },
                             onAuthError = { msg ->
-                                isLoading = false
-                                errorMessage = msg
+                                if (!isDisposed) {
+                                    isLoading = false
+                                    errorMessage = msg
+                                }
                             },
                             scope = scope,
                             onAuthCancelled = {
-                                isLoading = false
+                                if (!isDisposed) {
+                                    isLoading = false
+                                }
                             }
                         )
                     },

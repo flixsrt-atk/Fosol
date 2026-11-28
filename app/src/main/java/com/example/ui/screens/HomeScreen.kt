@@ -53,7 +53,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,6 +67,7 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.HealthStatusBadge
 import com.example.ui.components.HomeCareRemindersCard
+import com.example.ui.components.SampledDrawableImage
 import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
 import com.example.ui.theme.PlusJakartaFontFamily
@@ -146,10 +146,11 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .height(252.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_hero_farm),
+                        SampledDrawableImage(
+                            resId = R.drawable.img_hero_farm,
                             contentDescription = strings.homeHeroTitle,
                             contentScale = ContentScale.Crop,
+                            maxDimPx = 960,
                             modifier = Modifier.fillMaxSize()
                         )
                         Box(
@@ -384,10 +385,11 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_empty_scan),
+                            SampledDrawableImage(
+                                resId = R.drawable.img_empty_scan,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
+                                maxDimPx = 420,
                                 modifier = Modifier
                                     .size(80.dp)
                                     .clip(RoundedCornerShape(18.dp))

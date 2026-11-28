@@ -76,7 +76,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -95,6 +94,7 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
 import com.example.ui.components.OfflinePreliminaryCard
+import com.example.ui.components.SampledDrawableImage
 import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
@@ -843,10 +843,11 @@ fun ScanScreen(
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
                                         modifier = Modifier.padding(22.dp)
                                     ) {
-                                        Image(
-                                            painter = painterResource(id = R.drawable.img_empty_scan),
+                                        SampledDrawableImage(
+                                            resId = R.drawable.img_empty_scan,
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
+                                            maxDimPx = 420,
                                             modifier = Modifier
                                                 .size(110.dp)
                                                 .clip(RoundedCornerShape(20.dp))

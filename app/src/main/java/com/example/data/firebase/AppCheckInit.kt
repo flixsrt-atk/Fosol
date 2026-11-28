@@ -77,13 +77,12 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 // Clear any previously cached App Check token so the new debug secret takes effect immediately.
                 clearTokenCacheSync(context, persistenceKey)
             }
-            // Synchronous commit() ensures the debug token is persisted before factory init.
             debugPrefs.edit()
                 .putString(DEBUG_SECRET_KEY, debugToken)
-                .commit()
+                .apply()
             metaPrefs.edit()
                 .putBoolean(KEY_HAS_INTENT_DEBUG_TOKEN, true)
-                .commit()
+                .apply()
             appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
@@ -177,7 +176,7 @@ private fun clearTokenCacheSync(context: Context, persistenceKey: String) {
         context.getSharedPreferences("$TOKEN_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
             .edit()
             .clear()
-            .commit()
+            .apply()
     }
 }
 
