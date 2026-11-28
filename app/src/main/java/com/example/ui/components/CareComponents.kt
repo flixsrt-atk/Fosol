@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -86,12 +87,11 @@ import com.example.data.model.ScanRecord
 import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
-import com.example.ui.theme.StatusHealthyBg
-import com.example.ui.theme.StatusHealthyFg
-import com.example.ui.theme.StatusMildBg
-import com.example.ui.theme.StatusMildFg
-import com.example.ui.theme.StatusSevereBg
-import com.example.ui.theme.StatusSevereFg
+import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.statusHealthyColors
+import com.example.ui.theme.statusMildColors
+import com.example.ui.theme.statusSevereColors
+import com.example.ui.theme.treatedBadgeColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -176,11 +176,12 @@ fun DiagnosisQuickActionsRow(
         }
 
         if (scan.treatmentStartedAt != null) {
+            val treatedColors = treatedBadgeColors()
             val formattedTime = formatTimestamp(scan.treatmentStartedAt.toDate(), language)
             Surface(
-                color = StatusHealthyBg,
+                color = treatedColors.container,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, StatusHealthyFg.copy(alpha = 0.22f)),
+                border = BorderStroke(1.dp, treatedColors.content.copy(alpha = 0.25f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("treatment_started_badge")
@@ -193,13 +194,13 @@ fun DiagnosisQuickActionsRow(
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        tint = StatusHealthyFg,
+                        tint = treatedColors.content,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = String.format(strings.treatmentStartedBadgeFmt, formattedTime),
                         style = MaterialTheme.typography.labelLarge,
-                        color = StatusHealthyFg,
+                        color = treatedColors.content,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -268,10 +269,13 @@ fun BeforeAfterRecoveryCard(
 
             val recoveryPct = scan.recoveryProbability?.toInt()?.coerceIn(0, 100)
             if (recoveryPct != null) {
+                val healthyColors = statusHealthyColors()
+                val mildColors = statusMildColors()
+                val severeColors = statusSevereColors()
                 val barColor = when {
-                    recoveryPct >= 80 -> StatusHealthyFg
-                    recoveryPct >= 50 -> StatusMildFg
-                    else -> StatusSevereFg
+                    recoveryPct >= 80 -> healthyColors.content
+                    recoveryPct >= 50 -> mildColors.content
+                    else -> severeColors.content
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
@@ -286,7 +290,7 @@ fun BeforeAfterRecoveryCard(
                         )
                         Text(
                             text = "$recoveryPct%",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = PlusJakartaFontFamily),
                             fontWeight = FontWeight.Bold,
                             color = barColor
                         )
@@ -863,11 +867,11 @@ fun HomeCareRemindersCard(
     onDelete: (String) -> Unit,
     onOpenScan: (String) -> Unit,
     onRequestExactAlarmPermission: () -> Unit,
+    onAddReminderClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    if (reminders.isEmpty()) return
-
     val nowMs = remember(reminders) { System.currentTimeMillis() }
+    val mildColors = statusMildColors()
 
     Card(
         shape = RoundedCornerShape(24.dp),
@@ -907,13 +911,33 @@ fun HomeCareRemindersCard(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
+                OutlinedButton(
+                    onClick = onAddReminderClick,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_add_reminder_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = strings.homeRemindersAddBtn,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
 
-            if (!canScheduleExactAlarms) {
+            if (!canScheduleExactAlarms && reminders.isNotEmpty()) {
                 Surface(
-                    color = StatusMildBg,
+                    color = mildColors.container,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, StatusMildFg.copy(alpha = 0.25f)),
+                    border = BorderStroke(1.dp, mildColors.content.copy(alpha = 0.25f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -926,7 +950,7 @@ fun HomeCareRemindersCard(
                         Text(
                             text = strings.reminderExactAlarmPrompt,
                             style = MaterialTheme.typography.bodySmall,
-                            color = StatusMildFg,
+                            color = mildColors.content,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(
@@ -945,17 +969,42 @@ fun HomeCareRemindersCard(
                 }
             }
 
-            reminders.take(5).forEach { reminder ->
-                HomeCareReminderRow(
-                    reminder = reminder,
-                    isDueNow = reminder.triggerAtEpochMs <= nowMs,
-                    strings = strings,
-                    language = language,
-                    onDone = { onDone(reminder.id) },
-                    onSnooze = { onSnooze(reminder.id) },
-                    onDelete = { onDelete(reminder.id) },
-                    onOpenScan = { onOpenScan(reminder.scanId) }
-                )
+            if (reminders.isEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = strings.homeRemindersEmptyTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = strings.homeRemindersEmptyDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                reminders.take(5).forEach { reminder ->
+                    HomeCareReminderRow(
+                        reminder = reminder,
+                        isDueNow = reminder.triggerAtEpochMs <= nowMs,
+                        strings = strings,
+                        language = language,
+                        onDone = { onDone(reminder.id) },
+                        onSnooze = { onSnooze(reminder.id) },
+                        onDelete = { onDelete(reminder.id) },
+                        onOpenScan = { onOpenScan(reminder.scanId) }
+                    )
+                }
             }
         }
     }
@@ -1081,16 +1130,18 @@ private fun HomeCareReminderRow(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isDueNow) {
+                    val severeColors = statusSevereColors()
                     ReminderBadgePill(
                         text = strings.reminderDueNowBadge,
-                        bg = StatusSevereBg,
-                        fg = StatusSevereFg
+                        bg = severeColors.container,
+                        fg = severeColors.content
                     )
                 } else if (isSnoozed) {
+                    val mildColors = statusMildColors()
                     ReminderBadgePill(
                         text = strings.reminderSnoozedBadge,
-                        bg = StatusMildBg,
-                        fg = StatusMildFg
+                        bg = mildColors.container,
+                        fg = mildColors.content
                     )
                 }
                 if (repeatRule != RepeatRule.ONCE) {
@@ -1198,4 +1249,117 @@ private fun presetMorningEpochMs(daysAhead: Int): Long {
         set(Calendar.MILLISECOND, 0)
     }
     return cal.timeInMillis
+}
+
+@Composable
+fun QuickReminderScanPickerDialog(
+    scans: List<ScanRecord>,
+    strings: UiStrings,
+    language: AppLanguage,
+    onDismiss: () -> Unit,
+    onSelectScan: (ScanRecord) -> Unit
+) {
+    val generalScan = remember(strings, language) {
+        ScanRecord(
+            id = "general_plot_care",
+            cropDisplayName = strings.reminderPickerGeneralCrop,
+            diseaseName = strings.reminderPickerGeneralCare,
+            languageCode = language.code
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = strings.reminderPickerDialogTitle,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelectScan(generalScan) }
+                        .testTag("reminder_picker_general_care")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.reminderPickerGeneralCrop,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = strings.reminderPickerGeneralCare,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+
+                scans.take(10).forEach { scan ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectScan(scan) }
+                            .testTag("reminder_picker_scan_${scan.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "${scan.cropDisplayName} • ${scan.diseaseName}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val dateText = formatTimestamp(scan.createdAt?.toDate(), language)
+                            if (dateText.isNotBlank()) {
+                                Text(
+                                    text = dateText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel)
+            }
+        }
+    )
 }

@@ -71,6 +71,15 @@ class PendingScanQueue(context: Context) {
                 .sortedBy { it.createdAtMillis }
         }
 
+    suspend fun getPendingForUser(userId: String): List<PendingScanItem> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureLoadedLocked()
+            itemsFlow.value
+                .filter { it.userId == userId }
+                .sortedBy { it.createdAtMillis }
+        }
+    }
+
     suspend fun enqueue(
         userId: String,
         bitmap: Bitmap,

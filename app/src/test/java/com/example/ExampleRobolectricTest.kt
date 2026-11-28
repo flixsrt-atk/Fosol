@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.toEntity
 import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CropType
 import com.example.data.offline.NetworkMonitor
@@ -271,5 +272,123 @@ class ExampleRobolectricTest {
         assertTrue(com.example.data.firebase.isRetryManagerBackoffOrRejection("Error returned from API. code: 400"))
         assertFalse(com.example.data.firebase.isRetryManagerBackoffOrRejection("Timed out waiting for reCAPTCHA token"))
         assertFalse(com.example.data.firebase.isRetryManagerBackoffOrRejection(null))
+    }
+
+    @Test
+    fun `disease knowledge catalog loads 28 plus entries from bundled json`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val entries = com.example.data.offline.DiseaseKnowledgeCatalog.loadEntries(context)
+        assertTrue("Expected at least 28 disease guide entries, got ${entries.size}", entries.size >= 28)
+        assertTrue(entries.any { it.cropType == CropType.RICE })
+        assertTrue(entries.any { it.cropType == CropType.WHEAT })
+        assertTrue(entries.any { it.cropType == CropType.VEGETABLES })
+        assertTrue(entries.any { it.cropType == CropType.MANGO })
+        assertTrue(entries.any { it.cropType == CropType.JUTE })
+        assertTrue(entries.any { it.cropType == CropType.FLOWER })
+        assertTrue(entries.any { it.cropType == CropType.OTHER })
+    }
+
+    @Test
+    fun `offline analyzer calculates leaf curl wilting confidence and boosts via questionnaire`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val analyzer = OfflineCropAnalyzer(context)
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 64) {
+            for (x in 0 until 64) {
+                // Dull olive droop + mild dark edges to keep initial confidence < 70%
+                val color = if (x % 3 == 0) Color.rgb(65, 72, 48) else Color.rgb(90, 96, 75)
+                bitmap.setPixel(x, y, color)
+            }
+        }
+
+        val initial = analyzer.analyze(bitmap, CropType.CHILI)
+        assertNotNull(initial.primaryMatch)
+        assertTrue(initial.alternativeMatches.isNotEmpty())
+        assertTrue(initial.confidencePercent in 32..95)
+        assertTrue(initial.leafCurlScorePct >= 0)
+        assertTrue(initial.wiltingRiskPct > 0)
+
+        val answered = analyzer.rematchWithAnswers(
+            initial,
+            com.example.data.offline.OfflineSymptomAnswers(
+                leafCurl = com.example.data.offline.SymptomAnswer.YES,
+                wilting = com.example.data.offline.SymptomAnswer.YES
+            )
+        )
+        assertTrue(answered.confidencePercent > initial.confidencePercent)
+
+        val autoSuggested = analyzer.analyze(bitmap, CropType.AUTO, farmerNotes = "rice blast")
+        assertEquals(CropType.RICE, autoSuggested.detectedCategorySuggestion)
+    }
+
+    @Test
+    fun `room v2 caches enforce 200 scan cap and persist farms guides and nearby agro`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.local.HealthyCroppingDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        val scanDao = db.scanCacheDao()
+        val sampleScans = (1..210).map { i ->
+            com.example.data.local.ScanCacheEntity(
+                id = "scan_$i",
+                userId = "farmer_2",
+                cropType = CropType.RICE.wireName,
+                cropDisplayName = "Rice",
+                diseaseName = "Leaf Spot $i",
+                scientificName = "Magnaporthe oryzae",
+                healthStatus = com.example.data.model.HealthStatus.MILD.wireName,
+                confidencePercent = 80L,
+                summary = "Summary $i",
+                languageCode = "en",
+                createdAtEpochMs = 1_750_000_000_000L + i,
+                updatedAtEpochMs = 1_750_000_000_000L + i
+            )
+        }
+        scanDao.replaceSyncedForUser("farmer_2", sampleScans)
+        val cachedScans = scanDao.getSnapshot("farmer_2")
+        assertEquals(200, cachedScans.size)
+
+        val farmDao = db.farmCacheDao()
+        farmDao.upsert(
+            com.example.data.local.FarmCacheEntity(
+                id = "farm_1",
+                userId = "farmer_2",
+                name = "North Plot",
+                location = "Bogura",
+                primaryCrop = CropType.RICE.wireName,
+                plotCount = 2L,
+                notes = "Aman rice",
+                createdAtEpochMs = 1_750_000_000_000L,
+                updatedAtEpochMs = 1_750_000_000_000L
+            )
+        )
+        assertEquals(1, farmDao.getSnapshot("farmer_2").size)
+
+        val guideDao = db.diseaseGuideDao()
+        val entries = com.example.data.offline.DiseaseKnowledgeCatalog.loadEntries(context)
+        guideDao.upsertAll(entries.map { it.toEntity() })
+        assertTrue(guideDao.getAll().size >= 28)
+
+        val nearbyDao = db.nearbyAgroCacheDao()
+        nearbyDao.upsert(
+            com.example.data.local.NearbyAgroCacheEntity(
+                userId = "farmer_2",
+                locationLabel = "Shibganj, Bogura",
+                latitude = 24.85,
+                longitude = 89.37,
+                placesJson = com.example.data.offline.DiseaseKnowledgeCatalog.encodeStringArray(
+                    listOf("Krishi Ghar (0.8 km)|24.85|89.37")
+                ),
+                cachedAtEpochMs = 1_750_000_000_000L
+            )
+        )
+        val latestNearby = nearbyDao.getLatest("farmer_2")
+        assertNotNull(latestNearby)
+        assertEquals("Shibganj, Bogura", latestNearby!!.locationLabel)
+        assertEquals(1, latestNearby.placesList().size)
+
+        db.close()
     }
 }

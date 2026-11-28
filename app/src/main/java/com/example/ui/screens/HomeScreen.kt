@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +70,10 @@ import com.example.ui.components.HealthStatusBadge
 import com.example.ui.components.HomeCareRemindersCard
 import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
+import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.statusMildColors
 import com.example.ui.viewmodel.UiState
+import java.util.Date
 
 @Composable
 fun HomeScreen(
@@ -85,12 +90,14 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     onSelectScan: (ScanRecord) -> Unit,
     upcomingReminders: List<CareReminder> = emptyList(),
+    activeRemindersByScanId: Map<String, CareReminder> = emptyMap(),
     canScheduleExactAlarms: Boolean = true,
     onMarkReminderDone: (String) -> Unit = {},
     onSnoozeReminder: (String) -> Unit = {},
     onDeleteReminder: (String) -> Unit = {},
     onOpenReminderScan: (String) -> Unit = {},
     onRequestExactAlarmPermission: () -> Unit = {},
+    onAddReminderClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val farms = (farmsState as? UiState.Success)?.data.orEmpty()
@@ -260,20 +267,19 @@ fun HomeScreen(
                 }
             }
 
-            if (upcomingReminders.isNotEmpty()) {
-                item {
-                    HomeCareRemindersCard(
-                        reminders = upcomingReminders,
-                        canScheduleExactAlarms = canScheduleExactAlarms,
-                        strings = strings,
-                        language = language,
-                        onDone = onMarkReminderDone,
-                        onSnooze = onSnoozeReminder,
-                        onDelete = onDeleteReminder,
-                        onOpenScan = onOpenReminderScan,
-                        onRequestExactAlarmPermission = onRequestExactAlarmPermission
-                    )
-                }
+            item {
+                HomeCareRemindersCard(
+                    reminders = upcomingReminders,
+                    canScheduleExactAlarms = canScheduleExactAlarms,
+                    strings = strings,
+                    language = language,
+                    onDone = onMarkReminderDone,
+                    onSnooze = onSnoozeReminder,
+                    onDelete = onDeleteReminder,
+                    onOpenScan = onOpenReminderScan,
+                    onRequestExactAlarmPermission = onRequestExactAlarmPermission,
+                    onAddReminderClick = onAddReminderClick
+                )
             }
 
             // Quick Crop Selector
@@ -409,6 +415,7 @@ fun HomeScreen(
                         scan = scan,
                         strings = strings,
                         language = language,
+                        activeReminder = activeRemindersByScanId[scan.id],
                         onClick = { onSelectScan(scan) }
                     )
                 }
@@ -451,7 +458,7 @@ private fun HomeStatCard(
             }
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = PlusJakartaFontFamily),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold
             )
@@ -472,7 +479,8 @@ fun RecentScanCard(
     strings: UiStrings,
     language: AppLanguage,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeReminder: CareReminder? = null
 ) {
     val thumbBitmap by produceState(
         initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
@@ -566,6 +574,39 @@ fun RecentScanCard(
                             .size(76.dp)
                             .clip(RoundedCornerShape(16.dp))
                     )
+                }
+            }
+            if (activeReminder != null) {
+                val reminderColors = statusMildColors()
+                val triggerLabel = remember(activeReminder.triggerAtEpochMs, language) {
+                    formatTimestamp(Date(activeReminder.triggerAtEpochMs), language)
+                }
+                Surface(
+                    color = reminderColors.container,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, reminderColors.content.copy(alpha = 0.22f)),
+                    modifier = Modifier.testTag("scan_active_reminder_badge_${scan.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = reminderColors.content,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = String.format(strings.historyActiveReminderBadgeFmt, triggerLabel),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = reminderColors.content,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             val dateText = formatTimestamp(scan.createdAt?.toDate(), language)

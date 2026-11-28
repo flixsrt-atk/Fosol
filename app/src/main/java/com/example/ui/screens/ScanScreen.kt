@@ -89,6 +89,8 @@ import com.example.data.model.FarmRecord
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
 import com.example.data.model.VisualSymptomProfile
+import com.example.data.offline.OfflinePreliminaryReport
+import com.example.data.offline.OfflineSymptomAnswers
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
@@ -128,6 +130,9 @@ fun ScanScreen(
     onScheduleReminder: (ScanRecord, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
     onTakeFollowUpScan: (ScanRecord) -> Unit = {},
     onOpenHistoryScan: (ScanRecord) -> Unit = {},
+    onAnswerOfflineQuestion: (OfflineSymptomAnswers) -> Unit = {},
+    onApplyOfflineSuggestedCrop: (CropType) -> Unit = {},
+    onScheduleOfflineReminder: (CropType, OfflinePreliminaryReport, String?, String?, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -137,6 +142,7 @@ fun ScanScreen(
 
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var reminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
+    var offlineReminderQueuedState by remember { mutableStateOf<DiagnosisUiState.OfflineQueued?>(null) }
     var isDecodingPhoto by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var mediaMessage by remember { mutableStateOf<String?>(null) }
@@ -1085,7 +1091,15 @@ fun ScanScreen(
                             savedLocally = diagnosisState.savedLocally,
                             strings = strings,
                             language = language,
-                            onSelectSymptom = onRefineOfflineSymptom
+                            onSelectSymptom = onRefineOfflineSymptom,
+                            onAnswerQuestionnaire = onAnswerOfflineQuestion,
+                            onApplySuggestedCrop = onApplyOfflineSuggestedCrop,
+                            onSetCareReminder = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationGranted) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                offlineReminderQueuedState = diagnosisState
+                            }
                         )
                     }
                     item {
@@ -1180,6 +1194,43 @@ fun ScanScreen(
             onConfirm = { triggerAtMs, repeatRule, customDays, note ->
                 onScheduleReminder(reminderScan, triggerAtMs, repeatRule, customDays, note)
                 reminderTargetScan = null
+            }
+        )
+    }
+
+    val offlineReminderTarget = offlineReminderQueuedState
+    if (offlineReminderTarget != null) {
+        val isBn = language == AppLanguage.BANGLA
+        val primaryTitle = offlineReminderTarget.report.primaryMatch?.let {
+            if (isBn) it.titleBn else it.titleEn
+        } ?: offlineReminderTarget.cropType.label(strings)
+        val previewScan = remember(offlineReminderTarget, language) {
+            ScanRecord(
+                id = offlineReminderTarget.pendingItemId?.let { "offline_$it" } ?: "",
+                cropType = offlineReminderTarget.cropType.wireName,
+                cropDisplayName = offlineReminderTarget.cropType.label(strings),
+                diseaseName = primaryTitle,
+                languageCode = language.code
+            )
+        }
+        SetCareReminderDialog(
+            scan = previewScan,
+            strings = strings,
+            language = language,
+            isOnline = isOnline,
+            onDismiss = { offlineReminderQueuedState = null },
+            onConfirm = { triggerAtMs, repeatRule, customDays, note ->
+                onScheduleOfflineReminder(
+                    offlineReminderTarget.cropType,
+                    offlineReminderTarget.report,
+                    offlineReminderTarget.farmName,
+                    offlineReminderTarget.pendingItemId,
+                    triggerAtMs,
+                    repeatRule,
+                    customDays,
+                    note
+                )
+                offlineReminderQueuedState = null
             }
         )
     }

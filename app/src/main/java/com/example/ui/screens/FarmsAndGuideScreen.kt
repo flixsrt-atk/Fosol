@@ -24,14 +24,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -41,6 +46,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,20 +60,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.AgronomyGuideCatalog
 import com.example.data.model.CropType
+import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiseaseGuideCard
+import com.example.ui.components.NearbyPlaceRow
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
+import com.example.ui.components.formatTimestamp
+import com.example.ui.components.openMapsCategorySearch
+import com.example.ui.components.openMapsPin
 import com.example.ui.viewmodel.UiState
+import java.util.Date
 
 @Composable
 fun FarmsAndGuideScreen(
@@ -85,6 +99,8 @@ fun FarmsAndGuideScreen(
         onComplete: () -> Unit
     ) -> Unit,
     onDeleteFarm: (String) -> Unit,
+    diseaseGuides: List<DiseaseGuideEntry> = AgronomyGuideCatalog.entries,
+    cachedNearbyAgro: NearbyAgroCacheEntity? = null,
     modifier: Modifier = Modifier
 ) {
     var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Farms, 1 = Disease Guide
@@ -242,6 +258,14 @@ fun FarmsAndGuideScreen(
                         }
                     }
                 }
+
+                item {
+                    CachedNearbyAgroCard(
+                        cachedNearby = cachedNearbyAgro,
+                        strings = strings,
+                        language = language
+                    )
+                }
             } else {
                 item {
                     Text(
@@ -295,16 +319,19 @@ fun FarmsAndGuideScreen(
                 }
 
                 val q = guideSearchQuery.trim().lowercase()
-                val filteredGuides = AgronomyGuideCatalog.entries.filter { entry ->
+                val filteredGuides = diseaseGuides.filter { entry ->
                     val matchesCrop = guideCropFilter == null || entry.cropType == guideCropFilter
                     val matchesQuery = q.isEmpty() ||
                         entry.titleBn.lowercase().contains(q) ||
                         entry.titleEn.lowercase().contains(q) ||
                         entry.cropLabelBn.lowercase().contains(q) ||
                         entry.cropLabelEn.lowercase().contains(q) ||
+                        entry.subCropLabelBn.lowercase().contains(q) ||
+                        entry.subCropLabelEn.lowercase().contains(q) ||
                         entry.symptomsBn.lowercase().contains(q) ||
                         entry.symptomsEn.lowercase().contains(q) ||
-                        entry.scientificName.lowercase().contains(q)
+                        entry.scientificName.lowercase().contains(q) ||
+                        entry.keywords.any { it.lowercase().contains(q) }
                     matchesCrop && matchesQuery
                 }
 
@@ -636,4 +663,127 @@ private fun FarmEditorDialog(
             }
         }
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CachedNearbyAgroCard(
+    cachedNearby: NearbyAgroCacheEntity?,
+    strings: UiStrings,
+    language: AppLanguage
+) {
+    val context = LocalContext.current
+    val places = remember(cachedNearby) { cachedNearby?.placesList().orEmpty() }
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("cached_nearby_agro_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Storefront,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.nearbyCachedOfflineTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (cachedNearby != null) {
+                        val timeText = formatTimestamp(Date(cachedNearby.cachedAtEpochMs), language)
+                        Text(
+                            text = buildString {
+                                cachedNearby.locationLabel?.takeIf { it.isNotBlank() }?.let {
+                                    append(it)
+                                    append(" • ")
+                                }
+                                append(String.format(strings.nearbyCachedAtFmt, timeText))
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            if (places.isNotEmpty()) {
+                places.forEach { raw ->
+                    NearbyPlaceRow(
+                        raw = raw,
+                        icon = Icons.Rounded.Storefront,
+                        tint = MaterialTheme.colorScheme.primary,
+                        openInMapsLabel = strings.openInMapsLabel,
+                        onOpenMaps = { place ->
+                            openMapsPin(context, place.displayText, place.latitude, place.longitude)
+                        }
+                    )
+                }
+            } else {
+                Text(
+                    text = strings.nearbyCachedEmptyDesc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (cachedNearby != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val areaQuery = listOfNotNull(
+                                "pesticide fertilizer agriculture shop",
+                                cachedNearby.locationLabel?.takeIf { it.isNotBlank() }
+                            ).joinToString(" near ")
+                            openMapsCategorySearch(context, areaQuery, cachedNearby.latitude, cachedNearby.longitude)
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Map,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.nearbyFindAgroMapsBtn, style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val daeQuery = listOfNotNull(
+                                "Upazila Agriculture Office DAE",
+                                cachedNearby.locationLabel?.takeIf { it.isNotBlank() }
+                            ).joinToString(" near ")
+                            openMapsCategorySearch(context, daeQuery, cachedNearby.latitude, cachedNearby.longitude)
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Agriculture,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.nearbyFindDaeMapsBtn, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
 }

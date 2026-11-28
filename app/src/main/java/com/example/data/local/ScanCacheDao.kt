@@ -1,0 +1,60 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ScanCacheDao {
+    @Query(
+        "SELECT * FROM scans_cache " +
+            "WHERE userId = :userId " +
+            "ORDER BY createdAtEpochMs DESC LIMIT 200"
+    )
+    fun observeScans(userId: String): Flow<List<ScanCacheEntity>>
+
+    @Query(
+        "SELECT * FROM scans_cache " +
+            "WHERE userId = :userId " +
+            "ORDER BY createdAtEpochMs DESC LIMIT 200"
+    )
+    suspend fun getSnapshot(userId: String): List<ScanCacheEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ScanCacheEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<ScanCacheEntity>)
+
+    @Query("DELETE FROM scans_cache WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM scans_cache WHERE userId = :userId AND isPendingEnrichment = 0")
+    suspend fun deleteSyncedForUser(userId: String)
+
+    @Query(
+        "DELETE FROM scans_cache " +
+            "WHERE userId = :userId AND id NOT IN (" +
+            "SELECT id FROM scans_cache WHERE userId = :userId ORDER BY createdAtEpochMs DESC LIMIT :limit" +
+            ")"
+    )
+    suspend fun trimToLimit(userId: String, limit: Int = 200)
+
+    @Query("UPDATE scans_cache SET treatmentStartedAtEpochMs = :startedAtMs, updatedAtEpochMs = :startedAtMs WHERE id = :scanId")
+    suspend fun markTreatmentStarted(scanId: String, startedAtMs: Long)
+
+    @Query("UPDATE scans_cache SET lastFollowUpScanId = :followUpId WHERE id = :parentScanId")
+    suspend fun linkFollowUp(parentScanId: String, followUpId: String)
+
+    @Transaction
+    suspend fun replaceSyncedForUser(userId: String, syncedEntities: List<ScanCacheEntity>) {
+        deleteSyncedForUser(userId)
+        if (syncedEntities.isNotEmpty()) {
+            upsertAll(syncedEntities.take(200))
+        }
+        trimToLimit(userId, 200)
+    }
+}

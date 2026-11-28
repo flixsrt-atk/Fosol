@@ -1,24 +1,33 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.DiseaseGuideDao
+import com.example.data.local.NearbyAgroCacheEntity
+import com.example.data.local.toEntity
 import com.example.data.location.LocationSnapshot
 import com.example.data.location.NearbyContextReport
 import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CareReminder
 import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
+import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
 import com.example.data.model.VisualSymptomProfile
+import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.data.offline.NetworkMonitor
 import com.example.data.offline.OfflineCropAnalyzer
 import com.example.data.offline.OfflinePreliminaryReport
+import com.example.data.offline.OfflineSymptomAnswers
+import com.example.data.offline.OfflineSyncScheduler
 import com.example.data.offline.PendingScanItem
 import com.example.data.offline.PendingScanQueue
+import com.example.data.offline.ProcessSyncLock
 import com.example.data.offline.ScanImageCodec
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
@@ -44,7 +53,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -91,7 +99,9 @@ class MainViewModel(
     private val currentUserId: String,
     private val nearbyLocator: NearbyLocatorService? = null,
     private val notificationHelper: ScanNotificationHelper? = null,
-    private val reminderRepository: ReminderRepository? = null
+    private val reminderRepository: ReminderRepository? = null,
+    private val diseaseGuideDao: DiseaseGuideDao? = null,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
@@ -109,6 +119,36 @@ class MainViewModel(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
                 initialValue = emptyList()
+            )
+
+    val activeRemindersByScanId: StateFlow<Map<String, CareReminder>> =
+        upcomingReminders.map { list ->
+            list.filter { it.scanId.isNotBlank() }
+                .groupBy { it.scanId }
+                .mapValues { (_, items) -> items.minBy { it.triggerAtEpochMs } }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyMap()
+        )
+
+    val cachedNearbyAgro: StateFlow<NearbyAgroCacheEntity?> =
+        (nearbyLocator?.observeCachedNearby(currentUserId) ?: flowOf(null))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = null
+            )
+
+    val diseaseGuides: StateFlow<List<DiseaseGuideEntry>> =
+        (diseaseGuideDao?.observeAll()?.map { entities ->
+            val domain = entities.map { it.toDomain() }
+            if (domain.isNotEmpty()) domain else DiseaseKnowledgeCatalog.loadEntries(appContext)
+        } ?: flowOf(DiseaseKnowledgeCatalog.loadEntries(appContext)))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = DiseaseKnowledgeCatalog.loadEntries(appContext)
             )
 
     val farmsState: StateFlow<UiState<List<FarmRecord>>> = repository.observeFarms(currentUserId)
@@ -176,9 +216,9 @@ class MainViewModel(
     val syncStatusMessage: StateFlow<String?> = _syncStatusMessage.asStateFlow()
 
     private val _currentLanguage = MutableStateFlow(AppLanguage.BANGLA)
-    private val syncMutex = Mutex()
     private val syncSignal = Channel<Long>(Channel.CONFLATED)
     private var knownPendingIds: Set<String> = pendingScans.value.mapTo(HashSet()) { it.id }
+    private var lastOfflineBitmap: Bitmap? = null
     private var analyzeJob: Job? = null
     private var followUpJob: Job? = null
     private var retrySyncJob: Job? = null
@@ -186,6 +226,12 @@ class MainViewModel(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { reminderRepository?.rescheduleAllActiveAlarms() }
+            runCatching {
+                val entries = DiseaseKnowledgeCatalog.loadEntries(appContext)
+                if (entries.isNotEmpty()) {
+                    diseaseGuideDao?.upsertAll(entries.map { it.toEntity() })
+                }
+            }
         }
         // Dedicated serialized sync worker: never drops offline -> online recovery events or enters error spin loops.
         viewModelScope.launch {
@@ -273,6 +319,7 @@ class MainViewModel(
     fun resetDiagnosis() {
         analyzeJob?.cancel()
         followUpJob?.cancel()
+        lastOfflineBitmap = null
         _diagnosisState.value = DiagnosisUiState.Idle
         _followUpState.value = FollowUpUiState.Idle
     }
@@ -353,6 +400,9 @@ class MainViewModel(
             ).fold(
                 onSuccess = {
                     _syncStatusMessage.value = strings.reminderScheduledMsg
+                    if (!networkMonitor.refresh()) {
+                        appContext?.let { OfflineSyncScheduler.enqueueConnectedSync(it) }
+                    }
                 },
                 onFailure = { e ->
                     _actionError.value = e.localizedMessage ?: strings.errorGeneric
@@ -361,12 +411,53 @@ class MainViewModel(
         }
     }
 
+    fun scheduleCareReminderFromOffline(
+        cropType: CropType,
+        report: OfflinePreliminaryReport,
+        farmName: String?,
+        pendingItemId: String?,
+        triggerAtEpochMs: Long,
+        repeatRule: RepeatRule,
+        customIntervalDays: Int?,
+        note: String?,
+        language: AppLanguage
+    ) {
+        val strings = stringsFor(language)
+        val isBn = language == AppLanguage.BANGLA
+        val primary = report.primaryMatch
+        val scan = ScanRecord(
+            id = pendingItemId?.let { "offline_$it" } ?: "",
+            userId = currentUserId,
+            cropType = cropType.wireName,
+            cropDisplayName = cropType.label(strings),
+            cropVariety = report.cropVariety,
+            farmName = farmName,
+            diseaseName = primary?.let { if (isBn) it.titleBn else it.titleEn }
+                ?: cropType.label(strings),
+            scientificName = primary?.scientificName.orEmpty(),
+            languageCode = language.code
+        )
+        scheduleCareReminder(
+            scan = scan,
+            triggerAtEpochMs = triggerAtEpochMs,
+            repeatRule = repeatRule,
+            customIntervalDays = customIntervalDays,
+            note = note,
+            language = language
+        )
+    }
+
     fun markReminderDone(reminderId: String, language: AppLanguage) {
         val repo = reminderRepository ?: return
         val strings = stringsFor(language)
         viewModelScope.launch {
             repo.markDone(reminderId, currentUserId).fold(
-                onSuccess = { _syncStatusMessage.value = strings.reminderDoneMsg },
+                onSuccess = {
+                    _syncStatusMessage.value = strings.reminderDoneMsg
+                    if (!networkMonitor.refresh()) {
+                        appContext?.let { OfflineSyncScheduler.enqueueConnectedSync(it) }
+                    }
+                },
                 onFailure = { e -> _actionError.value = e.localizedMessage ?: strings.errorGeneric }
             )
         }
@@ -377,7 +468,12 @@ class MainViewModel(
         val strings = stringsFor(language)
         viewModelScope.launch {
             repo.snoozeOneHour(reminderId, currentUserId).fold(
-                onSuccess = { _syncStatusMessage.value = strings.reminderSnoozedMsg },
+                onSuccess = {
+                    _syncStatusMessage.value = strings.reminderSnoozedMsg
+                    if (!networkMonitor.refresh()) {
+                        appContext?.let { OfflineSyncScheduler.enqueueConnectedSync(it) }
+                    }
+                },
                 onFailure = { e -> _actionError.value = e.localizedMessage ?: strings.errorGeneric }
             )
         }
@@ -388,7 +484,12 @@ class MainViewModel(
         val strings = stringsFor(language)
         viewModelScope.launch {
             repo.deleteReminder(currentUserId, reminderId).fold(
-                onSuccess = { _syncStatusMessage.value = strings.reminderDeletedMsg },
+                onSuccess = {
+                    _syncStatusMessage.value = strings.reminderDeletedMsg
+                    if (!networkMonitor.refresh()) {
+                        appContext?.let { OfflineSyncScheduler.enqueueConnectedSync(it) }
+                    }
+                },
                 onFailure = { e -> _actionError.value = e.localizedMessage ?: strings.errorGeneric }
             )
         }
@@ -453,7 +554,8 @@ class MainViewModel(
                             nearbyLocator?.resolveNearbyContext(
                                 snapshot = locationSnapshot,
                                 farmLocationHint = selectedFarm?.location,
-                                language = language
+                                language = language,
+                                userId = currentUserId
                             )
                         } ?: locationSnapshot?.let {
                             NearbyContextReport(
@@ -572,6 +674,7 @@ class MainViewModel(
         language: AppLanguage,
         parentScanId: String? = null
     ) {
+        lastOfflineBitmap = bitmap
         val report = offlineAnalyzer.analyze(
             bitmap = bitmap,
             cropType = cropType,
@@ -595,6 +698,10 @@ class MainViewModel(
             )
         }.getOrNull()
 
+        if (queuedItem != null) {
+            appContext?.let { OfflineSyncScheduler.enqueueConnectedSync(it) }
+        }
+
         _diagnosisState.value = DiagnosisUiState.OfflineQueued(
             cropType = cropType,
             farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
@@ -608,6 +715,31 @@ class MainViewModel(
         val current = _diagnosisState.value as? DiagnosisUiState.OfflineQueued ?: return
         val updatedReport = offlineAnalyzer.rematchWithProfile(current.report, profile)
         _diagnosisState.value = current.copy(report = updatedReport)
+    }
+
+    fun updateOfflineSymptomAnswers(answers: OfflineSymptomAnswers) {
+        val current = _diagnosisState.value as? DiagnosisUiState.OfflineQueued ?: return
+        val updatedReport = offlineAnalyzer.rematchWithAnswers(current.report, answers)
+        _diagnosisState.value = current.copy(report = updatedReport)
+    }
+
+    fun applyOfflineSuggestedCrop(suggestedCrop: CropType) {
+        val current = _diagnosisState.value as? DiagnosisUiState.OfflineQueued ?: return
+        val bmp = lastOfflineBitmap ?: return
+        _selectedCrop.value = suggestedCrop
+        viewModelScope.launch {
+            val updatedReport = offlineAnalyzer.analyze(
+                bitmap = bmp,
+                cropType = suggestedCrop,
+                cropVariety = current.report.cropVariety,
+                farmerNotes = current.report.farmerNotes,
+                symptomAnswers = current.report.symptomAnswers
+            )
+            _diagnosisState.value = current.copy(
+                cropType = suggestedCrop,
+                report = updatedReport
+            )
+        }
     }
 
     fun syncPendingNow(language: AppLanguage) {
@@ -625,7 +757,7 @@ class MainViewModel(
     ) {
         if (!networkMonitor.refresh()) return
         var shouldScheduleRetry = false
-        syncMutex.withLock {
+        ProcessSyncLock.mutex.withLock {
             if (!networkMonitor.refresh()) return@withLock
 
             _isSyncingPending.value = true
@@ -659,7 +791,8 @@ class MainViewModel(
                         nearbyLocator?.resolveNearbyContext(
                             snapshot = itemSnapshot,
                             farmLocationHint = farmHint,
-                            language = itemLang
+                            language = itemLang,
+                            userId = currentUserId
                         )
                     } ?: NearbyContextReport(
                         locationLabel = item.locationLabel ?: farmHint,

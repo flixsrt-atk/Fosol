@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.data.model.CareReminder
 import com.example.data.model.HealthStatus
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
@@ -67,6 +68,14 @@ import com.example.ui.components.DiagnosisDetailContent
 import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
+
+private enum class HistoryFilter {
+    ALL,
+    HEALTHY,
+    MILD,
+    SEVERE,
+    WITH_REMINDERS
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,10 +93,11 @@ fun HistoryScreen(
     onMarkTreatmentStarted: (ScanRecord) -> Unit = {},
     onScheduleReminder: (ScanRecord, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
     onTakeFollowUpScan: (ScanRecord) -> Unit = {},
+    activeRemindersByScanId: Map<String, CareReminder> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var statusFilter by remember { mutableStateOf<HealthStatus?>(null) }
+    var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     var deleteCandidateId by remember { mutableStateOf<String?>(null) }
     var reminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
 
@@ -130,8 +140,8 @@ fun HistoryScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
                         FilterChip(
-                            selected = statusFilter == null,
-                            onClick = { statusFilter = null },
+                            selected = selectedFilter == HistoryFilter.ALL,
+                            onClick = { selectedFilter = HistoryFilter.ALL },
                             label = {
                                 Text(
                                     text = strings.historyFilterAll,
@@ -142,9 +152,14 @@ fun HistoryScreen(
                         )
                     }
                     items(HealthStatus.entries) { status ->
+                        val targetFilter = when (status) {
+                            HealthStatus.HEALTHY -> HistoryFilter.HEALTHY
+                            HealthStatus.MILD -> HistoryFilter.MILD
+                            HealthStatus.SEVERE -> HistoryFilter.SEVERE
+                        }
                         FilterChip(
-                            selected = statusFilter == status,
-                            onClick = { statusFilter = status },
+                            selected = selectedFilter == targetFilter,
+                            onClick = { selectedFilter = targetFilter },
                             label = {
                                 Text(
                                     text = status.label(strings),
@@ -152,6 +167,19 @@ fun HistoryScreen(
                                 )
                             },
                             modifier = Modifier.testTag("history_filter_${status.wireName.lowercase()}")
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = selectedFilter == HistoryFilter.WITH_REMINDERS,
+                            onClick = { selectedFilter = HistoryFilter.WITH_REMINDERS },
+                            label = {
+                                Text(
+                                    text = strings.historyFilterReminders,
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            },
+                            modifier = Modifier.testTag("history_filter_reminders")
                         )
                     }
                 }
@@ -183,10 +211,12 @@ fun HistoryScreen(
                     }
                 }
                 is UiState.Success -> {
-                    val filtered = if (statusFilter == null) {
-                        scansState.data
-                    } else {
-                        scansState.data.filter { it.statusEnum() == statusFilter }
+                    val filtered = when (selectedFilter) {
+                        HistoryFilter.ALL -> scansState.data
+                        HistoryFilter.HEALTHY -> scansState.data.filter { it.statusEnum() == HealthStatus.HEALTHY }
+                        HistoryFilter.MILD -> scansState.data.filter { it.statusEnum() == HealthStatus.MILD }
+                        HistoryFilter.SEVERE -> scansState.data.filter { it.statusEnum() == HealthStatus.SEVERE }
+                        HistoryFilter.WITH_REMINDERS -> scansState.data.filter { activeRemindersByScanId.containsKey(it.id) }
                     }
                     if (filtered.isEmpty()) {
                         item {
@@ -244,6 +274,7 @@ fun HistoryScreen(
                                 scan = scan,
                                 strings = strings,
                                 language = language,
+                                activeReminder = activeRemindersByScanId[scan.id],
                                 onClick = { onSelectScan(scan) }
                             )
                         }

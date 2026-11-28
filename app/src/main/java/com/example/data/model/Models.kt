@@ -438,7 +438,15 @@ data class DiseaseGuideEntry(
     val symptomsBn: String,
     val symptomsEn: String,
     val controlBn: String,
-    val controlEn: String
+    val controlEn: String,
+    val subCropKey: String = "",
+    val subCropLabelBn: String = "",
+    val subCropLabelEn: String = "",
+    val immediateActionsBn: List<String> = emptyList(),
+    val immediateActionsEn: List<String> = emptyList(),
+    val keywords: List<String> = emptyList(),
+    val wiltingBias: Float = 0.1f,
+    val curlBias: Float = 0.1f
 )
 
 object AgronomyGuideCatalog {

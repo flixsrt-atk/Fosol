@@ -4,6 +4,9 @@ import android.content.Context
 import com.example.R
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
+import com.example.data.local.FarmCacheDao
+import com.example.data.local.ScanCacheDao
+import com.example.data.local.toCacheEntity
 import com.example.data.model.FarmRecord
 import com.example.data.model.ScanRecord
 import com.google.android.gms.tasks.Task
@@ -17,14 +20,19 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
 class FarmAndScanRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
-    private val isOnlineProvider: () -> Boolean = { true }
+    private val isOnlineProvider: () -> Boolean = { true },
+    private val scanCacheDao: ScanCacheDao? = null,
+    private val farmCacheDao: FarmCacheDao? = null
 ) {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
@@ -85,6 +93,34 @@ class FarmAndScanRepository(
                 snapshot.toObjects(FarmRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
+            .onEach { farms ->
+                farmCacheDao?.let { dao ->
+                    runCatching {
+                        dao.replaceUserFarms(
+                            userId = userId,
+                            farms = farms.filter { it.id.isNotBlank() }.map { it.toCacheEntity() }
+                        )
+                    }
+                }
+            }
+            .onStart {
+                val cached = farmCacheDao?.let { dao ->
+                    runCatching { dao.getSnapshot(userId).map { it.toDomain() } }.getOrNull()
+                }
+                if (!cached.isNullOrEmpty()) {
+                    emit(cached)
+                }
+            }
+            .catch { err ->
+                val cached = farmCacheDao?.let { dao ->
+                    runCatching { dao.getSnapshot(userId).map { it.toDomain() } }.getOrNull()
+                }
+                if (cached != null) {
+                    emit(cached)
+                } else {
+                    throw err
+                }
+            }
 
     fun observeScans(userId: String): Flow<List<ScanRecord>> =
         db.collection("users").document(userId).collection("scans")
@@ -92,6 +128,36 @@ class FarmAndScanRepository(
             .map { snapshot ->
                 snapshot.toObjects(ScanRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+            }
+            .onEach { scans ->
+                scanCacheDao?.let { dao ->
+                    runCatching {
+                        dao.replaceSyncedForUser(
+                            userId = userId,
+                            syncedEntities = scans.filter { it.id.isNotBlank() }
+                                .take(200)
+                                .map { it.toCacheEntity(isPendingEnrichment = false) }
+                        )
+                    }
+                }
+            }
+            .onStart {
+                val cached = scanCacheDao?.let { dao ->
+                    runCatching { dao.getSnapshot(userId).map { it.toDomain() } }.getOrNull()
+                }
+                if (!cached.isNullOrEmpty()) {
+                    emit(cached)
+                }
+            }
+            .catch { err ->
+                val cached = scanCacheDao?.let { dao ->
+                    runCatching { dao.getSnapshot(userId).map { it.toDomain() } }.getOrNull()
+                }
+                if (cached != null) {
+                    emit(cached)
+                } else {
+                    throw err
+                }
             }
 
     suspend fun addFarm(userId: String, farm: FarmRecord): Result<Unit> {
@@ -109,6 +175,13 @@ class FarmAndScanRepository(
                 operationType = OperationType.CREATE,
                 docPath = docPath
             )
+            val nowTs = Timestamp.now()
+            runCatching {
+                farmCacheDao?.upsert(
+                    farm.copy(id = docRef.id, userId = uid, createdAt = nowTs, updatedAt = nowTs)
+                        .toCacheEntity()
+                )
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -130,6 +203,11 @@ class FarmAndScanRepository(
             val task = db.collection("users").document(uid).collection("farms").document(farm.id)
                 .update(farm.toUpdateMap())
             awaitOfflineSafe(task, OperationType.UPDATE, docPath)
+            runCatching {
+                farmCacheDao?.upsert(
+                    farm.copy(userId = uid, updatedAt = Timestamp.now()).toCacheEntity()
+                )
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -147,6 +225,7 @@ class FarmAndScanRepository(
             val task = db.collection("users").document(uid).collection("farms").document(farmId)
                 .delete()
             awaitOfflineSafe(task, OperationType.DELETE, docPath)
+            runCatching { farmCacheDao?.deleteById(farmId) }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -167,7 +246,20 @@ class FarmAndScanRepository(
                 operationType = OperationType.CREATE,
                 docPath = docPath
             )
-            Result.success(scan.copy(id = docRef.id, userId = uid))
+            val nowTs = Timestamp.now()
+            val saved = scan.copy(
+                id = docRef.id,
+                userId = uid,
+                createdAt = scan.createdAt ?: nowTs,
+                updatedAt = nowTs
+            )
+            runCatching {
+                scanCacheDao?.let { dao ->
+                    dao.upsert(saved.toCacheEntity(isPendingEnrichment = false))
+                    dao.trimToLimit(uid, 200)
+                }
+            }
+            Result.success(saved)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -217,6 +309,9 @@ class FarmAndScanRepository(
                     )
                 )
             awaitOfflineSafe(task, OperationType.UPDATE, docPath)
+            runCatching {
+                scanCacheDao?.markTreatmentStarted(scanId, System.currentTimeMillis())
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -245,6 +340,9 @@ class FarmAndScanRepository(
                     )
                 )
             awaitOfflineSafe(task, OperationType.UPDATE, docPath)
+            runCatching {
+                scanCacheDao?.linkFollowUp(parentScanId, followUpScanId)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -262,6 +360,7 @@ class FarmAndScanRepository(
             val task = db.collection("users").document(uid).collection("scans").document(scanId)
                 .delete()
             awaitOfflineSafe(task, OperationType.DELETE, docPath)
+            runCatching { scanCacheDao?.deleteById(scanId) }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

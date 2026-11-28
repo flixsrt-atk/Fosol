@@ -11,12 +11,17 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.example.data.local.NearbyAgroCacheDao
+import com.example.data.local.NearbyAgroCacheEntity
+import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.i18n.AppLanguage
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -56,10 +61,14 @@ data class NearbyContextReport(
 
 class NearbyLocatorService(
     context: Context,
-    private val httpClient: OkHttpClient = defaultHttpClient()
+    private val httpClient: OkHttpClient = defaultHttpClient(),
+    private val nearbyAgroCacheDao: NearbyAgroCacheDao? = null
 ) {
     private val appContext = context.applicationContext
     private val fusedClient by lazy { LocationServices.getFusedLocationProviderClient(appContext) }
+
+    fun observeCachedNearby(userId: String): Flow<NearbyAgroCacheEntity?> =
+        nearbyAgroCacheDao?.observeLatest(userId) ?: flowOf(null)
 
     fun hasLocationPermission(): Boolean {
         val coarse = ContextCompat.checkSelfPermission(
@@ -102,7 +111,8 @@ class NearbyLocatorService(
     suspend fun resolveNearbyContext(
         snapshot: LocationSnapshot?,
         farmLocationHint: String?,
-        language: AppLanguage
+        language: AppLanguage,
+        userId: String? = null
     ): NearbyContextReport = withContext(Dispatchers.IO) {
         val cleanHint = farmLocationHint?.trim()?.takeIf { it.isNotBlank() }?.take(140)
         var lat = snapshot?.latitude
@@ -138,14 +148,29 @@ class NearbyLocatorService(
             label = reverseGeocode(lat, lon, language) ?: cleanHint
         }
 
-        val agroPlaces = queryOverpassNearby(lat, lon, language)
-        NearbyContextReport(
+        val agroPlaces = queryOverpassNearby(lat, lon, language).take(MAX_PLACES_PER_CATEGORY)
+        val report = NearbyContextReport(
             locationLabel = label?.take(140),
             latitude = lat,
             longitude = lon,
-            nearbyAgroPlaces = agroPlaces.take(MAX_PLACES_PER_CATEGORY),
+            nearbyAgroPlaces = agroPlaces,
             lookupAttemptedOnline = true
         )
+        if (!userId.isNullOrBlank() && agroPlaces.isNotEmpty()) {
+            runCatching {
+                nearbyAgroCacheDao?.upsert(
+                    NearbyAgroCacheEntity(
+                        userId = userId,
+                        locationLabel = report.locationLabel,
+                        latitude = report.latitude,
+                        longitude = report.longitude,
+                        placesJson = DiseaseKnowledgeCatalog.encodeStringArray(agroPlaces),
+                        cachedAtEpochMs = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+        report
     }
 
     @SuppressLint("MissingPermission")

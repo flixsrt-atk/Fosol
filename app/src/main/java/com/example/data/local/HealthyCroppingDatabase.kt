@@ -6,12 +6,22 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [CareReminderEntity::class],
-    version = 1,
+    entities = [
+        CareReminderEntity::class,
+        ScanCacheEntity::class,
+        FarmCacheEntity::class,
+        DiseaseGuideEntity::class,
+        NearbyAgroCacheEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class HealthyCroppingDatabase : RoomDatabase() {
     abstract fun careReminderDao(): CareReminderDao
+    abstract fun scanCacheDao(): ScanCacheDao
+    abstract fun farmCacheDao(): FarmCacheDao
+    abstract fun diseaseGuideDao(): DiseaseGuideDao
+    abstract fun nearbyAgroCacheDao(): NearbyAgroCacheDao
 
     companion object {
         @Volatile

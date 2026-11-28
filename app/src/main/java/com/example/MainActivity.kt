@@ -88,6 +88,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.firebase.configureAppCheck
 import com.example.data.firebase.warmUpAppCheck
+import com.example.data.local.HealthyCroppingDatabase
 import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CropType
 import com.example.data.model.ScanRecord
@@ -108,6 +109,8 @@ import com.example.ui.auth.signOutUser
 import com.example.ui.components.ConnectivityStatusStrip
 import com.example.ui.components.LanguageTogglePill
 import com.example.ui.components.NetworkStatusPill
+import com.example.ui.components.QuickReminderScanPickerDialog
+import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.screens.FarmsAndGuideScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
@@ -284,6 +287,7 @@ private fun AuthenticatedShell(
                 val networkMonitor = NetworkMonitor(app)
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
+                val roomDb = HealthyCroppingDatabase.getInstance(app)
                 val scanNotifHelper = ScanNotificationHelper(app)
                 val reminderRepo = ReminderRepository(
                     context = app,
@@ -294,16 +298,23 @@ private fun AuthenticatedShell(
                 MainViewModel(
                     repository = FarmAndScanRepository(
                         db = db,
-                        isOnlineProvider = { networkMonitor.checkCurrentlyOnline() }
+                        isOnlineProvider = { networkMonitor.checkCurrentlyOnline() },
+                        scanCacheDao = roomDb.scanCacheDao(),
+                        farmCacheDao = roomDb.farmCacheDao()
                     ),
                     aiRepository = CropAiRepository(app),
                     networkMonitor = networkMonitor,
-                    offlineAnalyzer = OfflineCropAnalyzer(),
+                    offlineAnalyzer = OfflineCropAnalyzer(app),
                     pendingQueue = PendingScanQueue(app),
                     currentUserId = userId,
-                    nearbyLocator = NearbyLocatorService(app),
+                    nearbyLocator = NearbyLocatorService(
+                        context = app,
+                        nearbyAgroCacheDao = roomDb.nearbyAgroCacheDao()
+                    ),
                     notificationHelper = scanNotifHelper,
-                    reminderRepository = reminderRepo
+                    reminderRepository = reminderRepo,
+                    diseaseGuideDao = roomDb.diseaseGuideDao(),
+                    appContext = app
                 )
             }
         }
@@ -332,6 +343,9 @@ private fun AuthenticatedShell(
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val pendingScans by viewModel.pendingScans.collectAsStateWithLifecycle()
     val upcomingReminders by viewModel.upcomingReminders.collectAsStateWithLifecycle()
+    val activeRemindersByScanId by viewModel.activeRemindersByScanId.collectAsStateWithLifecycle()
+    val cachedNearbyAgro by viewModel.cachedNearbyAgro.collectAsStateWithLifecycle()
+    val diseaseGuides by viewModel.diseaseGuides.collectAsStateWithLifecycle()
     val isSyncingPending by viewModel.isSyncingPending.collectAsStateWithLifecycle()
     val syncStatusMessage by viewModel.syncStatusMessage.collectAsStateWithLifecycle()
     val farmsState by viewModel.farmsState.collectAsStateWithLifecycle()
@@ -354,6 +368,8 @@ private fun AuthenticatedShell(
     val liveHistorySelectedScan = historySelectedScan?.let { selected ->
         allScans.firstOrNull { it.id.isNotBlank() && it.id == selected.id } ?: selected
     }
+    var showHomeReminderPicker by remember { mutableStateOf(false) }
+    var homeReminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -635,6 +651,7 @@ private fun AuthenticatedShell(
                                     navigateTab(ROUTE_HISTORY)
                                 },
                                 upcomingReminders = upcomingReminders,
+                                activeRemindersByScanId = activeRemindersByScanId,
                                 canScheduleExactAlarms = canScheduleExactAlarms,
                                 onMarkReminderDone = { id -> viewModel.markReminderDone(id, language) },
                                 onSnoozeReminder = { id -> viewModel.snoozeReminder(id, language) },
@@ -644,14 +661,15 @@ private fun AuthenticatedShell(
                                     if (matched != null) {
                                         viewModel.resetFollowUp()
                                         historySelectedScan = matched
+                                        navigateTab(ROUTE_HISTORY)
                                     }
-                                    navigateTab(ROUTE_HISTORY)
                                 },
                                 onRequestExactAlarmPermission = {
                                     viewModel.buildExactAlarmSettingsIntent()?.let { settingsIntent ->
                                         runCatching { context.startActivity(settingsIntent) }
                                     }
-                                }
+                                },
+                                onAddReminderClick = { showHomeReminderPicker = true }
                             )
                         }
                         composable(ROUTE_SCAN) {
@@ -701,6 +719,21 @@ private fun AuthenticatedShell(
                                     viewModel.resetFollowUp()
                                     historySelectedScan = followUp
                                     navigateTab(ROUTE_HISTORY)
+                                },
+                                onAnswerOfflineQuestion = viewModel::updateOfflineSymptomAnswers,
+                                onApplyOfflineSuggestedCrop = viewModel::applyOfflineSuggestedCrop,
+                                onScheduleOfflineReminder = { cropType, report, farmName, pendingItemId, triggerAtMs, repeatRule, customDays, note ->
+                                    viewModel.scheduleCareReminderFromOffline(
+                                        cropType = cropType,
+                                        report = report,
+                                        farmName = farmName,
+                                        pendingItemId = pendingItemId,
+                                        triggerAtEpochMs = triggerAtMs,
+                                        repeatRule = repeatRule,
+                                        customIntervalDays = customDays,
+                                        note = note,
+                                        language = language
+                                    )
                                 }
                             )
                         }
@@ -740,7 +773,8 @@ private fun AuthenticatedShell(
                                 onTakeFollowUpScan = { parentScan ->
                                     viewModel.startFollowUpScan(parentScan)
                                     navigateTab(ROUTE_SCAN)
-                                }
+                                },
+                                activeRemindersByScanId = activeRemindersByScanId
                             )
                         }
                         composable(ROUTE_FARMS_GUIDE) {
@@ -750,7 +784,9 @@ private fun AuthenticatedShell(
                                 isOnline = isOnline,
                                 farmsState = farmsState,
                                 onSaveFarm = viewModel::saveFarm,
-                                onDeleteFarm = viewModel::deleteFarm
+                                onDeleteFarm = viewModel::deleteFarm,
+                                diseaseGuides = diseaseGuides,
+                                cachedNearbyAgro = cachedNearbyAgro
                             )
                         }
                     }
@@ -758,6 +794,41 @@ private fun AuthenticatedShell(
             }
             }
         }
+    }
+
+    if (showHomeReminderPicker) {
+        QuickReminderScanPickerDialog(
+            scans = allScans,
+            strings = strings,
+            language = language,
+            onDismiss = { showHomeReminderPicker = false },
+            onSelectScan = { chosen ->
+                showHomeReminderPicker = false
+                homeReminderTargetScan = chosen
+            }
+        )
+    }
+
+    val homeReminderScan = homeReminderTargetScan
+    if (homeReminderScan != null) {
+        SetCareReminderDialog(
+            scan = homeReminderScan,
+            strings = strings,
+            language = language,
+            isOnline = isOnline,
+            onDismiss = { homeReminderTargetScan = null },
+            onConfirm = { triggerAtMs, repeatRule, customDays, note ->
+                viewModel.scheduleCareReminder(
+                    scan = homeReminderScan,
+                    triggerAtEpochMs = triggerAtMs,
+                    repeatRule = repeatRule,
+                    customIntervalDays = customDays,
+                    note = note,
+                    language = language
+                )
+                homeReminderTargetScan = null
+            }
+        )
     }
 
     if (showSignOutConfirm) {
