@@ -1,7 +1,9 @@
 package com.example.data.offline
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Base64
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +16,36 @@ object ScanImageCodec {
     private const val CACHE_MAX_ENTRIES = 24
 
     private val decodedCache = object : LruCache<String, Bitmap>(CACHE_MAX_ENTRIES) {}
+
+    suspend fun decodeDownsampledBitmapFromUri(
+        context: Context,
+        uri: Uri,
+        maxDimPx: Int = 1200
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            val bounds = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { opts ->
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
+            } ?: return@withContext null
+
+            val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+            if (maxSide <= 0) return@withContext null
+            var sampleSize = 1
+            while (maxSide / sampleSize > maxDimPx) {
+                sampleSize *= 2
+            }
+            context.contentResolver.openInputStream(uri)?.use { decodeStream ->
+                BitmapFactory.decodeStream(
+                    decodeStream,
+                    null,
+                    BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                )
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     fun encodeToBase64(bitmap: Bitmap): String? {
         return try {

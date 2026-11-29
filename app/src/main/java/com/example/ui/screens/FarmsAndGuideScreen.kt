@@ -117,7 +117,7 @@ fun FarmsAndGuideScreen(
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Segmented Switch Header

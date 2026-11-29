@@ -360,6 +360,7 @@ private fun AuthenticatedShell(
     val followUpParentScan by viewModel.followUpParentScan.collectAsStateWithLifecycle()
     val diagnosisState by viewModel.diagnosisState.collectAsStateWithLifecycle()
     val followUpState by viewModel.followUpState.collectAsStateWithLifecycle()
+    val beforeAfterState by viewModel.beforeAfterState.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
@@ -737,7 +738,13 @@ private fun AuthenticatedShell(
                                         note = note,
                                         language = language
                                     )
-                                }
+                                },
+                                beforeAfterState = beforeAfterState,
+                                onSyncBeforeAfter = viewModel::syncBeforeAfterForScan,
+                                onSelectAfterPhotoUri = { scan, uri ->
+                                    viewModel.uploadActualAfterPhotoFromUri(context, uri, scan, language)
+                                },
+                                onRemoveAfterPhoto = viewModel::removeActualAfterPhoto
                             )
                         }
                         composable(ROUTE_HISTORY) {
@@ -777,7 +784,13 @@ private fun AuthenticatedShell(
                                     viewModel.startFollowUpScan(parentScan)
                                     navigateTab(ROUTE_SCAN)
                                 },
-                                activeRemindersByScanId = activeRemindersByScanId
+                                activeRemindersByScanId = activeRemindersByScanId,
+                                beforeAfterState = beforeAfterState,
+                                onSyncBeforeAfter = viewModel::syncBeforeAfterForScan,
+                                onSelectAfterPhotoUri = { scan, uri ->
+                                    viewModel.uploadActualAfterPhotoFromUri(context, uri, scan, language)
+                                },
+                                onRemoveAfterPhoto = viewModel::removeActualAfterPhoto
                             )
                         }
                         composable(ROUTE_FARMS_GUIDE) {

@@ -2,7 +2,10 @@ package com.example.ui.viewmodel
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.DiseaseGuideDao
@@ -89,6 +92,20 @@ sealed interface FollowUpUiState {
     data class Done(val question: String, val answer: String) : FollowUpUiState
     data class Error(val message: String) : FollowUpUiState
 }
+
+data class BeforeAfterUiState(
+    val activeScanId: String = "",
+    val originalImage: ImageBitmap? = null,
+    val expectedAfterImage: ImageBitmap? = null,
+    val actualAfterImage: ImageBitmap? = null,
+    val recoveryProbability: Int? = null,
+    val comparisonSummary: String? = null,
+    val observedDifferences: List<String> = emptyList(),
+    val isGeneratingExpected: Boolean = false,
+    val isComparingActual: Boolean = false,
+    val errorMessage: String? = null,
+    val hasRemovedAfter: Boolean = false
+)
 
 class MainViewModel(
     private val repository: FarmAndScanRepository,
@@ -210,6 +227,9 @@ class MainViewModel(
     private val _followUpState = MutableStateFlow<FollowUpUiState>(FollowUpUiState.Idle)
     val followUpState: StateFlow<FollowUpUiState> = _followUpState.asStateFlow()
 
+    private val _beforeAfterState = MutableStateFlow(BeforeAfterUiState())
+    val beforeAfterState: StateFlow<BeforeAfterUiState> = _beforeAfterState.asStateFlow()
+
     private val _actionError = MutableStateFlow<String?>(null)
     val actionError: StateFlow<String?> = _actionError.asStateFlow()
 
@@ -223,9 +243,13 @@ class MainViewModel(
     private val syncSignal = Channel<Long>(Channel.CONFLATED)
     private var knownPendingIds: Set<String> = pendingScans.value.mapTo(HashSet()) { it.id }
     private var lastOfflineBitmap: Bitmap? = null
+    private var activeOriginalBitmap: Bitmap? = null
+    private var activeActualAfterBitmap: Bitmap? = null
     private var analyzeJob: Job? = null
     private var followUpJob: Job? = null
     private var retrySyncJob: Job? = null
+    private var beforeAfterLoadJob: Job? = null
+    private var beforeAfterCompareJob: Job? = null
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -286,6 +310,8 @@ class MainViewModel(
         super.onCleared()
         analyzeJob?.cancel()
         retrySyncJob?.cancel()
+        beforeAfterLoadJob?.cancel()
+        beforeAfterCompareJob?.cancel()
         syncSignal.close()
         networkMonitor.unregister()
     }
@@ -359,6 +385,242 @@ class MainViewModel(
 
     fun clearFollowUpParent() {
         _followUpParentScan.value = null
+    }
+
+    private fun beforeAfterScanKey(scan: ScanRecord): String =
+        scan.id.takeIf { it.isNotBlank() } ?: "unsaved_${scan.cropType}_${scan.diseaseName}"
+
+    fun syncBeforeAfterForScan(scan: ScanRecord?, linkedFollowUp: ScanRecord?) {
+        if (scan == null) {
+            beforeAfterLoadJob?.cancel()
+            beforeAfterCompareJob?.cancel()
+            activeOriginalBitmap = null
+            activeActualAfterBitmap = null
+            _beforeAfterState.value = BeforeAfterUiState()
+            return
+        }
+
+        val scanKey = beforeAfterScanKey(scan)
+        val current = _beforeAfterState.value
+
+        if (current.activeScanId == scanKey) {
+            // Preserve user's active uploaded/removed After image without resetting state.
+            if (current.originalImage == null && !scan.imageBase64.isNullOrBlank()) {
+                viewModelScope.launch {
+                    val bmp = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+                    if (bmp != null && _beforeAfterState.value.activeScanId == scanKey) {
+                        activeOriginalBitmap = bmp
+                        _beforeAfterState.value = _beforeAfterState.value.copy(
+                            originalImage = bmp.asImageBitmap()
+                        )
+                    }
+                }
+            }
+            if (!current.hasRemovedAfter &&
+                current.actualAfterImage == null &&
+                !linkedFollowUp?.imageBase64.isNullOrBlank()
+            ) {
+                viewModelScope.launch {
+                    val afterBmp = ScanImageCodec.decodeFromBase64Async(linkedFollowUp?.imageBase64)
+                    if (afterBmp != null &&
+                        _beforeAfterState.value.activeScanId == scanKey &&
+                        !_beforeAfterState.value.hasRemovedAfter &&
+                        _beforeAfterState.value.actualAfterImage == null
+                    ) {
+                        activeActualAfterBitmap = afterBmp
+                        _beforeAfterState.value = _beforeAfterState.value.copy(
+                            actualAfterImage = afterBmp.asImageBitmap(),
+                            recoveryProbability = (linkedFollowUp?.recoveryProbability ?: scan.recoveryProbability)?.toInt(),
+                            comparisonSummary = linkedFollowUp?.summary?.takeIf { it.isNotBlank() }
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        beforeAfterLoadJob?.cancel()
+        beforeAfterCompareJob?.cancel()
+        activeOriginalBitmap = null
+        activeActualAfterBitmap = null
+        _beforeAfterState.value = BeforeAfterUiState(
+            activeScanId = scanKey,
+            recoveryProbability = (linkedFollowUp?.recoveryProbability ?: scan.recoveryProbability)?.toInt(),
+            comparisonSummary = linkedFollowUp?.summary?.takeIf { it.isNotBlank() }
+        )
+
+        beforeAfterLoadJob = viewModelScope.launch {
+            val origBmp = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+            val afterBmp = linkedFollowUp?.imageBase64?.let { ScanImageCodec.decodeFromBase64Async(it) }
+            if (_beforeAfterState.value.activeScanId != scanKey) return@launch
+            activeOriginalBitmap = origBmp
+            activeActualAfterBitmap = afterBmp
+            _beforeAfterState.value = _beforeAfterState.value.copy(
+                originalImage = origBmp?.asImageBitmap(),
+                actualAfterImage = afterBmp?.asImageBitmap()
+            )
+        }
+    }
+
+    fun uploadActualAfterPhotoFromUri(
+        context: Context,
+        uri: Uri,
+        scan: ScanRecord,
+        language: AppLanguage
+    ) {
+        val scanKey = beforeAfterScanKey(scan)
+        val strings = stringsFor(language)
+        beforeAfterCompareJob?.cancel()
+        viewModelScope.launch {
+            val decoded = ScanImageCodec.decodeDownsampledBitmapFromUri(context, uri, maxDimPx = 1200)
+            if (decoded == null) {
+                if (_beforeAfterState.value.activeScanId == scanKey || _beforeAfterState.value.activeScanId.isBlank()) {
+                    _beforeAfterState.value = _beforeAfterState.value.copy(
+                        activeScanId = scanKey,
+                        isComparingActual = false,
+                        errorMessage = strings.beforeAfterLoadError
+                    )
+                }
+                return@launch
+            }
+            applyActualAfterBitmap(decoded, scan, language)
+        }
+    }
+
+    fun applyActualAfterBitmap(
+        bitmap: Bitmap,
+        scan: ScanRecord,
+        language: AppLanguage
+    ) {
+        val scanKey = beforeAfterScanKey(scan)
+        val strings = stringsFor(language)
+        beforeAfterCompareJob?.cancel()
+
+        beforeAfterCompareJob = viewModelScope.launch {
+            val afterImageBitmap = withContext(Dispatchers.Default) {
+                bitmap.asImageBitmap()
+            }
+            activeActualAfterBitmap = bitmap
+            val existingOrig = activeOriginalBitmap ?: ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+                ?.also { activeOriginalBitmap = it }
+            val origImageBitmap = _beforeAfterState.value.originalImage ?: existingOrig?.asImageBitmap()
+
+            _beforeAfterState.value = _beforeAfterState.value.copy(
+                activeScanId = scanKey,
+                originalImage = origImageBitmap,
+                actualAfterImage = afterImageBitmap,
+                hasRemovedAfter = false,
+                errorMessage = null,
+                observedDifferences = emptyList(),
+                comparisonSummary = null
+            )
+
+            // Only run recovery probability calculation when BOTH original + actualAfter exist and device is online.
+            if (existingOrig == null) {
+                _beforeAfterState.value = _beforeAfterState.value.copy(
+                    isComparingActual = false,
+                    errorMessage = strings.beforeAfterNoOriginalHint
+                )
+                return@launch
+            }
+
+            if (!networkMonitor.refresh()) {
+                _beforeAfterState.value = _beforeAfterState.value.copy(
+                    isComparingActual = false,
+                    errorMessage = strings.beforeAfterOfflineCompareHint
+                )
+                return@launch
+            }
+
+            _beforeAfterState.value = _beforeAfterState.value.copy(
+                isComparingActual = true,
+                errorMessage = null
+            )
+
+            val result = aiRepository.compareBeforeAfterImages(
+                originalBitmap = existingOrig,
+                actualAfterBitmap = bitmap,
+                scan = scan,
+                language = language
+            )
+            if (_beforeAfterState.value.activeScanId != scanKey ||
+                _beforeAfterState.value.hasRemovedAfter
+            ) {
+                return@launch
+            }
+
+            result.fold(
+                onSuccess = { cmp ->
+                    _beforeAfterState.value = _beforeAfterState.value.copy(
+                        recoveryProbability = cmp.recoveryProbability,
+                        comparisonSummary = cmp.comparisonSummary,
+                        observedDifferences = cmp.observedDifferences,
+                        isComparingActual = false,
+                        errorMessage = null
+                    )
+                    if (scan.id.isNotBlank()) {
+                        launch(Dispatchers.IO) {
+                            val encodedAfter = ScanImageCodec.encodeToBase64(bitmap)
+                            val followUpStatus = when {
+                                cmp.recoveryProbability >= 80 -> "HEALTHY"
+                                cmp.recoveryProbability >= 50 -> "MILD"
+                                else -> "SEVERE"
+                            }
+                            val followUpRecord = ScanRecord(
+                                userId = currentUserId,
+                                cropType = scan.cropType,
+                                cropDisplayName = scan.cropDisplayName,
+                                cropVariety = scan.cropVariety,
+                                farmId = scan.farmId,
+                                farmName = scan.farmName,
+                                imageBase64 = encodedAfter,
+                                locationLabel = scan.locationLabel,
+                                latitude = scan.latitude,
+                                longitude = scan.longitude,
+                                diseaseName = scan.diseaseName,
+                                scientificName = scan.scientificName,
+                                healthStatus = followUpStatus,
+                                confidencePercent = 85L,
+                                recoveryProbability = cmp.recoveryProbability.toLong(),
+                                parentScanId = scan.id,
+                                summary = cmp.comparisonSummary,
+                                symptoms = cmp.observedDifferences,
+                                immediateActions = scan.immediateActions,
+                                preventionTips = scan.preventionTips,
+                                languageCode = language.code
+                            )
+                            val saved = repository.saveScan(currentUserId, followUpRecord).getOrNull()
+                            if (saved != null && saved.id.isNotBlank()) {
+                                repository.linkFollowUpScan(currentUserId, scan.id, saved.id)
+                            }
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    _beforeAfterState.value = _beforeAfterState.value.copy(
+                        isComparingActual = false,
+                        errorMessage = err.localizedMessage ?: strings.errorGeneric
+                    )
+                }
+            )
+        }
+    }
+
+    fun removeActualAfterPhoto(scan: ScanRecord) {
+        val scanKey = beforeAfterScanKey(scan)
+        beforeAfterCompareJob?.cancel()
+        activeActualAfterBitmap = null
+        val current = _beforeAfterState.value
+        _beforeAfterState.value = current.copy(
+            activeScanId = scanKey,
+            actualAfterImage = null,
+            hasRemovedAfter = true,
+            isComparingActual = false,
+            recoveryProbability = null,
+            comparisonSummary = null,
+            observedDifferences = emptyList(),
+            errorMessage = null
+        )
     }
 
     fun markTreatmentStarted(scan: ScanRecord, language: AppLanguage) {

@@ -289,22 +289,29 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `offline analyzer calculates leaf curl wilting confidence and boosts via questionnaire`() = runBlocking {
+    fun `offline analyzer returns single top disease enforces 45pct threshold and boosts via questionnaire`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val analyzer = OfflineCropAnalyzer(context)
         val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         for (y in 0 until 64) {
             for (x in 0 until 64) {
-                // Dull olive droop + mild dark edges to keep initial confidence < 70%
-                val color = if (x % 3 == 0) Color.rgb(65, 72, 48) else Color.rgb(90, 96, 75)
+                // Dull olive-gray drooping foliage (no black lesions or bright yellow) -> < 45% confidence
+                val color = if (x % 3 == 0) Color.rgb(74, 82, 62) else Color.rgb(88, 98, 72)
                 bitmap.setPixel(x, y, color)
             }
         }
 
         val initial = analyzer.analyze(bitmap, CropType.CHILI)
+        assertEquals(1, initial.matchedGuides.size)
         assertNotNull(initial.primaryMatch)
-        assertTrue(initial.alternativeMatches.isNotEmpty())
-        assertTrue(initial.confidencePercent in 32..95)
+        assertNotNull(initial.primaryDiagnosis)
+        val diag = initial.primaryDiagnosis!!
+        assertTrue(diag.possibleCauseEn.isNotBlank())
+        assertTrue(diag.possibleCauseBn.isNotBlank())
+        assertTrue(diag.preventionTipsEn.isNotBlank())
+        assertTrue(diag.alternativeDiseasesEn.size <= 2)
+        assertTrue("Expected < 45% for ambiguous dull photo, got ${initial.confidencePercent}", initial.confidencePercent < 45)
+        assertTrue(initial.needsQuestionnaire)
         assertTrue(initial.leafCurlScorePct >= 0)
         assertTrue(initial.wiltingRiskPct > 0)
 
@@ -312,13 +319,38 @@ class ExampleRobolectricTest {
             initial,
             com.example.data.offline.OfflineSymptomAnswers(
                 leafCurl = com.example.data.offline.SymptomAnswer.YES,
-                wilting = com.example.data.offline.SymptomAnswer.YES
+                wilting = com.example.data.offline.SymptomAnswer.YES,
+                yellowing = com.example.data.offline.SymptomAnswer.YES
             )
         )
+        assertEquals(1, answered.matchedGuides.size)
         assertTrue(answered.confidencePercent > initial.confidencePercent)
+        assertTrue(answered.confidencePercent >= 45)
+        assertFalse(answered.needsQuestionnaire)
 
         val autoSuggested = analyzer.analyze(bitmap, CropType.AUTO, farmerNotes = "rice blast")
         assertEquals(CropType.RICE, autoSuggested.detectedCategorySuggestion)
+    }
+
+    @Test
+    fun `beforeAfterState defaults and guide possibleCause fallbacks are consistent`() {
+        val state = com.example.ui.viewmodel.BeforeAfterUiState()
+        assertEquals(null, state.originalImage)
+        assertEquals(null, state.expectedAfterImage)
+        assertEquals(null, state.actualAfterImage)
+        assertEquals(null, state.recoveryProbability)
+        assertFalse(state.isGeneratingExpected)
+        assertFalse(state.isComparingActual)
+        assertFalse(state.hasRemovedAfter)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val entries = com.example.data.offline.DiseaseKnowledgeCatalog.loadEntries(context)
+        assertTrue(entries.all {
+            it.resolvedPossibleCause(AppLanguage.ENGLISH).isNotBlank() &&
+                it.resolvedPossibleCause(AppLanguage.BANGLA).isNotBlank() &&
+                it.resolvedPrevention(AppLanguage.ENGLISH).isNotBlank() &&
+                it.resolvedPrevention(AppLanguage.BANGLA).isNotBlank()
+        })
     }
 
     @Test

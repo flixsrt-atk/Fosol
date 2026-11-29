@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +68,7 @@ import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
 import com.example.ui.components.SampledDrawableImage
 import com.example.ui.components.SetCareReminderDialog
+import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
 
@@ -94,12 +97,28 @@ fun HistoryScreen(
     onScheduleReminder: (ScanRecord, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
     onTakeFollowUpScan: (ScanRecord) -> Unit = {},
     activeRemindersByScanId: Map<String, CareReminder> = emptyMap(),
+    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
+    onSyncBeforeAfter: (ScanRecord?, ScanRecord?) -> Unit = { _, _ -> },
+    onSelectAfterPhotoUri: (ScanRecord, Uri) -> Unit = { _, _ -> },
+    onRemoveAfterPhoto: (ScanRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     var deleteCandidateId by remember { mutableStateOf<String?>(null) }
     var reminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
+
+    val allScans = (scansState as? UiState.Success)?.data.orEmpty()
+    val resolvedFollowUpForSelected = selectedScan?.let { sel ->
+        sel.lastFollowUpScanId?.let { fId ->
+            allScans.firstOrNull { it.id == fId }
+        } ?: allScans.firstOrNull {
+            sel.id.isNotBlank() && it.parentScanId == sel.id
+        }
+    }
+    LaunchedEffect(selectedScan?.id, resolvedFollowUpForSelected?.id) {
+        onSyncBeforeAfter(selectedScan, resolvedFollowUpForSelected)
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -125,7 +144,7 @@ fun HistoryScreen(
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -289,13 +308,15 @@ fun HistoryScreen(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { onSelectScan(null) },
-            sheetState = sheetState
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -320,12 +341,7 @@ fun HistoryScreen(
                     }
                 }
 
-                val allScans = (scansState as? UiState.Success)?.data.orEmpty()
-                val followUpScan = selectedScan.lastFollowUpScanId?.let { fId ->
-                    allScans.firstOrNull { it.id == fId }
-                } ?: allScans.firstOrNull {
-                    selectedScan.id.isNotBlank() && it.parentScanId == selectedScan.id
-                }
+                val followUpScan = resolvedFollowUpForSelected
 
                 DiagnosisDetailContent(
                     scan = selectedScan,
@@ -335,6 +351,9 @@ fun HistoryScreen(
                     followUpState = followUpState,
                     onAskFollowUp = { q -> onAskFollowUp(selectedScan, q) },
                     followUpScan = followUpScan,
+                    beforeAfterState = beforeAfterState,
+                    onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(selectedScan, uri) },
+                    onRemoveAfterPhoto = { onRemoveAfterPhoto(selectedScan) },
                     onSetReminderClick = {
                         ensureNotificationPrompt()
                         reminderTargetScan = selectedScan

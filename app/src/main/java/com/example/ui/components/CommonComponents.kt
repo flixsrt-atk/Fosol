@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -107,6 +108,7 @@ import com.example.ui.theme.offlineBannerColors
 import com.example.ui.theme.statusHealthyColors
 import com.example.ui.theme.statusMildColors
 import com.example.ui.theme.statusSevereColors
+import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -751,8 +753,62 @@ fun OfflinePreliminaryCard(
                 }
             }
         } else {
+            if (report.isLowConfidence) {
+                Surface(
+                    color = severeColors.container,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, severeColors.content.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offline_low_confidence_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = severeColors.content,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = strings.offlineLowConfidenceBanner,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = severeColors.content
+                        )
+                    }
+                }
+            }
+
+            val diagnosis = report.primaryDiagnosis
             val primary = report.primaryMatch
-            if (primary != null) {
+            if (diagnosis != null || primary != null) {
+                val diseaseTitle = diagnosis?.let { if (isBn) it.diseaseNameBn else it.diseaseNameEn }
+                    ?: primary!!.let { if (isBn) it.titleBn else it.titleEn }
+                val sciName = diagnosis?.scientificName ?: primary?.scientificName.orEmpty()
+                val status = diagnosis?.healthStatus ?: primary!!.severity
+                val confidencePct = diagnosis?.confidencePercent ?: report.confidencePercent
+                val possibleCause = diagnosis?.let { if (isBn) it.possibleCauseBn else it.possibleCauseEn }
+                    ?: primary!!.resolvedPossibleCause(language)
+                val symptoms = diagnosis?.let { if (isBn) it.symptomsBn else it.symptomsEn }
+                    ?: primary!!.let { if (isBn) it.symptomsBn else it.symptomsEn }
+                val actions = diagnosis?.let { if (isBn) it.immediateActionsBn else it.immediateActionsEn }
+                    ?: primary!!.let { if (isBn) it.immediateActionsBn else it.immediateActionsEn }
+                val prevention = diagnosis?.let { if (isBn) it.preventionTipsBn else it.preventionTipsEn }
+                    ?: primary!!.resolvedPrevention(language)
+                val alsoPossible = diagnosis?.let {
+                    if (isBn) it.alternativeDiseasesBn else it.alternativeDiseasesEn
+                }.orEmpty()
+
+                val confColors = when {
+                    confidencePct >= 70 -> healthyColors
+                    confidencePct >= 45 -> mildColors
+                    else -> severeColors
+                }
+
                 Card(
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -777,28 +833,85 @@ fun OfflinePreliminaryCard(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
-                            HealthStatusBadge(status = primary.severity, strings = strings)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = confColors.container,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.testTag("offline_primary_confidence_badge")
+                                ) {
+                                    Text(
+                                        text = "$confidencePct%",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = confColors.content,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                HealthStatusBadge(status = status, strings = strings)
+                            }
                         }
+
                         Text(
-                            text = if (isBn) primary.titleBn else primary.titleEn,
+                            text = diseaseTitle,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("offline_primary_disease_name")
                         )
-                        if (primary.scientificName.isNotBlank()) {
+
+                        if (sciName.isNotBlank()) {
                             Text(
-                                text = primary.scientificName,
+                                text = sciName,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = PlusJakartaFontFamily),
                                 fontStyle = FontStyle.Italic,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(
-                            text = if (isBn) primary.symptomsBn else primary.symptomsEn,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val actions = if (isBn) primary.immediateActionsBn else primary.immediateActionsEn
+
+                        if (possibleCause.isNotBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("offline_possible_cause_section")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = strings.offlinePossibleCauseLabel,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = possibleCause,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+
+                        if (symptoms.isNotBlank()) {
+                            Text(
+                                text = strings.resultSymptomsTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = symptoms,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
                         if (actions.isNotEmpty()) {
                             Text(
                                 text = strings.offlineImmediateActionsLabel,
@@ -813,18 +926,46 @@ fun OfflinePreliminaryCard(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                        } else {
+                        }
+
+                        if (prevention.isNotBlank()) {
                             Text(
-                                text = if (isBn) primary.controlBn else primary.controlEn,
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = strings.resultPreventionTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            Text(
+                                text = prevention,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (alsoPossible.isNotEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("offline_also_possible_note")
+                            ) {
+                                Text(
+                                    text = String.format(
+                                        strings.offlineAlsoPossibleFmt,
+                                        alsoPossible.joinToString(", ")
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            if (report.needsQuestionnaire) {
+            if (report.needsQuestionnaire || report.symptomAnswers.answeredCount > 0) {
                 OfflineQuestionnaireCard(
                     answers = report.symptomAnswers,
                     strings = strings,
@@ -862,22 +1003,6 @@ fun OfflinePreliminaryCard(
                             )
                         }
                     }
-                }
-            }
-
-            val alternatives = report.alternativeMatches
-            if (alternatives.isNotEmpty()) {
-                Text(
-                    text = strings.offlineAlternativeMatchesTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                alternatives.forEach { entry ->
-                    DiseaseGuideCard(
-                        entry = entry,
-                        language = language,
-                        strings = strings
-                    )
                 }
             }
         }
@@ -968,6 +1093,13 @@ private fun OfflineQuestionnaireCard(
             )
 
             QuestionRow(
+                question = strings.offlineQuestionYellowing,
+                selected = answers.yellowing,
+                strings = strings,
+                tagPrefix = "q_yellowing",
+                onSelect = { onUpdateAnswers(answers.copy(yellowing = it)) }
+            )
+            QuestionRow(
                 question = strings.offlineQuestionDarkSpots,
                 selected = answers.darkSpots,
                 strings = strings,
@@ -975,18 +1107,18 @@ private fun OfflineQuestionnaireCard(
                 onSelect = { onUpdateAnswers(answers.copy(darkSpots = it)) }
             )
             QuestionRow(
-                question = strings.offlineQuestionLeafCurl,
-                selected = answers.leafCurl,
-                strings = strings,
-                tagPrefix = "q_leaf_curl",
-                onSelect = { onUpdateAnswers(answers.copy(leafCurl = it)) }
-            )
-            QuestionRow(
                 question = strings.offlineQuestionWhiteCoating,
                 selected = answers.whiteCoating,
                 strings = strings,
                 tagPrefix = "q_white_coating",
                 onSelect = { onUpdateAnswers(answers.copy(whiteCoating = it)) }
+            )
+            QuestionRow(
+                question = strings.offlineQuestionLeafCurl,
+                selected = answers.leafCurl,
+                strings = strings,
+                tagPrefix = "q_leaf_curl",
+                onSelect = { onUpdateAnswers(answers.copy(leafCurl = it)) }
             )
             QuestionRow(
                 question = strings.offlineQuestionWilting,
@@ -1169,6 +1301,9 @@ fun DiagnosisDetailContent(
     followUpState: FollowUpUiState = FollowUpUiState.Idle,
     onAskFollowUp: ((String) -> Unit)? = null,
     followUpScan: ScanRecord? = null,
+    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
+    onSelectAfterPhotoUri: ((Uri) -> Unit)? = null,
+    onRemoveAfterPhoto: (() -> Unit)? = null,
     onSetReminderClick: (() -> Unit)? = null,
     onMarkTreatmentStarted: (() -> Unit)? = null,
     onTakeFollowUpScan: (() -> Unit)? = null,
@@ -1369,11 +1504,19 @@ fun DiagnosisDetailContent(
             )
         }
 
-        if (scan.recoveryProbability != null || followUpScan != null || (onTakeFollowUpScan != null && scan.id.isNotBlank())) {
+        if (scan.recoveryProbability != null ||
+            followUpScan != null ||
+            onSelectAfterPhotoUri != null ||
+            beforeAfterState.actualAfterImage != null ||
+            (onTakeFollowUpScan != null && scan.id.isNotBlank())
+        ) {
             BeforeAfterRecoveryCard(
                 scan = scan,
                 followUpScan = followUpScan,
+                beforeAfterState = beforeAfterState,
                 strings = strings,
+                onSelectAfterPhotoUri = onSelectAfterPhotoUri,
+                onRemoveAfterPhoto = onRemoveAfterPhoto,
                 onTakeFollowUpScan = onTakeFollowUpScan,
                 onOpenFollowUpScan = onOpenFollowUpScan
             )

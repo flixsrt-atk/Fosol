@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,12 +33,16 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Snooze
@@ -44,6 +52,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
@@ -61,25 +71,31 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.example.data.model.CareReminder
 import com.example.data.model.ReminderStatus
 import com.example.data.model.RepeatRule
@@ -92,6 +108,11 @@ import com.example.ui.theme.statusHealthyColors
 import com.example.ui.theme.statusMildColors
 import com.example.ui.theme.statusSevereColors
 import com.example.ui.theme.treatedBadgeColors
+import com.example.ui.viewmodel.BeforeAfterUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -209,16 +230,32 @@ fun DiagnosisQuickActionsRow(
     }
 }
 
+private enum class BeforeAfterMode {
+    ACTUAL_AFTER,
+    EXPECTED_AFTER
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BeforeAfterRecoveryCard(
     scan: ScanRecord,
     followUpScan: ScanRecord?,
+    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
     strings: UiStrings,
-    onTakeFollowUpScan: (() -> Unit)?,
-    onOpenFollowUpScan: ((ScanRecord) -> Unit)?,
+    onSelectAfterPhotoUri: ((Uri) -> Unit)? = null,
+    onRemoveAfterPhoto: (() -> Unit)? = null,
+    onTakeFollowUpScan: (() -> Unit)? = null,
+    onOpenFollowUpScan: ((ScanRecord) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val beforeBitmap by produceState(
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var selectedMode by rememberSaveable(scan.id) { mutableStateOf(BeforeAfterMode.ACTUAL_AFTER) }
+    var showPhotoSourceSheet by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var localMediaError by remember { mutableStateOf<String?>(null) }
+
+    val beforeFallbackBitmap by produceState(
         initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
         key1 = scan.imageBase64
     ) {
@@ -226,7 +263,7 @@ fun BeforeAfterRecoveryCard(
             value = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
         }
     }
-    val afterBitmap by produceState(
+    val afterFallbackBitmap by produceState(
         initialValue = ScanImageCodec.getCachedBitmap(followUpScan?.imageBase64),
         key1 = followUpScan?.imageBase64
     ) {
@@ -234,6 +271,54 @@ fun BeforeAfterRecoveryCard(
         if (value == null && !raw.isNullOrBlank()) {
             value = ScanImageCodec.decodeFromBase64Async(raw)
         }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            localMediaError = null
+            onSelectAfterPhotoUri?.invoke(uri)
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        if (success && uri != null) {
+            localMediaError = null
+            onSelectAfterPhotoUri?.invoke(uri)
+        }
+    }
+
+    fun launchAfterCamera() {
+        coroutineScope.launch {
+            try {
+                val uri = withContext(Dispatchers.IO) {
+                    val scanDir = File(context.cacheDir, "scans").apply { mkdirs() }
+                    val photoFile = File(scanDir, "after_photo_${System.currentTimeMillis()}.jpg")
+                    FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        photoFile
+                    )
+                }
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
+            } catch (_: Exception) {
+                localMediaError = strings.cameraUnavailable
+            }
+        }
+    }
+
+    val resolvedBeforeImage = beforeAfterState.originalImage ?: beforeFallbackBitmap?.asImageBitmap()
+    val resolvedActualAfterImage = beforeAfterState.actualAfterImage
+        ?: if (!beforeAfterState.hasRemovedAfter) afterFallbackBitmap?.asImageBitmap() else null
+    val resolvedRecoveryPct = when {
+        beforeAfterState.hasRemovedAfter && beforeAfterState.actualAfterImage == null -> null
+        beforeAfterState.recoveryProbability != null -> beforeAfterState.recoveryProbability.coerceIn(0, 100)
+        else -> (followUpScan?.recoveryProbability ?: scan.recoveryProbability)?.toInt()?.coerceIn(0, 100)
     }
 
     Card(
@@ -267,189 +352,401 @@ fun BeforeAfterRecoveryCard(
                 )
             }
 
-            val recoveryPct = scan.recoveryProbability?.toInt()?.coerceIn(0, 100)
-            if (recoveryPct != null) {
-                val healthyColors = statusHealthyColors()
-                val mildColors = statusMildColors()
-                val severeColors = statusSevereColors()
-                val barColor = when {
-                    recoveryPct >= 80 -> healthyColors.content
-                    recoveryPct >= 50 -> mildColors.content
-                    else -> severeColors.content
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.recoveryProbabilityLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            // Clear Mode Separation: Mode B (Actual After user follow-up) vs Mode A (Expected After AI)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = selectedMode == BeforeAfterMode.ACTUAL_AFTER,
+                    onClick = { selectedMode = BeforeAfterMode.ACTUAL_AFTER },
+                    label = { Text(strings.beforeAfterModeActual) },
+                    modifier = Modifier.testTag("before_after_mode_actual")
+                )
+                FilterChip(
+                    selected = selectedMode == BeforeAfterMode.EXPECTED_AFTER,
+                    onClick = { selectedMode = BeforeAfterMode.EXPECTED_AFTER },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Text(
-                            text = "$recoveryPct%",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = PlusJakartaFontFamily),
-                            fontWeight = FontWeight.Bold,
-                            color = barColor
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { recoveryPct / 100f },
-                        color = barColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(9.dp)
-                            .clip(RoundedCornerShape(50))
-                    )
-                }
+                    },
+                    label = { Text(strings.beforeAfterModeExpected) },
+                    modifier = Modifier.testTag("before_after_mode_expected")
+                )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Before photo column
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = strings.beforeLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    val beforeImg = beforeBitmap
-                    if (beforeImg != null) {
-                        Image(
-                            bitmap = beforeImg.asImageBitmap(),
-                            contentDescription = strings.beforeLabel,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(132.dp)
-                                .clip(RoundedCornerShape(16.dp))
+            if (selectedMode == BeforeAfterMode.EXPECTED_AFTER) {
+                if (beforeAfterState.isGeneratingExpected) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = strings.loading,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(132.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                            contentAlignment = Alignment.Center
+                    }
+                } else if (beforeAfterState.expectedAfterImage != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        BeforeSlotColumn(
+                            label = strings.beforeLabel,
+                            beforeImage = resolvedBeforeImage,
+                            cropIcon = cropIconFor(scan.cropEnum()),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = cropIconFor(scan.cropEnum()),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(32.dp)
+                            Text(
+                                text = strings.beforeAfterModeExpected,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Image(
+                                bitmap = beforeAfterState.expectedAfterImage,
+                                contentDescription = strings.beforeAfterModeExpected,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(136.dp)
+                                    .clip(RoundedCornerShape(16.dp))
                             )
                         }
                     }
-                }
-
-                // Follow-Up photo column
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = strings.afterFollowUpLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (followUpScan != null) {
-                        val afterImg = afterBitmap
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(132.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .then(
-                                    if (onOpenFollowUpScan != null) {
-                                        Modifier.clickable { onOpenFollowUpScan(followUpScan) }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .testTag("followup_scan_preview_card")
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("before_after_expected_spark_notice")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                if (afterImg != null) {
-                                    Image(
-                                        bitmap = afterImg.asImageBitmap(),
-                                        contentDescription = strings.afterFollowUpLabel,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = strings.beforeAfterExpectedUnavailableSpark,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(
+                                onClick = { selectedMode = BeforeAfterMode.ACTUAL_AFTER },
+                                modifier = Modifier.align(Alignment.End)
+                            ) {
+                                Text(strings.beforeAfterModeActual)
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Mode B: Actual After (Before Original vs After User Uploaded Follow-Up)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BeforeSlotColumn(
+                        label = strings.beforeLabel,
+                        beforeImage = resolvedBeforeImage,
+                        cropIcon = cropIconFor(scan.cropEnum()),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    key(resolvedActualAfterImage) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = strings.afterFollowUpLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (resolvedActualAfterImage != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(136.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .then(
+                                            if (followUpScan != null &&
+                                                onOpenFollowUpScan != null &&
+                                                beforeAfterState.actualAfterImage == null
+                                            ) {
+                                                Modifier.clickable { onOpenFollowUpScan(followUpScan) }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .testTag("before_after_actual_image_box")
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        Image(
+                                            bitmap = resolvedActualAfterImage,
+                                            contentDescription = strings.afterFollowUpLabel,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        if (onRemoveAfterPhoto != null) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                                                shape = RoundedCornerShape(50),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(6.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .minimumInteractiveComponentSize()
+                                                    .clickable(onClick = onRemoveAfterPhoto)
+                                                    .testTag("before_after_remove_photo_button")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = strings.beforeAfterRemovePhotoBtn,
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = strings.beforeAfterRemovePhotoBtn,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.error,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (followUpScan != null && beforeAfterState.actualAfterImage == null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(6.dp)
+                                            ) {
+                                                HealthStatusBadge(
+                                                    status = followUpScan.statusEnum(),
+                                                    strings = strings
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (followUpScan != null &&
+                                    onOpenFollowUpScan != null &&
+                                    beforeAfterState.actualAfterImage == null
+                                ) {
+                                    Text(
+                                        text = strings.tapToViewFollowUpHint,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clickable { onOpenFollowUpScan(followUpScan) }
+                                            .padding(vertical = 2.dp)
                                     )
                                 }
-                                Box(
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                     modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(6.dp)
+                                        .fillMaxWidth()
+                                        .height(136.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable(enabled = onSelectAfterPhotoUri != null || onTakeFollowUpScan != null) {
+                                            if (onSelectAfterPhotoUri != null) {
+                                                showPhotoSourceSheet = true
+                                            } else {
+                                                onTakeFollowUpScan?.invoke()
+                                            }
+                                        }
+                                        .testTag("before_after_add_photo_button")
                                 ) {
-                                    HealthStatusBadge(
-                                        status = followUpScan.statusEnum(),
-                                        strings = strings
-                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AddAPhoto,
+                                            contentDescription = strings.beforeAfterAddAfterHint,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = strings.beforeAfterAddPhotoBtn,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Text(
+                                            text = strings.noFollowUpYetDesc,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
-                        if (onOpenFollowUpScan != null) {
-                            Text(
-                                text = strings.tapToViewFollowUpHint,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clickable { onOpenFollowUpScan(followUpScan) }
-                                    .padding(vertical = 2.dp)
-                            )
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    }
+                }
+
+                if (beforeAfterState.isComparingActual) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("before_after_comparing_indicator")
+                    ) {
+                        LinearProgressIndicator(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(132.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .then(
-                                    if (onTakeFollowUpScan != null && scan.id.isNotBlank()) {
-                                        Modifier.clickable(onClick = onTakeFollowUpScan)
-                                    } else {
-                                        Modifier
-                                    }
-                                )
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50))
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = strings.beforeAfterComparingLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                val activeError = beforeAfterState.errorMessage ?: localMediaError
+                if (!activeError.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("before_after_error_banner")
+                    ) {
+                        Text(
+                            text = activeError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
+                if (resolvedRecoveryPct != null) {
+                    val healthyColors = statusHealthyColors()
+                    val mildColors = statusMildColors()
+                    val severeColors = statusSevereColors()
+                    val barColor = when {
+                        resolvedRecoveryPct >= 80 -> healthyColors.content
+                        resolvedRecoveryPct >= 50 -> mildColors.content
+                        else -> severeColors.content
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier.size(54.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AddAPhoto,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(26.dp)
+                                CircularProgressIndicator(
+                                    progress = { resolvedRecoveryPct / 100f },
+                                    color = barColor,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    strokeWidth = 5.dp,
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = strings.noFollowUpYetDesc,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "$resolvedRecoveryPct%",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlusJakartaFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    color = barColor
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "${strings.recoveryProbabilityLabel}: $resolvedRecoveryPct%",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                LinearProgressIndicator(
+                                    progress = { resolvedRecoveryPct / 100f },
+                                    color = barColor,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(50))
+                                )
+                            }
+                        }
+
+                        if (!beforeAfterState.comparisonSummary.isNullOrBlank()) {
+                            Text(
+                                text = beforeAfterState.comparisonSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (beforeAfterState.observedDifferences.isNotEmpty()) {
+                            Text(
+                                text = strings.beforeAfterDifferencesTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            beforeAfterState.observedDifferences.forEach { diff ->
+                                Text(
+                                    text = "• $diff",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -477,6 +774,126 @@ fun BeforeAfterRecoveryCard(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
+            }
+        }
+    }
+
+    if (showPhotoSourceSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPhotoSourceSheet = false },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = strings.beforeAfterChooseSourceTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Button(
+                    onClick = {
+                        showPhotoSourceSheet = false
+                        launchAfterCamera()
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("before_after_take_photo_option")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CameraAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = strings.scanTakePhoto,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        showPhotoSourceSheet = false
+                        galleryLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("before_after_gallery_option")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoLibrary,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = strings.scanPickGallery,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BeforeSlotColumn(
+    label: String,
+    beforeImage: androidx.compose.ui.graphics.ImageBitmap?,
+    cropIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (beforeImage != null) {
+            Image(
+                bitmap = beforeImage,
+                contentDescription = label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(136.dp)
+                    .clip(RoundedCornerShape(16.dp))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(136.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = cropIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(32.dp)
+                )
             }
         }
     }
@@ -514,6 +931,8 @@ fun SetCareReminderDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Text(
                 text = strings.reminderDialogTitle,
@@ -725,9 +1144,9 @@ fun SetCareReminderDialog(
                         noteInput.trim().takeIf { it.isNotBlank() }
                     )
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("reminder_save_button")
             ) {
                 Text(strings.reminderSaveButton)
@@ -737,7 +1156,7 @@ fun SetCareReminderDialog(
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("reminder_cancel_button")
             ) {
                 Text(strings.cancel)

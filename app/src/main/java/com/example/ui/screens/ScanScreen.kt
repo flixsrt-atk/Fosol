@@ -98,6 +98,7 @@ import com.example.ui.components.SampledDrawableImage
 import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
+import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.DiagnosisUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
@@ -133,6 +134,10 @@ fun ScanScreen(
     onAnswerOfflineQuestion: (OfflineSymptomAnswers) -> Unit = {},
     onApplyOfflineSuggestedCrop: (CropType) -> Unit = {},
     onScheduleOfflineReminder: (CropType, OfflinePreliminaryReport, String?, String?, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
+    onSyncBeforeAfter: (ScanRecord?, ScanRecord?) -> Unit = { _, _ -> },
+    onSelectAfterPhotoUri: (ScanRecord, Uri) -> Unit = { _, _ -> },
+    onRemoveAfterPhoto: (ScanRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1134,6 +1139,9 @@ fun ScanScreen(
                         } ?: allScans.firstOrNull {
                             liveScan.id.isNotBlank() && it.parentScanId == liveScan.id
                         }
+                        LaunchedEffect(liveScan.id, linkedFollowUp?.id) {
+                            onSyncBeforeAfter(liveScan, linkedFollowUp)
+                        }
                         DiagnosisDetailContent(
                             scan = liveScan,
                             strings = strings,
@@ -1144,6 +1152,9 @@ fun ScanScreen(
                             followUpState = followUpState,
                             onAskFollowUp = { q -> onAskFollowUp(liveScan, q) },
                             followUpScan = linkedFollowUp,
+                            beforeAfterState = beforeAfterState,
+                            onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(liveScan, uri) },
+                            onRemoveAfterPhoto = { onRemoveAfterPhoto(liveScan) },
                             onSetReminderClick = {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationGranted) {
                                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

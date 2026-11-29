@@ -5,11 +5,14 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
+import com.example.data.model.HealthStatus
 import com.example.data.model.VisualSymptomProfile
+import com.example.i18n.AppLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 enum class SymptomAnswer {
     YES,
@@ -18,15 +21,35 @@ enum class SymptomAnswer {
 }
 
 data class OfflineSymptomAnswers(
+    val yellowing: SymptomAnswer = SymptomAnswer.UNSURE,
     val darkSpots: SymptomAnswer = SymptomAnswer.UNSURE,
     val leafCurl: SymptomAnswer = SymptomAnswer.UNSURE,
     val whiteCoating: SymptomAnswer = SymptomAnswer.UNSURE,
     val wilting: SymptomAnswer = SymptomAnswer.UNSURE
 ) {
     val answeredCount: Int
-        get() = listOf(darkSpots, leafCurl, whiteCoating, wilting)
+        get() = listOf(yellowing, darkSpots, leafCurl, whiteCoating, wilting)
             .count { it != SymptomAnswer.UNSURE }
 }
+
+data class OfflineDiagnosisResult(
+    val detectedCrop: CropType,
+    val diseaseNameBn: String,
+    val diseaseNameEn: String,
+    val scientificName: String = "",
+    val confidencePercent: Int,
+    val healthStatus: HealthStatus,
+    val possibleCauseBn: String,
+    val possibleCauseEn: String,
+    val symptomsBn: String,
+    val symptomsEn: String,
+    val immediateActionsBn: List<String>,
+    val immediateActionsEn: List<String>,
+    val preventionTipsBn: String,
+    val preventionTipsEn: String,
+    val alternativeDiseasesBn: List<String> = emptyList(),
+    val alternativeDiseasesEn: List<String> = emptyList()
+)
 
 data class OfflinePreliminaryReport(
     val cropType: CropType,
@@ -45,7 +68,8 @@ data class OfflinePreliminaryReport(
     val inferredProfile: VisualSymptomProfile,
     val activeProfile: VisualSymptomProfile,
     val matchedGuides: List<DiseaseGuideEntry>,
-    val looksHealthy: Boolean = false
+    val looksHealthy: Boolean = false,
+    val primaryDiagnosis: OfflineDiagnosisResult? = null
 ) {
     val lowLightWarning: Boolean
         get() = avgBrightnessPct < 24
@@ -53,11 +77,11 @@ data class OfflinePreliminaryReport(
     val primaryMatch: DiseaseGuideEntry?
         get() = matchedGuides.firstOrNull()
 
-    val alternativeMatches: List<DiseaseGuideEntry>
-        get() = matchedGuides.drop(1)
+    val isLowConfidence: Boolean
+        get() = cropType != CropType.AUTO && confidencePercent < 45 && !looksHealthy
 
     val needsQuestionnaire: Boolean
-        get() = cropType != CropType.AUTO && confidencePercent < 70 && !looksHealthy
+        get() = isLowConfidence
 }
 
 class OfflineCropAnalyzer(
@@ -193,7 +217,7 @@ class OfflineCropAnalyzer(
             null
         }
 
-        val (guides, confidence) = rankGuidesAndConfidence(
+        val ranked = rankSingleTopDiagnosis(
             cropType = cropType,
             cropVariety = cleanVariety,
             farmerNotes = cleanNotes,
@@ -206,7 +230,8 @@ class OfflineCropAnalyzer(
             wiltingRiskPct = wiltingRiskPct,
             lowLight = brightnessPct < 24,
             looksHealthy = looksHealthy,
-            answers = symptomAnswers
+            answers = symptomAnswers,
+            hasExplicitProfileSelection = selectedProfile != null
         )
 
         OfflinePreliminaryReport(
@@ -220,13 +245,14 @@ class OfflineCropAnalyzer(
             avgBrightnessPct = brightnessPct,
             leafCurlScorePct = leafCurlScorePct,
             wiltingRiskPct = wiltingRiskPct,
-            confidencePercent = confidence,
+            confidencePercent = ranked.confidencePercent,
             detectedCategorySuggestion = detectedSuggestion,
             symptomAnswers = symptomAnswers,
             inferredProfile = inferred,
             activeProfile = active,
-            matchedGuides = guides,
-            looksHealthy = looksHealthy
+            matchedGuides = ranked.singlePrimaryGuideList,
+            looksHealthy = looksHealthy,
+            primaryDiagnosis = ranked.diagnosisResult
         )
     }
 
@@ -234,7 +260,7 @@ class OfflineCropAnalyzer(
         report: OfflinePreliminaryReport,
         profile: VisualSymptomProfile
     ): OfflinePreliminaryReport {
-        val (guides, confidence) = rankGuidesAndConfidence(
+        val ranked = rankSingleTopDiagnosis(
             cropType = report.cropType,
             cropVariety = report.cropVariety,
             farmerNotes = report.farmerNotes,
@@ -247,12 +273,14 @@ class OfflineCropAnalyzer(
             wiltingRiskPct = report.wiltingRiskPct,
             lowLight = report.lowLightWarning,
             looksHealthy = report.looksHealthy,
-            answers = report.symptomAnswers
+            answers = report.symptomAnswers,
+            hasExplicitProfileSelection = true
         )
         return report.copy(
             activeProfile = profile,
-            matchedGuides = guides,
-            confidencePercent = confidence
+            matchedGuides = ranked.singlePrimaryGuideList,
+            confidencePercent = ranked.confidencePercent,
+            primaryDiagnosis = ranked.diagnosisResult
         )
     }
 
@@ -260,7 +288,7 @@ class OfflineCropAnalyzer(
         report: OfflinePreliminaryReport,
         answers: OfflineSymptomAnswers
     ): OfflinePreliminaryReport {
-        val (guides, confidence) = rankGuidesAndConfidence(
+        val ranked = rankSingleTopDiagnosis(
             cropType = report.cropType,
             cropVariety = report.cropVariety,
             farmerNotes = report.farmerNotes,
@@ -273,12 +301,14 @@ class OfflineCropAnalyzer(
             wiltingRiskPct = report.wiltingRiskPct,
             lowLight = report.lowLightWarning,
             looksHealthy = report.looksHealthy,
-            answers = answers
+            answers = answers,
+            hasExplicitProfileSelection = report.activeProfile != report.inferredProfile
         )
         return report.copy(
             symptomAnswers = answers,
-            matchedGuides = guides,
-            confidencePercent = confidence
+            matchedGuides = ranked.singlePrimaryGuideList,
+            confidencePercent = ranked.confidencePercent,
+            primaryDiagnosis = ranked.diagnosisResult
         )
     }
 
@@ -342,7 +372,13 @@ class OfflineCropAnalyzer(
         }
     }
 
-    private fun rankGuidesAndConfidence(
+    private data class RankedDiagnosisBundle(
+        val singlePrimaryGuideList: List<DiseaseGuideEntry>,
+        val confidencePercent: Int,
+        val diagnosisResult: OfflineDiagnosisResult?
+    )
+
+    private fun rankSingleTopDiagnosis(
         cropType: CropType,
         cropVariety: String?,
         farmerNotes: String?,
@@ -355,17 +391,28 @@ class OfflineCropAnalyzer(
         wiltingRiskPct: Int,
         lowLight: Boolean,
         looksHealthy: Boolean,
-        answers: OfflineSymptomAnswers
-    ): Pair<List<DiseaseGuideEntry>, Int> {
+        answers: OfflineSymptomAnswers,
+        hasExplicitProfileSelection: Boolean
+    ): RankedDiagnosisBundle {
         if (cropType == CropType.AUTO) {
-            val baseConfidence = if (looksHealthy) 76 else 52
-            return emptyList<DiseaseGuideEntry>() to (baseConfidence - if (lowLight) 10 else 0).coerceIn(30, 90)
+            val baseConfidence = if (looksHealthy) 76 else 42
+            return RankedDiagnosisBundle(
+                singlePrimaryGuideList = emptyList(),
+                confidencePercent = (baseConfidence - if (lowLight) 10 else 0).coerceIn(25, 90),
+                diagnosisResult = null
+            )
         }
 
         // Strictly stay inside the chosen crop category so Rice and Wheat never cross-contaminate.
         val allEntries = DiseaseKnowledgeCatalog.loadEntries(context)
         val pool = allEntries.filter { it.cropType == cropType }
-        if (pool.isEmpty()) return emptyList<DiseaseGuideEntry>() to 45
+        if (pool.isEmpty()) {
+            return RankedDiagnosisBundle(
+                singlePrimaryGuideList = emptyList(),
+                confidencePercent = 38,
+                diagnosisResult = null
+            )
+        }
 
         val contextTokens = listOfNotNull(cropVariety, farmerNotes)
             .joinToString(" ")
@@ -374,68 +421,173 @@ class OfflineCropAnalyzer(
             .filter { it.length >= 2 }
 
         val scored = pool.map { entry ->
-            var score = 0f
-            if (entry.visualProfile == profile) score += 8f
-
-            score += when (entry.visualProfile) {
-                VisualSymptomProfile.DARK_SPOTS -> (darkPct / 12f).coerceAtMost(5f)
-                VisualSymptomProfile.YELLOWING -> (yellowPct / 12f).coerceAtMost(5f)
-                VisualSymptomProfile.WHITE_MOLD -> (whitePct / 12f).coerceAtMost(5f)
-                VisualSymptomProfile.LEAF_CURL -> (leafCurlScorePct / 18f).coerceAtMost(5f) + entry.curlBias * 4f
-            }
-
-            if (wiltingRiskPct >= 22) {
-                score += entry.wiltingBias * 6f
-            }
-
-            if (contextTokens.isNotEmpty()) {
-                val haystack = buildString {
-                    append(entry.titleBn).append(' ')
-                    append(entry.titleEn).append(' ')
-                    append(entry.subCropLabelBn).append(' ')
-                    append(entry.subCropLabelEn).append(' ')
-                    append(entry.symptomsBn).append(' ')
-                    append(entry.symptomsEn).append(' ')
-                    append(entry.keywords.joinToString(" "))
-                }.lowercase()
-                contextTokens.forEach { token ->
-                    if (haystack.contains(token)) score += 4.5f
-                }
-            }
-
-            // Apply interactive Symptom Questionnaire evidence
-            score += answerAdjustment(answers.darkSpots, entry.visualProfile == VisualSymptomProfile.DARK_SPOTS)
-            score += answerAdjustment(answers.leafCurl, entry.visualProfile == VisualSymptomProfile.LEAF_CURL || entry.curlBias >= 0.35f)
-            score += answerAdjustment(answers.whiteCoating, entry.visualProfile == VisualSymptomProfile.WHITE_MOLD)
-            score += answerAdjustment(answers.wilting, entry.wiltingBias >= 0.45f)
-
+            val score = scoreRuleConfidence(
+                entry = entry,
+                profile = profile,
+                contextTokens = contextTokens,
+                greenPct = greenPct,
+                yellowPct = yellowPct,
+                darkPct = darkPct,
+                whitePct = whitePct,
+                leafCurlScorePct = leafCurlScorePct,
+                wiltingRiskPct = wiltingRiskPct,
+                lowLight = lowLight,
+                looksHealthy = looksHealthy,
+                answers = answers,
+                hasExplicitProfileSelection = hasExplicitProfileSelection
+            )
             entry to score
         }.sortedByDescending { it.second }
 
-        val topGuides = scored.take(3).map { it.first }
-        val topScore = scored.firstOrNull()?.second ?: 0f
-        val secondScore = scored.getOrNull(1)?.second ?: 0f
-        val margin = (topScore - secondScore).coerceAtLeast(0f)
+        val (topEntry, topConfidence) = scored.first()
 
-        val dominantSignal = maxOf(darkPct, yellowPct, whitePct, leafCurlScorePct, wiltingRiskPct)
-        var confidence = if (looksHealthy) {
-            74 + ((greenPct - 52) / 3)
+        // Only show "Also possible" (max 2) when runner-ups are within 8% of the top confidence.
+        val closeAlternatives = scored.drop(1)
+            .filter { (_, conf) -> (topConfidence - conf) <= 8 && conf >= 35 }
+            .take(2)
+            .map { it.first }
+
+        val hasYesDiseaseEvidence = listOf(
+            answers.yellowing,
+            answers.darkSpots,
+            answers.leafCurl,
+            answers.whiteCoating,
+            answers.wilting
+        ).any { it == SymptomAnswer.YES }
+
+        val resolvedStatus = if (looksHealthy && !hasExplicitProfileSelection && !hasYesDiseaseEvidence) {
+            HealthStatus.HEALTHY
         } else {
-            46 + (dominantSignal / 4).coerceAtMost(18) + (margin * 2.2f).toInt().coerceAtMost(16)
+            topEntry.severity
         }
-        if (contextTokens.isNotEmpty()) {
-            confidence += 6
+
+        val diagnosis = if (resolvedStatus == HealthStatus.HEALTHY) {
+            OfflineDiagnosisResult(
+                detectedCrop = cropType,
+                diseaseNameBn = "সুস্থ ও স্বাভাবিক গাছ (${topEntry.cropLabelBn})",
+                diseaseNameEn = "Healthy ${topEntry.cropLabelEn} Plant",
+                scientificName = "",
+                confidencePercent = topConfidence,
+                healthStatus = HealthStatus.HEALTHY,
+                possibleCauseBn = "গাছের পাতা সবুজ ও প্রাণবন্ত — দৃশ্যমান কোনো প্রধান রোগের দাগ পাওয়া যায়নি।",
+                possibleCauseEn = "Healthy green chlorophyll with no strong lesion, mildew, or wilt signatures.",
+                symptomsBn = topEntry.symptomsBn,
+                symptomsEn = topEntry.symptomsEn,
+                immediateActionsBn = topEntry.immediateActionsBn.ifEmpty { listOf(topEntry.controlBn) },
+                immediateActionsEn = topEntry.immediateActionsEn.ifEmpty { listOf(topEntry.controlEn) },
+                preventionTipsBn = topEntry.resolvedPrevention(AppLanguage.BANGLA),
+                preventionTipsEn = topEntry.resolvedPrevention(AppLanguage.ENGLISH),
+                alternativeDiseasesBn = emptyList(),
+                alternativeDiseasesEn = emptyList()
+            )
+        } else {
+            OfflineDiagnosisResult(
+                detectedCrop = cropType,
+                diseaseNameBn = topEntry.titleBn,
+                diseaseNameEn = topEntry.titleEn,
+                scientificName = topEntry.scientificName,
+                confidencePercent = topConfidence,
+                healthStatus = resolvedStatus,
+                possibleCauseBn = topEntry.resolvedPossibleCause(AppLanguage.BANGLA),
+                possibleCauseEn = topEntry.resolvedPossibleCause(AppLanguage.ENGLISH),
+                symptomsBn = topEntry.symptomsBn,
+                symptomsEn = topEntry.symptomsEn,
+                immediateActionsBn = topEntry.immediateActionsBn.ifEmpty { listOf(topEntry.controlBn) },
+                immediateActionsEn = topEntry.immediateActionsEn.ifEmpty { listOf(topEntry.controlEn) },
+                preventionTipsBn = topEntry.resolvedPrevention(AppLanguage.BANGLA),
+                preventionTipsEn = topEntry.resolvedPrevention(AppLanguage.ENGLISH),
+                alternativeDiseasesBn = closeAlternatives.map { it.titleBn },
+                alternativeDiseasesEn = closeAlternatives.map { it.titleEn }
+            )
         }
-        confidence += answers.answeredCount * 7
-        if (lowLight) {
-            confidence -= 12
-        }
-        return topGuides to confidence.coerceIn(32, 95)
+
+        return RankedDiagnosisBundle(
+            singlePrimaryGuideList = listOf(topEntry),
+            confidencePercent = topConfidence,
+            diagnosisResult = diagnosis
+        )
     }
 
-    private fun answerAdjustment(answer: SymptomAnswer, matchesTrait: Boolean): Float = when (answer) {
-        SymptomAnswer.YES -> if (matchesTrait) 7f else -1f
-        SymptomAnswer.NO -> if (matchesTrait) -6f else 1.5f
+    private fun scoreRuleConfidence(
+        entry: DiseaseGuideEntry,
+        profile: VisualSymptomProfile,
+        contextTokens: List<String>,
+        greenPct: Int,
+        yellowPct: Int,
+        darkPct: Int,
+        whitePct: Int,
+        leafCurlScorePct: Int,
+        wiltingRiskPct: Int,
+        lowLight: Boolean,
+        looksHealthy: Boolean,
+        answers: OfflineSymptomAnswers,
+        hasExplicitProfileSelection: Boolean = false
+    ): Int {
+        var score = if (looksHealthy) {
+            68f + ((greenPct - 52) / 3f).coerceAtMost(18f)
+        } else {
+            16f
+        }
+
+        if (entry.visualProfile == profile) {
+            score += if (hasExplicitProfileSelection) 12f else 3f
+        }
+
+        val visualSignal = when (entry.visualProfile) {
+            VisualSymptomProfile.DARK_SPOTS -> (darkPct * 1.15f).coerceAtMost(34f)
+            VisualSymptomProfile.YELLOWING -> (yellowPct * 1.15f).coerceAtMost(34f)
+            VisualSymptomProfile.WHITE_MOLD -> (whitePct * 1.15f).coerceAtMost(34f)
+            VisualSymptomProfile.LEAF_CURL -> ((leafCurlScorePct * 0.6f) + (entry.curlBias * 14f)).coerceAtMost(34f)
+        }
+        score += if (looksHealthy) visualSignal * 0.25f else visualSignal
+
+        if (wiltingRiskPct >= 18) {
+            score += ((wiltingRiskPct / 100f) * entry.wiltingBias * 20f).coerceAtMost(12f)
+        }
+
+        if (contextTokens.isNotEmpty()) {
+            val haystack = buildString {
+                append(entry.titleBn).append(' ')
+                append(entry.titleEn).append(' ')
+                append(entry.subCropLabelBn).append(' ')
+                append(entry.subCropLabelEn).append(' ')
+                append(entry.symptomsBn).append(' ')
+                append(entry.symptomsEn).append(' ')
+                append(entry.keywords.joinToString(" "))
+            }.lowercase()
+            var keywordHits = 0
+            contextTokens.forEach { token ->
+                if (haystack.contains(token)) keywordHits++
+            }
+            score += (keywordHits * 9f).coerceAtMost(22f)
+        }
+
+        // Interactive Symptom Questionnaire re-scoring
+        score += answerAdjustment(answers.yellowing, entry.visualProfile == VisualSymptomProfile.YELLOWING, 16f, -14f)
+        score += answerAdjustment(answers.darkSpots, entry.visualProfile == VisualSymptomProfile.DARK_SPOTS, 16f, -14f)
+        score += answerAdjustment(
+            answers.leafCurl,
+            entry.visualProfile == VisualSymptomProfile.LEAF_CURL || entry.curlBias >= 0.35f,
+            15f,
+            -13f
+        )
+        score += answerAdjustment(answers.whiteCoating, entry.visualProfile == VisualSymptomProfile.WHITE_MOLD, 16f, -14f)
+        score += answerAdjustment(answers.wilting, entry.wiltingBias >= 0.35f, 14f, -12f)
+
+        if (lowLight && !looksHealthy) {
+            score -= 10f
+        }
+        return score.roundToInt().coerceIn(20, 95)
+    }
+
+    private fun answerAdjustment(
+        answer: SymptomAnswer,
+        matchesTrait: Boolean,
+        yesBoost: Float,
+        noPenalty: Float
+    ): Float = when (answer) {
+        SymptomAnswer.YES -> if (matchesTrait) yesBoost else 0f
+        SymptomAnswer.NO -> if (matchesTrait) noPenalty else 2.5f
         SymptomAnswer.UNSURE -> 0f
     }
 }

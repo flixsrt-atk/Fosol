@@ -141,8 +141,12 @@ interface UiStrings {
     val offlinePrimaryMatchTitle: String
     val offlineAlternativeMatchesTitle: String
     val offlineImmediateActionsLabel: String
+    val offlinePossibleCauseLabel: String
+    val offlineAlsoPossibleFmt: String
+    val offlineLowConfidenceBanner: String
     val offlineQuestionnaireTitle: String
     val offlineQuestionnaireSubtitle: String
+    val offlineQuestionYellowing: String
     val offlineQuestionDarkSpots: String
     val offlineQuestionLeafCurl: String
     val offlineQuestionWhiteCoating: String
@@ -234,9 +238,21 @@ interface UiStrings {
     val treatmentStartedBadgeFmt: String
     val treatmentStartedSuccessMsg: String
     val beforeAfterTitle: String
+    val beforeAfterModeActual: String
+    val beforeAfterModeExpected: String
     val recoveryProbabilityLabel: String
     val beforeLabel: String
     val afterFollowUpLabel: String
+    val beforeAfterAddPhotoBtn: String
+    val beforeAfterAddAfterHint: String
+    val beforeAfterRemovePhotoBtn: String
+    val beforeAfterChooseSourceTitle: String
+    val beforeAfterComparingLabel: String
+    val beforeAfterDifferencesTitle: String
+    val beforeAfterExpectedUnavailableSpark: String
+    val beforeAfterOfflineCompareHint: String
+    val beforeAfterNoOriginalHint: String
+    val beforeAfterLoadError: String
     val takeFollowUpScanBtn: String
     val noFollowUpYetDesc: String
     val followUpBannerTitle: String
@@ -421,8 +437,12 @@ private object BanglaUiStrings : UiStrings {
     override val offlinePrimaryMatchTitle = "প্রাথমিক অফলাইন রোগ শনাক্তকরণ"
     override val offlineAlternativeMatchesTitle = "অন্যান্য সম্ভাব্য রোগ (বিকল্প)"
     override val offlineImmediateActionsLabel = "তাৎক্ষণিক করণীয়:"
-    override val offlineQuestionnaireTitle = "নিশ্চিত হতে ৪টি সহজ প্রশ্নের উত্তর দিন"
-    override val offlineQuestionnaireSubtitle = "অফলাইন অনুমানের নিশ্চয়তা ৭০% এর নিচে — লক্ষণ যাচাই করলে সঠিক রোগ বাছাই সহজ হবে।"
+    override val offlinePossibleCauseLabel = "সম্ভাব্য কারণ"
+    override val offlineAlsoPossibleFmt = "আরও সম্ভাব্য: %s"
+    override val offlineLowConfidenceBanner = "অনিশ্চিত ফলাফল (নিশ্চয়তা কম) — নিশ্চিত হতে নিচের কয়েকটি সহজ প্রশ্নের উত্তর দিন"
+    override val offlineQuestionnaireTitle = "নিশ্চিত হতে কয়েকটি সহজ প্রশ্নের উত্তর দিন"
+    override val offlineQuestionnaireSubtitle = "অফলাইন অনুমানের নিশ্চয়তা ৪৫% এর নিচে — লক্ষণ যাচাই করলে সঠিক একটি রোগ নির্ণয় হবে।"
+    override val offlineQuestionYellowing = "পাতা কি হলুদ হয়ে যাচ্ছে?"
     override val offlineQuestionDarkSpots = "পাতায় বা ফলে কি বাদামি বা কালো দাগ আছে?"
     override val offlineQuestionLeafCurl = "কচি পাতা কি কুঁকড়ে বা মুচড়ে গেছে?"
     override val offlineQuestionWhiteCoating = "পাতার নিচে বা ওপরে কি সাদা গুঁড়ো বা ছত্রাক দেখা যাচ্ছে?"
@@ -508,10 +528,22 @@ private object BanglaUiStrings : UiStrings {
     override val actionMarkTreated = "চিকিৎসা শুরু"
     override val treatmentStartedBadgeFmt = "চিকিৎসা শুরু: %s"
     override val treatmentStartedSuccessMsg = "চিকিৎসা শুরুর সময় সংরক্ষিত হয়েছে।"
-    override val beforeAfterTitle = "আগের ও পরবর্তী অবস্থা এবং সুস্থতা"
+    override val beforeAfterTitle = "আগের ও পরবর্তী অবস্থা (Before / After)"
+    override val beforeAfterModeActual = "পরবর্তী ছবি (Actual)"
+    override val beforeAfterModeExpected = "সম্ভাব্য উন্নতি (AI)"
     override val recoveryProbabilityLabel = "সুস্থ হওয়ার সম্ভাবনা"
-    override val beforeLabel = "আগের ছবি"
-    override val afterFollowUpLabel = "ফলো-আপ ছবি"
+    override val beforeLabel = "আগের (মূল)"
+    override val afterFollowUpLabel = "পরবর্তী (After)"
+    override val beforeAfterAddPhotoBtn = "+ ছবি যোগ করুন"
+    override val beforeAfterAddAfterHint = "+ পরবর্তী ছবি যোগ করুন"
+    override val beforeAfterRemovePhotoBtn = "মুছুন"
+    override val beforeAfterChooseSourceTitle = "পরবর্তী ছবি যোগ করুন"
+    override val beforeAfterComparingLabel = "আগের ও পরবর্তী ছবির তুলনা হচ্ছে..."
+    override val beforeAfterDifferencesTitle = "লক্ষণীয় পরিবর্তন"
+    override val beforeAfterExpectedUnavailableSpark = "AI ছবি তৈরি (Expected After) বর্তমান ফ্রি Spark প্ল্যানে চালু নয়। আসল পরবর্তী ছবি যোগ করে সরাসরি উন্নতি ও সুস্থতার হার দেখুন।"
+    override val beforeAfterOfflineCompareHint = "পরবর্তী ছবি যোগ হয়েছে। সুস্থতার হার ও পরিবর্তন দেখতে ইন্টারনেটে সংযুক্ত হন।"
+    override val beforeAfterNoOriginalHint = "পরবর্তী ছবি যোগ হয়েছে, তবে আগের মূল ছবি না থাকায় তুলনা করা যায়নি।"
+    override val beforeAfterLoadError = "ছবিটি পড়া যায়নি। অনুগ্রহ করে আবার নির্বাচন করুন।"
     override val takeFollowUpScanBtn = "ফলো-আপ পরীক্ষা"
     override val noFollowUpYetDesc = "চিকিৎসার পর নতুন ছবি তুললে এখানে পাশাপাশি উন্নতি দেখা যাবে।"
     override val followUpBannerTitle = "ফলো-আপ পরীক্ষা চালু"
@@ -690,12 +722,16 @@ private object EnglishUiStrings : UiStrings {
     override val offlinePrimaryMatchTitle = "Primary Offline Assessment"
     override val offlineAlternativeMatchesTitle = "Other Possible Matches"
     override val offlineImmediateActionsLabel = "Immediate Actions:"
-    override val offlineQuestionnaireTitle = "Answer 4 Quick Questions to Refine"
-    override val offlineQuestionnaireSubtitle = "Offline confidence is below 70%. Confirming visible symptoms narrows down the exact issue."
-    override val offlineQuestionDarkSpots = "Are there dark or brown spots on leaves or fruit?"
-    override val offlineQuestionLeafCurl = "Are young leaves curled, twisted, or puckered?"
-    override val offlineQuestionWhiteCoating = "Is there a white powdery coating or fuzzy mold?"
-    override val offlineQuestionWilting = "Is the plant or stem suddenly wilting or drooping?"
+    override val offlinePossibleCauseLabel = "Possible Cause"
+    override val offlineAlsoPossibleFmt = "Also possible: %s"
+    override val offlineLowConfidenceBanner = "Diagnosis confidence is low — uncertain, please answer a few questions"
+    override val offlineQuestionnaireTitle = "Uncertain – Please Answer a Few Questions"
+    override val offlineQuestionnaireSubtitle = "Offline confidence is below 45%. Answering these quick questions narrows down the single best match."
+    override val offlineQuestionYellowing = "Are the leaves turning yellow?"
+    override val offlineQuestionDarkSpots = "Do you see dark or brown spots on leaves or fruit?"
+    override val offlineQuestionLeafCurl = "Are young leaves curling or twisting?"
+    override val offlineQuestionWhiteCoating = "Is there a white powdery substance?"
+    override val offlineQuestionWilting = "Are the leaves or stems wilting/drooping?"
     override val offlineAnswerYes = "Yes"
     override val offlineAnswerNo = "No"
     override val offlineAnswerUnsure = "Unsure"
@@ -777,12 +813,24 @@ private object EnglishUiStrings : UiStrings {
     override val actionMarkTreated = "Mark Treated"
     override val treatmentStartedBadgeFmt = "Treatment started: %s"
     override val treatmentStartedSuccessMsg = "Treatment start recorded."
-    override val beforeAfterTitle = "Before & Follow-Up Comparison"
+    override val beforeAfterTitle = "Before & After Comparison"
+    override val beforeAfterModeActual = "Actual After"
+    override val beforeAfterModeExpected = "Expected After (AI)"
     override val recoveryProbabilityLabel = "Recovery Probability"
-    override val beforeLabel = "Before"
-    override val afterFollowUpLabel = "Follow-Up"
-    override val takeFollowUpScanBtn = "Follow-Up Scan"
-    override val noFollowUpYetDesc = "Take a follow-up scan after treatment to compare recovery side-by-side."
+    override val beforeLabel = "Before (Original)"
+    override val afterFollowUpLabel = "After"
+    override val beforeAfterAddPhotoBtn = "+ Add Photo"
+    override val beforeAfterAddAfterHint = "+ Add After Photo"
+    override val beforeAfterRemovePhotoBtn = "Remove"
+    override val beforeAfterChooseSourceTitle = "Add After Photo"
+    override val beforeAfterComparingLabel = "Comparing before & after photos..."
+    override val beforeAfterDifferencesTitle = "Observed Differences"
+    override val beforeAfterExpectedUnavailableSpark = "AI image generation (Expected After) is unavailable on the Spark plan. Switch to \"Actual After\" to upload a real follow-up photo and compare recovery."
+    override val beforeAfterOfflineCompareHint = "After photo added. Connect to the internet to calculate recovery probability and differences."
+    override val beforeAfterNoOriginalHint = "After photo added. Original photo is missing so visual comparison cannot run."
+    override val beforeAfterLoadError = "Could not load the selected photo. Please try again."
+    override val takeFollowUpScanBtn = "Full Follow-Up Scan"
+    override val noFollowUpYetDesc = "Take or choose a follow-up photo to compare recovery."
     override val followUpBannerTitle = "Follow-Up Re-Scan Active"
     override val followUpBannerDescFmt = "Comparing against: %s — capture a new photo to update recovery comparison."
     override val followUpBannerClear = "Cancel"

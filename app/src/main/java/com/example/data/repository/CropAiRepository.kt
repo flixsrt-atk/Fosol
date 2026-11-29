@@ -8,6 +8,7 @@ import com.example.data.firebase.currentAppCheckMode
 import com.example.data.firebase.ensureValidAppCheckToken
 import com.example.data.firebase.warmUpAppCheck
 import com.example.data.location.NearbyContextReport
+import com.example.data.model.BeforeAfterComparisonResult
 import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
 import com.example.data.model.HealthStatus
@@ -121,6 +122,43 @@ class CropAiRepository(
 
     private val fallbackChatModel by lazy {
         Firebase.ai.generativeModel(modelName = FALLBACK_MODEL_NAME)
+    }
+
+    private val beforeAfterComparisonSchema = Schema.obj(
+        properties = mapOf(
+            "recoveryProbability" to Schema.integer(
+                description = "Realistic updated plant recovery probability percentage from 0 to 100 comparing the original Before photo (first image) with the After follow-up photo (second image)"
+            ),
+            "comparisonSummary" to Schema.string(
+                description = "2-3 concise, farmer-friendly sentences summarizing visual recovery, lesion reduction or spread, and next care step"
+            ),
+            "observedDifferences" to Schema.array(
+                items = Schema.string(),
+                description = "Up to 4 short bullet differences observed between Before and After photos"
+            )
+        )
+    )
+
+    private val comparisonConfig by lazy {
+        generationConfig {
+            responseMimeType = "application/json"
+            responseSchema = beforeAfterComparisonSchema
+            temperature = 0.2f
+        }
+    }
+
+    private val primaryComparisonModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL_NAME,
+            generationConfig = comparisonConfig
+        )
+    }
+
+    private val fallbackComparisonModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL_NAME,
+            generationConfig = comparisonConfig
+        )
     }
 
     suspend fun diagnoseCropImage(
@@ -301,8 +339,88 @@ class CropAiRepository(
         }
     }
 
+    suspend fun compareBeforeAfterImages(
+        originalBitmap: Bitmap,
+        actualAfterBitmap: Bitmap,
+        scan: ScanRecord,
+        language: AppLanguage
+    ): Result<BeforeAfterComparisonResult> {
+        return try {
+            val scaledBefore = scaleBitmapForAi(originalBitmap, maxDim = 800)
+            val scaledAfter = scaleBitmapForAi(actualAfterBitmap, maxDim = 800)
+            val langInstruction = if (language == AppLanguage.BANGLA) {
+                "Respond strictly in clear, practical Bangla (বাংলা) suitable for Bangladeshi farmers and gardeners."
+            } else {
+                "Respond in clear, simple English suitable for Bangladeshi farmers and gardeners."
+            }
+            val prevRecovery = scan.recoveryProbability?.let { "$it%" } ?: "unknown"
+            val prompt = """
+                You are an expert Bangladeshi plant pathologist comparing TWO photos of the same plant/plot over time:
+                - FIRST IMAGE: Before (Original diagnosis: ${scan.diseaseName}, crop: ${scan.cropDisplayName}, initial status: ${scan.healthStatus}, previous recovery estimate: $prevRecovery).
+                - SECOND IMAGE: After (Follow-up photo uploaded by the user).
+
+                Carefully compare leaf color, lesion spread/drying, necrosis, new healthy shoots, and wilting between the FIRST and SECOND images.
+                - If the second photo shows healthier green leaves or healing spots, estimate a higher recoveryProbability (e.g., 70-95).
+                - If disease spread, necrosis, or wilting worsened, estimate a lower recoveryProbability (e.g., 20-55) and explain clearly.
+                - List up to 4 specific visual differences in observedDifferences.
+                $langInstruction
+            """.trimIndent()
+
+            val requestContent = content {
+                image(scaledBefore)
+                image(scaledAfter)
+                text(prompt)
+            }
+
+            if (appContext != null) {
+                lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = false)
+            }
+
+            val response = executeStructuredWithResilience(
+                requestContent = requestContent,
+                primaryModel = primaryComparisonModel,
+                fallbackModel = fallbackComparisonModel
+            )
+
+            val jsonText = response.text ?: throw IllegalStateException("Empty AI comparison response")
+            val json = JSONObject(jsonText)
+            val prob = json.optInt("recoveryProbability", 65).coerceIn(0, 100)
+            val summary = json.optString("comparisonSummary", "").trim().ifBlank {
+                if (language == AppLanguage.BANGLA) {
+                    "আগের ও পরবর্তী ছবির তুলনায় সুস্থ হওয়ার সম্ভাবনা প্রায় $prob%।"
+                } else {
+                    "Based on Before vs. After comparison, estimated recovery probability is $prob%."
+                }
+            }
+            val diffs = json.optJSONArray("observedDifferences").toStringList(limit = 4)
+            Result.success(
+                BeforeAfterComparisonResult(
+                    recoveryProbability = prob,
+                    comparisonSummary = summary,
+                    observedDifferences = diffs
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Before/After comparison timed out", e)
+            val msg = if (language == AppLanguage.BANGLA) {
+                "তুলনামূলক বিশ্লেষণে সময় বেশি লাগছে। আবার চেষ্টা করুন।"
+            } else {
+                "Comparison timed out. Please try again."
+            }
+            Result.failure(Exception(msg, e))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Before/After comparison failed", e)
+            val friendly = mapFriendlyErrorMessage(e, language)
+            Result.failure(if (friendly != null) Exception(friendly, e) else e)
+        }
+    }
+
     private suspend fun executeStructuredWithResilience(
-        requestContent: com.google.firebase.ai.type.Content
+        requestContent: com.google.firebase.ai.type.Content,
+        primaryModel: com.google.firebase.ai.GenerativeModel = primaryStructuredModel,
+        fallbackModel: com.google.firebase.ai.GenerativeModel = fallbackStructuredModel
     ): com.google.firebase.ai.type.GenerateContentResponse {
         val now = System.currentTimeMillis()
         val skipPrimary = now < primaryCooldownUntilMs
@@ -310,7 +428,7 @@ class CropAiRepository(
         if (!skipPrimary) {
             try {
                 return withTimeout(PRIMARY_TIMEOUT_MS) {
-                    primaryStructuredModel.generateContent(requestContent)
+                    primaryModel.generateContent(requestContent)
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME timed out (${PRIMARY_TIMEOUT_MS}ms); switching to $FALLBACK_MODEL_NAME", e)
@@ -330,7 +448,7 @@ class CropAiRepository(
                             throw e
                         }
                         delay(450L)
-                        return runFallbackWithSingleOverloadRetry(requestContent)
+                        return runFallbackWithSingleOverloadRetry(requestContent, fallbackModel)
                     }
                     isTransientModelOverloadError(e) -> {
                         Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME overloaded; cooling down and switching to $FALLBACK_MODEL_NAME", e)
@@ -344,15 +462,16 @@ class CropAiRepository(
             Log.d(TAG, "Primary model in cool-down; using fast $FALLBACK_MODEL_NAME directly.")
         }
 
-        return runFallbackWithSingleOverloadRetry(requestContent)
+        return runFallbackWithSingleOverloadRetry(requestContent, fallbackModel)
     }
 
     private suspend fun runFallbackWithSingleOverloadRetry(
-        requestContent: com.google.firebase.ai.type.Content
+        requestContent: com.google.firebase.ai.type.Content,
+        fallbackModel: com.google.firebase.ai.GenerativeModel = fallbackStructuredModel
     ): com.google.firebase.ai.type.GenerateContentResponse {
         return try {
             withTimeout(FALLBACK_TIMEOUT_MS) {
-                fallbackStructuredModel.generateContent(requestContent)
+                fallbackModel.generateContent(requestContent)
             }
         } catch (e: CancellationException) {
             throw e
@@ -369,14 +488,14 @@ class CropAiRepository(
                     }
                     delay(450L)
                     withTimeout(FALLBACK_TIMEOUT_MS) {
-                        fallbackStructuredModel.generateContent(requestContent)
+                        fallbackModel.generateContent(requestContent)
                     }
                 }
                 isTransientModelOverloadError(e) -> {
                     Log.w(TAG, "Fallback model $FALLBACK_MODEL_NAME briefly busy; retrying once after 1s", e)
                     delay(1_000L)
                     withTimeout(FALLBACK_TIMEOUT_MS) {
-                        fallbackStructuredModel.generateContent(requestContent)
+                        fallbackModel.generateContent(requestContent)
                     }
                 }
                 else -> throw e
