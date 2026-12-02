@@ -1,102 +1,105 @@
 package com.example.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Urban Oasis & Botanical Harvest — High-Contrast Modern Agritech Palette
-val ForestEmerald = Color(0xFF0E5A36)
-val LeafGreen = Color(0xFF15803D)
-val SoftSage = Color(0xFFDDF3E4)
-val DeepPine = Color(0xFF072A18)
+val LocalUseDarkTheme = compositionLocalOf { false }
 
-val HarvestAmber = Color(0xFFB45309)
-val WarmGoldContainer = Color(0xFFFEF3C7)
-val DeepAmber = Color(0xFF78350F)
+// Reference Botanical Sage & Crisp Alabaster Light Palette
+val ForestEmerald = Color(0xFF729457)
+val LeafGreen = Color(0xFF88A96D)
+val SoftSage = Color(0xFFEAF2E3)
+val DeepPine = Color(0xFF213318)
 
-val TealSprout = Color(0xFF0F766E)
-val TealContainer = Color(0xFFCCFBF1)
+val HarvestAmber = Color(0xFF63834A)
+val WarmGoldContainer = Color(0xFFEFF5E9)
+val DeepAmber = Color(0xFF283A1E)
 
-val CreamCanvas = Color(0xFFF5F7F4)
+val TealSprout = Color(0xFF4F7B6C)
+val TealContainer = Color(0xFFE2EFEA)
+
+val CreamCanvas = Color(0xFFF4F7F1)
 val PureCard = Color(0xFFFFFFFF)
-val SoftTintedSurface = Color(0xFFEDF3EE)
-val SageSurfaceVariant = Color(0xFFE4ECE6)
-val OutlineLeaf = Color(0xFFCBD8CE)
-val InkDark = Color(0xFF0E1D14)
-val InkMuted = Color(0xFF3E5246)
+val SoftTintedSurface = Color(0xFFEEF4E8)
+val SageSurfaceVariant = Color(0xFFE5EEE0)
+val OutlineLeaf = Color(0xFFC5D4BA)
+val InkDark = Color(0xFF1A2217)
+val InkMuted = Color(0xFF566350)
 
-// Semantic Triage Colors (High-Contrast Accessible)
-val StatusHealthyBg = Color(0xFFDCFCE7)
-val StatusHealthyFg = Color(0xFF14532D)
-val StatusMildBg = Color(0xFFFEF3C7)
-val StatusMildFg = Color(0xFF92400E)
-val StatusSevereBg = Color(0xFFFEE2E2)
-val StatusSevereFg = Color(0xFF991B1B)
-val StatusTreatedBg = Color(0xFFBBF7D0)
-val StatusTreatedFg = Color(0xFF166534)
+// Semantic Triage Colors (Refined Light Botanical Contrast)
+val StatusHealthyBg = Color(0xFFE3F2DC)
+val StatusHealthyFg = Color(0xFF2B5B23)
+val StatusMildBg = Color(0xFFFBF3DC)
+val StatusMildFg = Color(0xFF8A5A10)
+val StatusSevereBg = Color(0xFFFBE6E4)
+val StatusSevereFg = Color(0xFF9F2F28)
+val StatusTreatedBg = Color(0xFFDCEFD4)
+val StatusTreatedFg = Color(0xFF2E6126)
 
 // Dark Theme Semantic Badges
-val StatusHealthyDarkBg = Color(0xFF14532D)
-val StatusHealthyDarkFg = Color(0xFF86EFAC)
-val StatusMildDarkBg = Color(0xFF78350F)
-val StatusMildDarkFg = Color(0xFFFCD34D)
-val StatusSevereDarkBg = Color(0xFF7F1D1D)
-val StatusSevereDarkFg = Color(0xFFFCA5A5)
-val StatusTreatedDarkBg = Color(0xFF14532D)
-val StatusTreatedDarkFg = Color(0xFF4ADE80)
+val StatusHealthyDarkBg = Color(0xFF223B1D)
+val StatusHealthyDarkFg = Color(0xFFA2D694)
+val StatusMildDarkBg = Color(0xFF463514)
+val StatusMildDarkFg = Color(0xFFF3CA73)
+val StatusSevereDarkBg = Color(0xFF4F1D1B)
+val StatusSevereDarkFg = Color(0xFFF5A39E)
+val StatusTreatedDarkBg = Color(0xFF24401E)
+val StatusTreatedDarkFg = Color(0xFF9CD48C)
 
-// Dark Theme Tokens (Urban Oasis & Botanical Harvest 2.0)
-val DarkCanvas = Color(0xFF0A130E)
-val DarkSurface = Color(0xFF121F18)
-val DarkSurfaceVariant = Color(0xFF1B2C22)
-val DarkOutline = Color(0xFF1F3A2B)
-val DarkPrimary = Color(0xFF6EE7B7)
-val DarkOnPrimary = Color(0xFF042614)
-val DarkPrimaryContainer = Color(0xFF0F2A1C)
-val DarkOnPrimaryContainer = Color(0xFFD1FAE5)
-val DarkSecondary = Color(0xFFFBBF24)
-val DarkSecondaryContainer = Color(0xFF3F2A0A)
-val DarkTertiary = Color(0xFF5EEAD4)
-val DarkInk = Color(0xFFF0FDF4)
-val DarkInkMuted = Color(0xFFB4C8BC)
+// Dark Theme Tokens (Modern Botanical Dark with Crisp Recognized Borders)
+val DarkCanvas = Color(0xFF0E130D)
+val DarkSurface = Color(0xFF161E14)
+val DarkSurfaceVariant = Color(0xFF212C1E)
+val DarkOutline = Color(0xFF394D35)
+val DarkPrimary = Color(0xFF9AC07E)
+val DarkOnPrimary = Color(0xFF15250B)
+val DarkPrimaryContainer = Color(0xFF2A3B21)
+val DarkOnPrimaryContainer = Color(0xFFDFECD4)
+val DarkSecondary = Color(0xFFB5CC9E)
+val DarkSecondaryContainer = Color(0xFF25321E)
+val DarkTertiary = Color(0xFF83B8A6)
+val DarkInk = Color(0xFFF1F5EE)
+val DarkInkMuted = Color(0xFFA8B5A2)
 
 data class SemanticColorPair(val container: Color, val content: Color)
 
-@androidx.compose.runtime.Composable
+@Composable
 fun statusHealthyColors(): SemanticColorPair =
-    if (androidx.compose.foundation.isSystemInDarkTheme()) {
+    if (LocalUseDarkTheme.current) {
         SemanticColorPair(StatusHealthyDarkBg, StatusHealthyDarkFg)
     } else {
         SemanticColorPair(StatusHealthyBg, StatusHealthyFg)
     }
 
-@androidx.compose.runtime.Composable
+@Composable
 fun statusMildColors(): SemanticColorPair =
-    if (androidx.compose.foundation.isSystemInDarkTheme()) {
+    if (LocalUseDarkTheme.current) {
         SemanticColorPair(StatusMildDarkBg, StatusMildDarkFg)
     } else {
         SemanticColorPair(StatusMildBg, StatusMildFg)
     }
 
-@androidx.compose.runtime.Composable
+@Composable
 fun statusSevereColors(): SemanticColorPair =
-    if (androidx.compose.foundation.isSystemInDarkTheme()) {
+    if (LocalUseDarkTheme.current) {
         SemanticColorPair(StatusSevereDarkBg, StatusSevereDarkFg)
     } else {
         SemanticColorPair(StatusSevereBg, StatusSevereFg)
     }
 
-@androidx.compose.runtime.Composable
+@Composable
 fun treatedBadgeColors(): SemanticColorPair =
-    if (androidx.compose.foundation.isSystemInDarkTheme()) {
+    if (LocalUseDarkTheme.current) {
         SemanticColorPair(StatusTreatedDarkBg, StatusTreatedDarkFg)
     } else {
         SemanticColorPair(StatusTreatedBg, StatusTreatedFg)
     }
 
-@androidx.compose.runtime.Composable
+@Composable
 fun offlineBannerColors(): SemanticColorPair =
-    if (androidx.compose.foundation.isSystemInDarkTheme()) {
-        SemanticColorPair(DarkSecondaryContainer, StatusMildDarkFg)
+    if (LocalUseDarkTheme.current) {
+        SemanticColorPair(StatusMildDarkBg, StatusMildDarkFg)
     } else {
         SemanticColorPair(StatusMildBg, StatusMildFg)
     }
-

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,15 +23,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Landscape
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,16 +39,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.model.CareReminder
 import com.example.data.model.CropType
 import com.example.data.model.FarmRecord
@@ -67,10 +62,14 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.HealthStatusBadge
 import com.example.ui.components.HomeCareRemindersCard
-import com.example.ui.components.SampledDrawableImage
 import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.LocalUseDarkTheme
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.appCardBorder
+import com.example.ui.theme.appCardElevation
+import com.example.ui.theme.heroGradientColors
 import com.example.ui.theme.statusMildColors
 import com.example.ui.viewmodel.UiState
 import java.util.Date
@@ -133,108 +132,143 @@ fun HomeScreen(
                 }
             }
 
-            // Modern Asymmetric Hero Action Card with Primary Scan CTA
+            // Signature Split Sage / Wallpaper-Matched Hero Action Card (Reference UI)
             item {
+                val heroColors = heroGradientColors(MaterialTheme.colorScheme.primary)
                 Card(
                     shape = RoundedCornerShape(28.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = appCardBorder(accent = true),
+                    elevation = appCardElevation(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(252.dp)
+                            .background(Brush.linearGradient(colors = heroColors))
                     ) {
-                        SampledDrawableImage(
-                            resId = R.drawable.img_hero_farm,
-                            contentDescription = strings.homeHeroTitle,
-                            contentScale = ContentScale.Crop,
-                            maxDimPx = 960,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0x2E072A18),
-                                            Color(0x88072A18),
-                                            Color(0xEE072A18)
-                                        )
-                                    )
-                                )
-                        )
-                        Surface(
-                            color = Color(0xB8072A18),
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(16.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = Color(0xFF86EFAC),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = strings.scanModeAutoLens,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                        Canvas(modifier = Modifier.matchParentSize()) {
+                            val w = size.width
+                            val h = size.height
+                            drawCircle(
+                                color = Color(0x28FFFFFF),
+                                radius = h * 0.42f,
+                                center = Offset(w * 0.89f, h * 0.14f)
+                            )
+                            drawCircle(
+                                color = Color(0x1EFFFFFF),
+                                radius = h * 0.28f,
+                                center = Offset(w * 0.89f, h * 0.14f),
+                                style = Stroke(width = 2.5f)
+                            )
+                            val arc1 = Path().apply {
+                                moveTo(0f, h * 0.34f)
+                                cubicTo(w * 0.34f, h * 0.18f, w * 0.68f, h * 0.44f, w, h * 0.24f)
                             }
+                            drawPath(
+                                path = arc1,
+                                color = Color(0x28FFFFFF),
+                                style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+                            )
                         }
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = strings.homeHeroTitle,
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = strings.homeHeroSubtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.92f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Button(
-                                onClick = { onStartScan(CropType.AUTO) },
-                                shape = RoundedCornerShape(18.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                ),
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(60.dp)
-                                    .testTag("home_scan_cta_button")
+                                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CameraAlt,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = strings.homeScanCta,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Surface(
+                                    color = Color(0x33FFFFFF),
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.42f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Sparkles,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = strings.scanModeAutoLens,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    color = Color(0x2EFFFFFF),
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.4f)),
+                                    modifier = Modifier.size(46.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = AppIcons.Sprout,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(topStart = 32.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = strings.homeHeroTitle,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = strings.homeHeroSubtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Button(
+                                        onClick = { onStartScan(CropType.AUTO) },
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(54.dp)
+                                            .testTag("home_scan_cta_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Camera,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = strings.homeScanCta,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -248,19 +282,19 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     HomeStatCard(
-                        icon = Icons.Rounded.QrCodeScanner,
+                        icon = AppIcons.FocusScan,
                         value = scans.size.toString(),
                         label = strings.homeStatsScans,
                         modifier = Modifier.weight(1f)
                     )
                     HomeStatCard(
-                        icon = Icons.Rounded.Landscape,
+                        icon = AppIcons.Farms,
                         value = farms.size.toString(),
                         label = strings.homeStatsFarms,
                         modifier = Modifier.weight(1f)
                     )
                     HomeStatCard(
-                        icon = Icons.Rounded.CheckCircle,
+                        icon = AppIcons.CheckCircle,
                         value = healthyCount.toString(),
                         label = strings.homeStatsHealthy,
                         modifier = Modifier.weight(1f)
@@ -298,9 +332,9 @@ fun HomeScreen(
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                border = appCardBorder(),
                                 tonalElevation = 0.dp,
-                                shadowElevation = 0.dp,
+                                shadowElevation = if (LocalUseDarkTheme.current) 1.dp else 2.dp,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
                                     .clickable { onStartScan(crop) }
@@ -360,7 +394,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                imageVector = AppIcons.ArrowRight,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -376,8 +410,8 @@ fun HomeScreen(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface
                         ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        border = appCardBorder(),
+                        elevation = appCardElevation(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -385,15 +419,20 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            SampledDrawableImage(
-                                resId = R.drawable.img_empty_scan,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                maxDimPx = 420,
+                            Box(
                                 modifier = Modifier
-                                    .size(80.dp)
+                                    .size(64.dp)
                                     .clip(RoundedCornerShape(18.dp))
-                            )
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.FocusScan,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.weight(1f)
@@ -433,43 +472,40 @@ private fun HomeStatCard(
     label: String,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = appCardBorder(),
+        tonalElevation = 0.dp,
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp)
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Text(
                 text = value,
-                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = PlusJakartaFontFamily),
+                style = MaterialTheme.typography.headlineSmall.copy(fontFamily = PlusJakartaFontFamily),
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -495,8 +531,8 @@ fun RecentScanCard(
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = appCardBorder(),
+        elevation = appCardElevation(),
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
@@ -568,14 +604,19 @@ fun RecentScanCard(
                 }
                 val thumb = thumbBitmap
                 if (thumb != null) {
-                    Image(
-                        bitmap = thumb.asImageBitmap(),
-                        contentDescription = scan.cropDisplayName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        border = appCardBorder(),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.size(78.dp)
+                    ) {
+                        Image(
+                            bitmap = thumb.asImageBitmap(),
+                            contentDescription = scan.cropDisplayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
             if (activeReminder != null) {
@@ -595,7 +636,7 @@ fun RecentScanCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
+                            imageVector = AppIcons.Bell,
                             contentDescription = null,
                             tint = reminderColors.content,
                             modifier = Modifier.size(14.dp)
@@ -624,7 +665,7 @@ fun RecentScanCard(
                 ) {
                     if (!scan.locationLabel.isNullOrBlank()) {
                         Icon(
-                            imageVector = Icons.Rounded.LocationOn,
+                            imageVector = AppIcons.MapPin,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)

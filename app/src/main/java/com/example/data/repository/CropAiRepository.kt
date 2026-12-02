@@ -13,15 +13,20 @@ import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
 import com.example.data.model.HealthStatus
 import com.example.data.model.ScanRecord
+import com.example.data.model.TranslatedScanContent
 import com.example.i18n.AppLanguage
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
@@ -158,6 +163,59 @@ class CropAiRepository(
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL_NAME,
             generationConfig = comparisonConfig
+        )
+    }
+
+    private val translationSchema = Schema.obj(
+        properties = mapOf(
+            "cropDisplayName" to Schema.string(description = "Translated common name of the crop or plant"),
+            "cropVariety" to Schema.string(description = "Translated crop variety, or empty string if blank"),
+            "plantOverview" to Schema.string(description = "Translated plant overview and botanical origin, or empty string if blank"),
+            "diseaseName" to Schema.string(description = "Translated disease or verdict name"),
+            "summary" to Schema.string(description = "Translated concise farmer-friendly diagnosis summary"),
+            "symptoms" to Schema.array(items = Schema.string(), description = "Translated visual symptoms list"),
+            "immediateActions" to Schema.array(items = Schema.string(), description = "Translated immediate actions list"),
+            "preventionTips" to Schema.array(items = Schema.string(), description = "Translated prevention tips list"),
+            "nearbySummary" to Schema.string(description = "Translated local agro-solution advisory, or empty string if blank"),
+            "agronomistNote" to Schema.string(description = "Translated agronomist referral note, or empty string if blank"),
+            "comparisonSummary" to Schema.string(description = "Translated Before/After comparison summary, or empty string if blank"),
+            "observedDifferences" to Schema.array(items = Schema.string(), description = "Translated list of observed Before/After differences"),
+            "followUpQuestion" to Schema.string(description = "Translated follow-up Q&A question, or empty string if blank"),
+            "followUpAnswer" to Schema.string(description = "Translated follow-up Q&A answer, or empty string if blank")
+        ),
+        optionalProperties = listOf(
+            "cropVariety",
+            "plantOverview",
+            "nearbySummary",
+            "agronomistNote",
+            "comparisonSummary",
+            "observedDifferences",
+            "followUpQuestion",
+            "followUpAnswer"
+        )
+    )
+
+    private fun translationConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = translationSchema
+        temperature = 0.1f
+        maxOutputTokens = 4096
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryTranslationModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL_NAME,
+            generationConfig = translationConfig(ThinkingLevel.MINIMAL)
+        )
+    }
+
+    private val fallbackTranslationModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL_NAME,
+            generationConfig = translationConfig(ThinkingLevel.LOW)
         )
     }
 
@@ -685,6 +743,127 @@ class CropAiRepository(
                 val friendly = mapFriendlyErrorMessage(e, language)
                 if (friendly != null) throw Exception(friendly, e) else throw e
             }
+        }
+    }
+
+    suspend fun translateScanContent(
+        scan: ScanRecord,
+        agronomistNote: String,
+        comparisonSummary: String?,
+        observedDifferences: List<String>,
+        followUpQuestion: String?,
+        followUpAnswer: String?,
+        targetLanguage: AppLanguage
+    ): Result<TranslatedScanContent> {
+        return try {
+            val targetDesc = if (targetLanguage == AppLanguage.BANGLA) {
+                "natural, easy-to-understand Bangla (বাংলা) used by Bangladeshi farmers and gardeners"
+            } else {
+                "clear, natural, concise English used by Bangladeshi farmers and gardeners"
+            }
+            val payloadJson = JSONObject().apply {
+                put("cropDisplayName", scan.cropDisplayName)
+                put("cropVariety", scan.cropVariety.orEmpty())
+                put("plantOverview", scan.plantOverview.orEmpty())
+                put("diseaseName", scan.diseaseName)
+                put("summary", scan.summary)
+                put("symptoms", org.json.JSONArray(scan.symptoms))
+                put("immediateActions", org.json.JSONArray(scan.immediateActions))
+                put("preventionTips", org.json.JSONArray(scan.preventionTips))
+                put("nearbySummary", scan.nearbySummary.orEmpty())
+                put("agronomistNote", agronomistNote)
+                put("comparisonSummary", comparisonSummary.orEmpty())
+                put("observedDifferences", org.json.JSONArray(observedDifferences))
+                put("followUpQuestion", followUpQuestion.orEmpty())
+                put("followUpAnswer", followUpAnswer.orEmpty())
+            }.toString()
+
+            val prompt = """
+                Translate the following plant diagnosis JSON accurately into $targetDesc.
+                Rules:
+                - Preserve agronomic accuracy (e.g., BRRI/BARI/DAE terms, dosages, crop varieties, active ingredients).
+                - Preserve list item counts for symptoms, immediateActions, preventionTips, and observedDifferences.
+                - If an optional input string or list is empty, return an empty string or empty array for that field.
+                - Return ONLY raw valid JSON matching the schema.
+
+                Input JSON:
+                $payloadJson
+            """.trimIndent()
+
+            if (appContext != null) {
+                lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = false)
+            }
+
+            val jsonText = executeTranslationStreamingWithFailover(prompt)
+            val json = JSONObject(jsonText)
+            Result.success(
+                TranslatedScanContent(
+                    cropDisplayName = json.optString("cropDisplayName").trim().ifBlank { scan.cropDisplayName },
+                    cropVariety = json.optString("cropVariety").trim().takeIf { it.isNotBlank() }
+                        ?: scan.cropVariety,
+                    plantOverview = json.optString("plantOverview").trim().takeIf { it.isNotBlank() }
+                        ?: scan.plantOverview,
+                    diseaseName = json.optString("diseaseName").trim().ifBlank { scan.diseaseName },
+                    summary = json.optString("summary").trim().ifBlank { scan.summary },
+                    symptoms = json.optJSONArray("symptoms").toStringList(limit = 10).ifEmpty { scan.symptoms },
+                    immediateActions = json.optJSONArray("immediateActions").toStringList(limit = 10)
+                        .ifEmpty { scan.immediateActions },
+                    preventionTips = json.optJSONArray("preventionTips").toStringList(limit = 10)
+                        .ifEmpty { scan.preventionTips },
+                    nearbySummary = json.optString("nearbySummary").trim().takeIf { it.isNotBlank() }
+                        ?: scan.nearbySummary,
+                    agronomistNote = json.optString("agronomistNote").trim().ifBlank { agronomistNote },
+                    comparisonSummary = json.optString("comparisonSummary").trim().takeIf { it.isNotBlank() }
+                        ?: comparisonSummary,
+                    observedDifferences = json.optJSONArray("observedDifferences").toStringList(limit = 6)
+                        .ifEmpty { observedDifferences },
+                    followUpQuestion = json.optString("followUpQuestion").trim().takeIf { it.isNotBlank() }
+                        ?: followUpQuestion,
+                    followUpAnswer = json.optString("followUpAnswer").trim().takeIf { it.isNotBlank() }
+                        ?: followUpAnswer
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Log.w(TAG, "Translation timed out", e)
+            Result.failure(e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Translation failed: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun executeTranslationStreamingWithFailover(prompt: String): String {
+        val streamPrompt: suspend (com.google.firebase.ai.GenerativeModel) -> String = { model ->
+            val buf = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val text = chunk.text
+                if (!text.isNullOrEmpty()) buf.append(text)
+            }
+            buf.toString().also {
+                if (it.isBlank()) throw IllegalStateException("Empty translation stream")
+            }
+        }
+        try {
+            return withTimeout(15_000L) {
+                streamPrompt(primaryTranslationModel)
+            }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Fast translation timed out; falling back to $PRIMARY_MODEL_NAME", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isAppCheckTokenError(e)) {
+                lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
+                delay(350L)
+            } else if (!isTransientModelOverloadError(e)) {
+                Log.w(TAG, "Fast translation error (${e.message}); trying fallback model")
+            }
+        }
+        return withTimeout(22_000L) {
+            streamPrompt(fallbackTranslationModel)
         }
     }
 

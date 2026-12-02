@@ -233,6 +233,23 @@ data class BeforeAfterComparisonResult(
     val observedDifferences: List<String> = emptyList()
 )
 
+data class TranslatedScanContent(
+    val cropDisplayName: String,
+    val cropVariety: String? = null,
+    val plantOverview: String? = null,
+    val diseaseName: String,
+    val summary: String,
+    val symptoms: List<String> = emptyList(),
+    val immediateActions: List<String> = emptyList(),
+    val preventionTips: List<String> = emptyList(),
+    val nearbySummary: String? = null,
+    val agronomistNote: String = "",
+    val comparisonSummary: String? = null,
+    val observedDifferences: List<String> = emptyList(),
+    val followUpQuestion: String? = null,
+    val followUpAnswer: String? = null
+)
+
 enum class RepeatRule(val wireName: String) {
     ONCE("ONCE"),
     DAILY("DAILY"),

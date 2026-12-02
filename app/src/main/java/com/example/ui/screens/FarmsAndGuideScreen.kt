@@ -26,17 +26,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Agriculture
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Landscape
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Storefront
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.appCardBorder
+import com.example.ui.theme.appCardElevation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -101,6 +93,7 @@ fun FarmsAndGuideScreen(
     onDeleteFarm: (String) -> Unit,
     diseaseGuides: List<DiseaseGuideEntry> = AgronomyGuideCatalog.entries,
     cachedNearbyAgro: NearbyAgroCacheEntity? = null,
+    onScanCrop: (CropType) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Farms, 1 = Disease Guide
@@ -125,7 +118,7 @@ fun FarmsAndGuideScreen(
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    border = appCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -136,7 +129,7 @@ fun FarmsAndGuideScreen(
                     ) {
                         SegmentTabButton(
                             label = strings.tabMyFarms,
-                            icon = Icons.Rounded.Landscape,
+                            icon = AppIcons.Farms,
                             selected = selectedSegment == 0,
                             onClick = { selectedSegment = 0 },
                             tag = "segment_my_farms",
@@ -144,7 +137,7 @@ fun FarmsAndGuideScreen(
                         )
                         SegmentTabButton(
                             label = strings.tabDiseaseGuide,
-                            icon = Icons.AutoMirrored.Rounded.MenuBook,
+                            icon = AppIcons.BookOpen,
                             selected = selectedSegment == 1,
                             onClick = { selectedSegment = 1 },
                             tag = "segment_disease_guide",
@@ -168,7 +161,7 @@ fun FarmsAndGuideScreen(
                             .testTag("add_farm_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = AppIcons.Plus,
                             contentDescription = null,
                             modifier = Modifier.size(22.dp)
                         )
@@ -212,8 +205,8 @@ fun FarmsAndGuideScreen(
                                 Card(
                                     shape = RoundedCornerShape(24.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                    border = appCardBorder(),
+                                    elevation = appCardElevation(),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
@@ -224,7 +217,7 @@ fun FarmsAndGuideScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Landscape,
+                                            imageVector = AppIcons.Farms,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(44.dp)
@@ -283,7 +276,7 @@ fun FarmsAndGuideScreen(
                         strings = strings,
                         placeholderText = strings.guideSearchPlaceholder,
                         leadingIcon = {
-                            Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
+                            Icon(imageVector = AppIcons.Search, contentDescription = null)
                         },
                         showClearButton = true,
                         singleLine = true,
@@ -338,8 +331,9 @@ fun FarmsAndGuideScreen(
                 if (filteredGuides.isEmpty()) {
                     item {
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = RoundedCornerShape(18.dp),
+                            border = appCardBorder(),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -356,7 +350,9 @@ fun FarmsAndGuideScreen(
                         DiseaseGuideCard(
                             entry = entry,
                             language = language,
-                            strings = strings
+                            strings = strings,
+                            cachedNearbyAgro = cachedNearbyAgro,
+                            onScanCrop = { onScanCrop(entry.cropType) }
                         )
                     }
                 }
@@ -399,6 +395,7 @@ private fun SegmentTabButton(
     Surface(
         shape = RoundedCornerShape(15.dp),
         color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
+        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
         shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier
             .clip(RoundedCornerShape(15.dp))
@@ -437,8 +434,8 @@ private fun FarmCard(
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = appCardBorder(),
+        elevation = appCardElevation(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("farm_card_${farm.id}")
@@ -487,13 +484,13 @@ private fun FarmCard(
                 Row {
                     IconButton(onClick = onEdit) {
                         Icon(
-                            imageVector = Icons.Rounded.Edit,
+                            imageVector = AppIcons.Edit,
                             contentDescription = strings.farmDialogEditTitle
                         )
                     }
                     IconButton(onClick = onDelete) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            imageVector = AppIcons.Trash,
                             contentDescription = strings.delete,
                             tint = MaterialTheme.colorScheme.error
                         )
@@ -506,7 +503,7 @@ private fun FarmCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.LocationOn,
+                        imageVector = AppIcons.MapPin,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
@@ -677,8 +674,8 @@ private fun CachedNearbyAgroCard(
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = appCardBorder(),
+        elevation = appCardElevation(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("cached_nearby_agro_card")
@@ -692,7 +689,7 @@ private fun CachedNearbyAgroCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Storefront,
+                    imageVector = AppIcons.Store,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -725,7 +722,7 @@ private fun CachedNearbyAgroCard(
                 places.forEach { raw ->
                     NearbyPlaceRow(
                         raw = raw,
-                        icon = Icons.Rounded.Storefront,
+                        icon = AppIcons.Store,
                         tint = MaterialTheme.colorScheme.primary,
                         openInMapsLabel = strings.openInMapsLabel,
                         onOpenMaps = { place ->
@@ -757,7 +754,7 @@ private fun CachedNearbyAgroCard(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Map,
+                            imageVector = AppIcons.Map,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -775,7 +772,7 @@ private fun CachedNearbyAgroCard(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Agriculture,
+                            imageVector = AppIcons.AgroOffice,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )

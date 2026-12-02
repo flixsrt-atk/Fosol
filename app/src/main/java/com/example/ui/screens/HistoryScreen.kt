@@ -1,13 +1,8 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -52,13 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import com.example.R
+import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.CareReminder
 import com.example.data.model.HealthStatus
 import com.example.data.model.RepeatRule
@@ -66,8 +56,10 @@ import com.example.data.model.ScanRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
-import com.example.ui.components.SampledDrawableImage
 import com.example.ui.components.SetCareReminderDialog
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.appCardBorder
+import com.example.ui.theme.appCardElevation
 import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
@@ -89,6 +81,8 @@ fun HistoryScreen(
     scansState: UiState<List<ScanRecord>>,
     selectedScan: ScanRecord?,
     followUpState: FollowUpUiState,
+    cachedNearbyAgro: NearbyAgroCacheEntity? = null,
+    isTranslating: Boolean = false,
     onSelectScan: (ScanRecord?) -> Unit,
     onDeleteScan: (String) -> Unit,
     onAskFollowUp: (ScanRecord, String) -> Unit,
@@ -103,7 +97,6 @@ fun HistoryScreen(
     onRemoveAfterPhoto: (ScanRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     var deleteCandidateId by remember { mutableStateOf<String?>(null) }
     var reminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
@@ -118,22 +111,6 @@ fun HistoryScreen(
     }
     LaunchedEffect(selectedScan?.id, resolvedFollowUpForSelected?.id) {
         onSyncBeforeAfter(selectedScan, resolvedFollowUpForSelected)
-    }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { _ -> }
-
-    fun ensureNotificationPrompt() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
     }
 
     Box(
@@ -219,6 +196,7 @@ fun HistoryScreen(
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -242,8 +220,8 @@ fun HistoryScreen(
                             Card(
                                 shape = RoundedCornerShape(26.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                                border = appCardBorder(),
+                                elevation = appCardElevation(),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -253,15 +231,20 @@ fun HistoryScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    SampledDrawableImage(
-                                        resId = R.drawable.img_empty_scan,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        maxDimPx = 420,
+                                    Box(
                                         modifier = Modifier
-                                            .size(140.dp)
+                                            .size(80.dp)
                                             .clip(RoundedCornerShape(22.dp))
-                                    )
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.History,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(38.dp)
+                                        )
+                                    }
                                     Text(
                                         text = strings.historyEmptyTitle,
                                         style = MaterialTheme.typography.titleLarge,
@@ -333,7 +316,7 @@ fun HistoryScreen(
                             modifier = Modifier.testTag("history_delete_scan_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                imageVector = AppIcons.Trash,
                                 contentDescription = strings.delete,
                                 tint = MaterialTheme.colorScheme.error
                             )
@@ -355,7 +338,6 @@ fun HistoryScreen(
                     onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(selectedScan, uri) },
                     onRemoveAfterPhoto = { onRemoveAfterPhoto(selectedScan) },
                     onSetReminderClick = {
-                        ensureNotificationPrompt()
                         reminderTargetScan = selectedScan
                     },
                     onMarkTreatmentStarted = { onMarkTreatmentStarted(selectedScan) },
@@ -365,7 +347,9 @@ fun HistoryScreen(
                     },
                     onOpenFollowUpScan = { followUp ->
                         onSelectScan(followUp)
-                    }
+                    },
+                    cachedNearbyAgro = cachedNearbyAgro,
+                    isTranslating = isTranslating
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))

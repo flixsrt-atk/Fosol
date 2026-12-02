@@ -21,6 +21,7 @@ import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
+import com.example.data.model.TranslatedScanContent
 import com.example.data.model.VisualSymptomProfile
 import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.data.offline.NetworkMonitor
@@ -59,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -240,6 +242,16 @@ class MainViewModel(
     val syncStatusMessage: StateFlow<String?> = _syncStatusMessage.asStateFlow()
 
     private val _currentLanguage = MutableStateFlow(AppLanguage.BANGLA)
+    private val _historySelectedScan = MutableStateFlow<ScanRecord?>(null)
+    val historySelectedScan: StateFlow<ScanRecord?> = _historySelectedScan.asStateFlow()
+
+    private val _isTranslatingResult = MutableStateFlow(false)
+    val isTranslatingResult: StateFlow<Boolean> = _isTranslatingResult.asStateFlow()
+
+    private val originalScanByKey = ConcurrentHashMap<String, Pair<ScanRecord, String>>()
+    private val originalComparisonByKey = ConcurrentHashMap<String, Pair<String?, List<String>>>()
+    private val translationCache = ConcurrentHashMap<String, TranslatedScanContent>()
+
     private val syncSignal = Channel<Long>(Channel.CONFLATED)
     private var knownPendingIds: Set<String> = pendingScans.value.mapTo(HashSet()) { it.id }
     private var lastOfflineBitmap: Bitmap? = null
@@ -250,6 +262,9 @@ class MainViewModel(
     private var retrySyncJob: Job? = null
     private var beforeAfterLoadJob: Job? = null
     private var beforeAfterCompareJob: Job? = null
+    private var translateActiveJob: Job? = null
+    private var translateHistoryJob: Job? = null
+    private var preloadNearbyJob: Job? = null
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -277,6 +292,7 @@ class MainViewModel(
         viewModelScope.launch {
             var wasOnline = isOnline.value
             if (wasOnline) {
+                preloadNearbyIfNeeded(_currentLanguage.value)
                 syncSignal.trySend(0L)
             }
             isOnline.collect { online ->
@@ -284,6 +300,7 @@ class MainViewModel(
                     launch(Dispatchers.IO) {
                         runCatching { aiRepository.warmUpAppCheckIfReady() }
                     }
+                    preloadNearbyIfNeeded(_currentLanguage.value)
                     val delayMs = if (!wasOnline) 900L else 0L
                     syncSignal.trySend(delayMs)
                 } else {
@@ -312,13 +329,358 @@ class MainViewModel(
         retrySyncJob?.cancel()
         beforeAfterLoadJob?.cancel()
         beforeAfterCompareJob?.cancel()
+        translateActiveJob?.cancel()
+        translateHistoryJob?.cancel()
+        preloadNearbyJob?.cancel()
         syncSignal.close()
         networkMonitor.unregister()
     }
 
-    fun setLanguage(language: AppLanguage) {
-        _currentLanguage.value = language
+    fun preloadNearbyIfNeeded(language: AppLanguage = _currentLanguage.value) {
+        val locator = nearbyLocator ?: return
+        if (!locator.hasLocationPermission() || !networkMonitor.refresh()) return
+        if (cachedNearbyAgro.value != null || preloadNearbyJob?.isActive == true) return
+        preloadNearbyJob = viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val farmHint = (farmsState.value as? UiState.Success)?.data?.firstOrNull()?.location
+                locator.resolveNearbyContext(
+                    snapshot = null,
+                    farmLocationHint = farmHint,
+                    language = language,
+                    userId = currentUserId
+                )
+            }
+        }
     }
+
+    fun selectHistoryScan(scan: ScanRecord?) {
+        followUpJob?.cancel()
+        _followUpState.value = FollowUpUiState.Idle
+        translateHistoryJob?.cancel()
+        if (scan == null) {
+            _historySelectedScan.value = null
+            updateTranslatingFlag()
+            return
+        }
+        val key = scanCacheKey(scan)
+        originalScanByKey.putIfAbsent(key, scan to "")
+        val targetLang = _currentLanguage.value
+        if (scan.languageCode == targetLang.code) {
+            _historySelectedScan.value = scan
+            updateTranslatingFlag()
+            return
+        }
+        val cached = translationCache["$key:${targetLang.code}"]
+        if (cached != null) {
+            _historySelectedScan.value = applyTranslationToScan(scan, cached, targetLang)
+            updateTranslatingFlag()
+            return
+        }
+        val (origScan, _) = originalScanByKey[key] ?: (scan to "")
+        if (origScan.languageCode == targetLang.code) {
+            _historySelectedScan.value = origScan.mergeMutableMetadataFrom(scan)
+            updateTranslatingFlag()
+            return
+        }
+        val localTranslated = applyLocalCatalogFallbackTranslation(origScan, "", targetLang)
+        _historySelectedScan.value = localTranslated.first.mergeMutableMetadataFrom(scan)
+        if (!networkMonitor.refresh()) {
+            updateTranslatingFlag()
+            return
+        }
+        translateHistoryJob = viewModelScope.launch {
+            _isTranslatingResult.value = true
+            try {
+                val res = aiRepository.translateScanContent(
+                    scan = origScan,
+                    agronomistNote = "",
+                    comparisonSummary = null,
+                    observedDifferences = emptyList(),
+                    followUpQuestion = null,
+                    followUpAnswer = null,
+                    targetLanguage = targetLang
+                )
+                res.onSuccess { translated ->
+                    translationCache["$key:${targetLang.code}"] = translated
+                    val currentHist = _historySelectedScan.value
+                    if (currentHist != null && scanCacheKey(currentHist) == key && _currentLanguage.value == targetLang) {
+                        _historySelectedScan.value = applyTranslationToScan(origScan, translated, targetLang)
+                            .mergeMutableMetadataFrom(currentHist)
+                    }
+                }
+            } finally {
+                updateTranslatingFlag()
+            }
+        }
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        val changed = _currentLanguage.value != language
+        _currentLanguage.value = language
+        if (!changed) return
+
+        // 1) Immediately translate active ScanScreen diagnosis result if present
+        val activeDiag = _diagnosisState.value
+        if (activeDiag is DiagnosisUiState.Success) {
+            val currentScan = activeDiag.scan
+            val key = scanCacheKey(currentScan)
+            originalScanByKey.putIfAbsent(key, currentScan to activeDiag.agronomistNote)
+            val (origScan, origNote) = originalScanByKey[key] ?: (currentScan to activeDiag.agronomistNote)
+
+            val ba = _beforeAfterState.value
+            val origCompPair = if (ba.activeScanId.isNotBlank()) originalComparisonByKey[ba.activeScanId] else null
+            val activeFollowUp = _followUpState.value
+            val fQuestion = when (activeFollowUp) {
+                is FollowUpUiState.Done -> activeFollowUp.question
+                is FollowUpUiState.Streaming -> activeFollowUp.question
+                else -> null
+            }
+            val fAnswer = when (activeFollowUp) {
+                is FollowUpUiState.Done -> activeFollowUp.answer
+                is FollowUpUiState.Streaming -> activeFollowUp.answer
+                else -> null
+            }
+
+            translateActiveJob?.cancel()
+
+            if (origScan.languageCode == language.code) {
+                _diagnosisState.value = activeDiag.copy(
+                    scan = origScan.mergeMutableMetadataFrom(currentScan),
+                    agronomistNote = origNote
+                )
+                if (origCompPair != null && ba.activeScanId == key) {
+                    _beforeAfterState.value = ba.copy(
+                        comparisonSummary = origCompPair.first,
+                        observedDifferences = origCompPair.second
+                    )
+                }
+            } else {
+                val cached = translationCache["$key:${language.code}"]
+                if (cached != null) {
+                    _diagnosisState.value = activeDiag.copy(
+                        scan = applyTranslationToScan(origScan, cached, language)
+                            .mergeMutableMetadataFrom(currentScan),
+                        agronomistNote = cached.agronomistNote
+                    )
+                    if (!cached.comparisonSummary.isNullOrBlank() || cached.observedDifferences.isNotEmpty()) {
+                        _beforeAfterState.value = _beforeAfterState.value.copy(
+                            comparisonSummary = cached.comparisonSummary ?: _beforeAfterState.value.comparisonSummary,
+                            observedDifferences = cached.observedDifferences.ifEmpty { _beforeAfterState.value.observedDifferences }
+                        )
+                    }
+                    if (!cached.followUpAnswer.isNullOrBlank() && fQuestion != null) {
+                        _followUpState.value = FollowUpUiState.Done(
+                            question = cached.followUpQuestion ?: fQuestion,
+                            answer = cached.followUpAnswer
+                        )
+                    }
+                } else {
+                    val (fallbackScan, fallbackNote) = applyLocalCatalogFallbackTranslation(origScan, origNote, language)
+                    _diagnosisState.value = activeDiag.copy(
+                        scan = fallbackScan.mergeMutableMetadataFrom(currentScan),
+                        agronomistNote = fallbackNote
+                    )
+                    if (networkMonitor.refresh()) {
+                        translateActiveJob = viewModelScope.launch {
+                            _isTranslatingResult.value = true
+                            try {
+                                val res = aiRepository.translateScanContent(
+                                    scan = origScan,
+                                    agronomistNote = origNote,
+                                    comparisonSummary = origCompPair?.first ?: ba.comparisonSummary,
+                                    observedDifferences = origCompPair?.second ?: ba.observedDifferences,
+                                    followUpQuestion = fQuestion,
+                                    followUpAnswer = fAnswer,
+                                    targetLanguage = language
+                                )
+                                res.onSuccess { translated ->
+                                    translationCache["$key:${language.code}"] = translated
+                                    val latestDiag = _diagnosisState.value
+                                    if (latestDiag is DiagnosisUiState.Success &&
+                                        scanCacheKey(latestDiag.scan) == key &&
+                                        _currentLanguage.value == language
+                                    ) {
+                                        _diagnosisState.value = latestDiag.copy(
+                                            scan = applyTranslationToScan(origScan, translated, language)
+                                                .mergeMutableMetadataFrom(latestDiag.scan),
+                                            agronomistNote = translated.agronomistNote
+                                        )
+                                        val latestBa = _beforeAfterState.value
+                                        if (latestBa.activeScanId == key &&
+                                            (!translated.comparisonSummary.isNullOrBlank() || translated.observedDifferences.isNotEmpty())
+                                        ) {
+                                            _beforeAfterState.value = latestBa.copy(
+                                                comparisonSummary = translated.comparisonSummary ?: latestBa.comparisonSummary,
+                                                observedDifferences = translated.observedDifferences.ifEmpty { latestBa.observedDifferences }
+                                            )
+                                        }
+                                        val latestFollowUp = _followUpState.value
+                                        if (latestFollowUp is FollowUpUiState.Done && !translated.followUpAnswer.isNullOrBlank()) {
+                                            _followUpState.value = FollowUpUiState.Done(
+                                                question = translated.followUpQuestion ?: latestFollowUp.question,
+                                                answer = translated.followUpAnswer
+                                            )
+                                        }
+                                    }
+                                }
+                            } finally {
+                                updateTranslatingFlag()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2) Immediately translate active History detail sheet scan if open
+        val activeHistory = _historySelectedScan.value
+        if (activeHistory != null) {
+            val hKey = scanCacheKey(activeHistory)
+            originalScanByKey.putIfAbsent(hKey, activeHistory to "")
+            val (origHist, _) = originalScanByKey[hKey] ?: (activeHistory to "")
+            translateHistoryJob?.cancel()
+
+            if (origHist.languageCode == language.code) {
+                _historySelectedScan.value = origHist.mergeMutableMetadataFrom(activeHistory)
+            } else {
+                val cached = translationCache["$hKey:${language.code}"]
+                if (cached != null) {
+                    _historySelectedScan.value = applyTranslationToScan(origHist, cached, language)
+                        .mergeMutableMetadataFrom(activeHistory)
+                } else {
+                    val (fallbackHist, _) = applyLocalCatalogFallbackTranslation(origHist, "", language)
+                    _historySelectedScan.value = fallbackHist.mergeMutableMetadataFrom(activeHistory)
+                    if (networkMonitor.refresh()) {
+                        val hBa = _beforeAfterState.value
+                        val hCompOrig = if (hBa.activeScanId == hKey) originalComparisonByKey[hKey] else null
+                        val hFollow = _followUpState.value as? FollowUpUiState.Done
+                        translateHistoryJob = viewModelScope.launch {
+                            _isTranslatingResult.value = true
+                            try {
+                                val res = aiRepository.translateScanContent(
+                                    scan = origHist,
+                                    agronomistNote = "",
+                                    comparisonSummary = hCompOrig?.first ?: hBa.comparisonSummary.takeIf { hBa.activeScanId == hKey },
+                                    observedDifferences = hCompOrig?.second ?: if (hBa.activeScanId == hKey) hBa.observedDifferences else emptyList(),
+                                    followUpQuestion = hFollow?.question,
+                                    followUpAnswer = hFollow?.answer,
+                                    targetLanguage = language
+                                )
+                                res.onSuccess { translated ->
+                                    translationCache["$hKey:${language.code}"] = translated
+                                    val curr = _historySelectedScan.value
+                                    if (curr != null && scanCacheKey(curr) == hKey && _currentLanguage.value == language) {
+                                        _historySelectedScan.value = applyTranslationToScan(origHist, translated, language)
+                                            .mergeMutableMetadataFrom(curr)
+                                        val latestBa = _beforeAfterState.value
+                                        if (latestBa.activeScanId == hKey &&
+                                            (!translated.comparisonSummary.isNullOrBlank() || translated.observedDifferences.isNotEmpty())
+                                        ) {
+                                            _beforeAfterState.value = latestBa.copy(
+                                                comparisonSummary = translated.comparisonSummary ?: latestBa.comparisonSummary,
+                                                observedDifferences = translated.observedDifferences.ifEmpty { latestBa.observedDifferences }
+                                            )
+                                        }
+                                        val latestFollowUp = _followUpState.value
+                                        if (latestFollowUp is FollowUpUiState.Done && !translated.followUpAnswer.isNullOrBlank()) {
+                                            _followUpState.value = FollowUpUiState.Done(
+                                                question = translated.followUpQuestion ?: latestFollowUp.question,
+                                                answer = translated.followUpAnswer
+                                            )
+                                        }
+                                    }
+                                }
+                            } finally {
+                                updateTranslatingFlag()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        updateTranslatingFlag()
+    }
+
+    private fun updateTranslatingFlag() {
+        _isTranslatingResult.value =
+            translateActiveJob?.isActive == true || translateHistoryJob?.isActive == true
+    }
+
+    private fun scanCacheKey(scan: ScanRecord): String =
+        scan.id.takeIf { it.isNotBlank() }
+            ?: "unsaved_${scan.cropType}_${scan.diseaseName}_${scan.confidencePercent}"
+
+    private fun applyTranslationToScan(
+        base: ScanRecord,
+        t: TranslatedScanContent,
+        targetLang: AppLanguage
+    ): ScanRecord = base.copy(
+        cropDisplayName = t.cropDisplayName.ifBlank { base.cropEnum().label(stringsFor(targetLang)) },
+        cropVariety = t.cropVariety ?: base.cropVariety,
+        plantOverview = t.plantOverview ?: base.plantOverview,
+        diseaseName = t.diseaseName.ifBlank { base.diseaseName },
+        summary = t.summary.ifBlank { base.summary },
+        symptoms = t.symptoms.ifEmpty { base.symptoms },
+        immediateActions = t.immediateActions.ifEmpty { base.immediateActions },
+        preventionTips = t.preventionTips.ifEmpty { base.preventionTips },
+        nearbySummary = t.nearbySummary ?: base.nearbySummary,
+        languageCode = targetLang.code
+    )
+
+    private fun applyLocalCatalogFallbackTranslation(
+        origScan: ScanRecord,
+        origNote: String,
+        targetLang: AppLanguage
+    ): Pair<ScanRecord, String> {
+        val strings = stringsFor(targetLang)
+        val isBn = targetLang == AppLanguage.BANGLA
+        val cropEnum = origScan.cropEnum()
+        val cropLabel = if (cropEnum != CropType.AUTO && cropEnum != CropType.OTHER) {
+            cropEnum.label(strings)
+        } else {
+            origScan.cropDisplayName
+        }
+        val matchedGuide = diseaseGuides.value.firstOrNull { g ->
+            val sciMatch = origScan.scientificName.isNotBlank() &&
+                g.scientificName.equals(origScan.scientificName.trim(), ignoreCase = true)
+            val titleMatch = g.titleBn.equals(origScan.diseaseName.trim(), ignoreCase = true) ||
+                g.titleEn.equals(origScan.diseaseName.trim(), ignoreCase = true)
+            sciMatch || titleMatch
+        }
+        val translatedScan = if (matchedGuide != null) {
+            val actions = if (isBn) matchedGuide.immediateActionsBn else matchedGuide.immediateActionsEn
+            val controlText = if (isBn) matchedGuide.controlBn else matchedGuide.controlEn
+            val preventionText = matchedGuide.resolvedPrevention(targetLang)
+            origScan.copy(
+                cropDisplayName = cropLabel,
+                diseaseName = if (isBn) matchedGuide.titleBn else matchedGuide.titleEn,
+                summary = matchedGuide.resolvedPossibleCause(targetLang).ifBlank { origScan.summary },
+                symptoms = listOf(if (isBn) matchedGuide.symptomsBn else matchedGuide.symptomsEn)
+                    .filter { it.isNotBlank() },
+                immediateActions = actions.ifEmpty {
+                    controlText.split("।", ".", ";")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                },
+                preventionTips = listOf(preventionText).filter { it.isNotBlank() },
+                languageCode = targetLang.code
+            )
+        } else {
+            origScan.copy(
+                cropDisplayName = cropLabel,
+                languageCode = targetLang.code
+            )
+        }
+        val translatedNote = origNote.ifBlank { strings.resultAgronomistDefault }
+        return translatedScan to translatedNote
+    }
+
+    private fun ScanRecord.mergeMutableMetadataFrom(other: ScanRecord): ScanRecord = copy(
+        id = other.id.ifBlank { id },
+        treatmentStartedAt = other.treatmentStartedAt ?: treatmentStartedAt,
+        lastFollowUpScanId = other.lastFollowUpScanId ?: lastFollowUpScanId,
+        recoveryProbability = other.recoveryProbability ?: recoveryProbability
+    )
 
     fun refreshNetworkAndSync(language: AppLanguage = _currentLanguage.value) {
         _currentLanguage.value = language
@@ -349,9 +711,11 @@ class MainViewModel(
     fun resetDiagnosis() {
         analyzeJob?.cancel()
         followUpJob?.cancel()
+        translateActiveJob?.cancel()
         lastOfflineBitmap = null
         _diagnosisState.value = DiagnosisUiState.Idle
         _followUpState.value = FollowUpUiState.Idle
+        updateTranslatingFlag()
     }
 
     fun resetFollowUp() {
@@ -551,6 +915,7 @@ class MainViewModel(
 
             result.fold(
                 onSuccess = { cmp ->
+                    originalComparisonByKey[scanKey] = cmp.comparisonSummary to cmp.observedDifferences
                     _beforeAfterState.value = _beforeAfterState.value.copy(
                         recoveryProbability = cmp.recoveryProbability,
                         comparisonSummary = cmp.comparisonSummary,
@@ -635,6 +1000,10 @@ class MainViewModel(
                         _diagnosisState.value = currentDiag.copy(
                             scan = currentDiag.scan.copy(treatmentStartedAt = nowTs)
                         )
+                    }
+                    val currentHist = _historySelectedScan.value
+                    if (currentHist != null && currentHist.id == scan.id) {
+                        _historySelectedScan.value = currentHist.copy(treatmentStartedAt = nowTs)
                     }
                     _syncStatusMessage.value = strings.treatmentStartedSuccessMsg
                 },
@@ -892,11 +1261,16 @@ class MainViewModel(
                             repository.linkFollowUpScan(currentUserId, parentId, savedScan.id)
                         }
                         _followUpParentScan.value = null
+                        originalScanByKey[scanCacheKey(savedScan)] = savedScan to diagnosis.agronomistNote
                         _diagnosisState.value = DiagnosisUiState.Success(
                             scan = savedScan,
                             savedToHistory = saveResult.isSuccess,
                             agronomistNote = diagnosis.agronomistNote
                         )
+                        val activeLang = _currentLanguage.value
+                        if (activeLang != language) {
+                            setLanguage(activeLang)
+                        }
                     },
                     onFailure = { error ->
                         val currentlyOnline = networkMonitor.refresh()
@@ -1130,6 +1504,7 @@ class MainViewModel(
                                 if (currentDiag is DiagnosisUiState.OfflineQueued &&
                                     currentDiag.pendingItemId == item.id
                                 ) {
+                                    originalScanByKey[scanCacheKey(savedScan)] = savedScan to diagnosis.agronomistNote
                                     _diagnosisState.value = DiagnosisUiState.Success(
                                         scan = savedScan,
                                         savedToHistory = true,

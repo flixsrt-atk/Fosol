@@ -15,6 +15,7 @@ import com.example.data.offline.OfflineCropAnalyzer
 import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.notifications.ScanNotificationHelper
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -423,4 +424,165 @@ class ExampleRobolectricTest {
 
         db.close()
     }
+
+    @Test
+    fun `app title stays in Bangla in both Bangla and English strings`() {
+        assertEquals("সুস্থ ফসল", com.example.i18n.stringsFor(AppLanguage.BANGLA).appTitle)
+        assertEquals("সুস্থ ফসল", com.example.i18n.stringsFor(AppLanguage.ENGLISH).appTitle)
+    }
+
+    @Test
+    fun `language repository tracks initial login permissions prompt state once`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = com.example.data.repository.LanguageRepository(context)
+        val initial = repo.initialPermissionsPromptedFlow.first()
+        assertFalse(initial)
+        repo.markInitialPermissionsPrompted()
+        val updated = repo.initialPermissionsPromptedFlow.first()
+        assertTrue(updated)
+    }
+
+    @Test
+    fun `app icons modern vector pack exposes all primary navigation and crop vectors`() {
+        val vectors = listOf(
+            com.example.ui.theme.AppIcons.Home,
+            com.example.ui.theme.AppIcons.HomeFilled,
+            com.example.ui.theme.AppIcons.Camera,
+            com.example.ui.theme.AppIcons.CameraFilled,
+            com.example.ui.theme.AppIcons.History,
+            com.example.ui.theme.AppIcons.HistoryFilled,
+            com.example.ui.theme.AppIcons.Farms,
+            com.example.ui.theme.AppIcons.FarmsFilled,
+            com.example.ui.theme.AppIcons.Sprout,
+            com.example.ui.theme.AppIcons.FocusScan,
+            com.example.ui.theme.AppIcons.MapPin,
+            com.example.ui.theme.AppIcons.AgroOffice,
+            com.example.ui.theme.AppIcons.Bell,
+            com.example.ui.theme.AppIcons.Compare,
+            com.example.ui.theme.AppIcons.Mic,
+            com.example.ui.theme.AppIcons.Palette
+        )
+        assertTrue(vectors.all { it.name.isNotBlank() && it.defaultWidth.value == 24f })
+    }
+
+    @Test
+    fun `language repository persists custom wallpaper theme preference`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = com.example.data.repository.LanguageRepository(context)
+        val initial = repo.themePreferenceFlow.first()
+        assertEquals(com.example.data.repository.ThemeColorMode.SAGE_DEFAULT, initial.mode)
+
+        val customBlue = Color.rgb(66, 126, 180)
+        repo.setThemePreference(
+            com.example.data.repository.AppThemePreference(
+                mode = com.example.data.repository.ThemeColorMode.CUSTOM_COLOR,
+                customSeedArgb = customBlue,
+                brightnessMode = com.example.data.repository.ThemeBrightnessMode.DARK
+            )
+        )
+        val updated = repo.themePreferenceFlow.first()
+        assertEquals(com.example.data.repository.ThemeColorMode.CUSTOM_COLOR, updated.mode)
+        assertEquals(customBlue, updated.customSeedArgb)
+        assertEquals(com.example.data.repository.ThemeBrightnessMode.DARK, updated.brightnessMode)
+
+        repo.setThemePreference(
+            com.example.data.repository.AppThemePreference(
+                mode = com.example.data.repository.ThemeColorMode.SYSTEM_WALLPAPER,
+                brightnessMode = com.example.data.repository.ThemeBrightnessMode.LIGHT
+            )
+        )
+        val autoMode = repo.themePreferenceFlow.first()
+        assertEquals(com.example.data.repository.ThemeColorMode.SYSTEM_WALLPAPER, autoMode.mode)
+        assertEquals(com.example.data.repository.ThemeBrightnessMode.LIGHT, autoMode.brightnessMode)
+    }
+
+    @Test
+    fun `wallpaper color extractor derives crisp light and dark color schemes from bitmap`() {
+        val bmp = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Color.rgb(52, 118, 178))
+
+        val palette = com.example.ui.theme.extractDominantPaletteFromBitmap(bmp)
+        assertTrue(palette.swatchesArgb.isNotEmpty())
+        val lightScheme = com.example.ui.theme.buildLightColorSchemeFromSeed(palette.primaryArgb)
+        val darkScheme = com.example.ui.theme.buildDarkColorSchemeFromSeed(palette.primaryArgb)
+
+        fun lum(c: androidx.compose.ui.graphics.Color): Double =
+            androidx.core.graphics.ColorUtils.calculateLuminance(
+                android.graphics.Color.argb(
+                    (c.alpha * 255f + 0.5f).toInt(),
+                    (c.red * 255f + 0.5f).toInt(),
+                    (c.green * 255f + 0.5f).toInt(),
+                    (c.blue * 255f + 0.5f).toInt()
+                )
+            )
+
+        val bgLum = lum(lightScheme.background)
+        val surfaceLum = lum(lightScheme.surface)
+        val darkBgLum = lum(darkScheme.background)
+        val darkSurfaceLum = lum(darkScheme.surface)
+        val darkOutlineLum = lum(darkScheme.outline)
+
+        assertTrue("Expected crisp light background luminance, got $bgLum", bgLum > 0.85)
+        assertTrue("Expected pure white card surface luminance, got $surfaceLum", surfaceLum > 0.95)
+        assertTrue("Expected deep dark background luminance, got $darkBgLum", darkBgLum < 0.05)
+        assertTrue("Expected lifted dark card surface luminance, got $darkSurfaceLum", darkSurfaceLum > darkBgLum)
+        assertTrue("Expected crisp dark outline border luminance, got $darkOutlineLum", darkOutlineLum > darkSurfaceLum)
+        assertTrue(lightScheme.primary != com.example.ui.theme.ForestEmerald)
+        assertTrue(com.example.ui.theme.ReferenceDarkColorScheme.background != com.example.ui.theme.ReferenceLightColorScheme.background)
+        assertEquals(com.example.ui.theme.OutlineLeaf, com.example.ui.theme.ReferenceLightColorScheme.outline)
+        assertEquals(com.example.ui.theme.DarkOutline, com.example.ui.theme.ReferenceDarkColorScheme.outline)
+    }
+
+    @Test
+    fun `login screen forces system dark light brightness while preserving selected color profile`() {
+        val customBlue = Color.rgb(66, 126, 180)
+        val savedDarkCustom = com.example.data.repository.AppThemePreference(
+            mode = com.example.data.repository.ThemeColorMode.CUSTOM_COLOR,
+            customSeedArgb = customBlue,
+            brightnessMode = com.example.data.repository.ThemeBrightnessMode.DARK
+        )
+
+        val onLogin = com.example.ui.theme.resolveEffectiveThemePreference(
+            saved = savedDarkCustom,
+            isLoginScreen = true
+        )
+        assertEquals(com.example.data.repository.ThemeBrightnessMode.FOLLOW_SYSTEM, onLogin.brightnessMode)
+        assertEquals(com.example.data.repository.ThemeColorMode.CUSTOM_COLOR, onLogin.mode)
+        assertEquals(customBlue, onLogin.customSeedArgb)
+
+        val afterLogin = com.example.ui.theme.resolveEffectiveThemePreference(
+            saved = savedDarkCustom,
+            isLoginScreen = false
+        )
+        assertEquals(com.example.data.repository.ThemeBrightnessMode.DARK, afterLogin.brightnessMode)
+        assertEquals(com.example.data.repository.ThemeColorMode.CUSTOM_COLOR, afterLogin.mode)
+        assertEquals(customBlue, afterLogin.customSeedArgb)
+    }
+
+    @Test
+    fun `curated color profiles stay vibrant and clean in both light and dark modes`() {
+        assertEquals(6, com.example.ui.theme.CuratedThemeProfiles.size)
+        com.example.ui.theme.CuratedThemeProfiles.forEach { profile ->
+            val light = com.example.ui.theme.buildLightColorSchemeFromSeed(profile.primaryArgb)
+            val dark = com.example.ui.theme.buildDarkColorSchemeFromSeed(profile.primaryArgb)
+            val lightBgLum = androidx.core.graphics.ColorUtils.calculateLuminance(
+                android.graphics.Color.rgb(
+                    (light.background.red * 255f + 0.5f).toInt(),
+                    (light.background.green * 255f + 0.5f).toInt(),
+                    (light.background.blue * 255f + 0.5f).toInt()
+                )
+            )
+            val darkBgLum = androidx.core.graphics.ColorUtils.calculateLuminance(
+                android.graphics.Color.rgb(
+                    (dark.background.red * 255f + 0.5f).toInt(),
+                    (dark.background.green * 255f + 0.5f).toInt(),
+                    (dark.background.blue * 255f + 0.5f).toInt()
+                )
+            )
+            assertTrue("Expected crisp clean light background for ${profile.id}", lightBgLum > 0.90)
+            assertTrue("Expected deep dark background for ${profile.id}", darkBgLum < 0.05)
+        }
+    }
 }
+
+

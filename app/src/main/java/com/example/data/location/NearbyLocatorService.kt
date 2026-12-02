@@ -184,9 +184,19 @@ class NearbyLocatorService(
             }
             if (fresh != null) return fresh
             cts.cancel()
-            withTimeoutOrNull(1500L) {
+
+            val last = withTimeoutOrNull(1500L) {
                 fusedClient.lastLocation.await()
             }
+            if (last != null) return last
+
+            val highAccCts = CancellationTokenSource()
+            val highAcc = withTimeoutOrNull(3_000L) {
+                fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, highAccCts.token)
+                    .await()
+            }
+            if (highAcc == null) highAccCts.cancel()
+            highAcc
         } catch (ce: CancellationException) {
             throw ce
         } catch (se: SecurityException) {
@@ -203,16 +213,61 @@ class NearbyLocatorService(
         lon: Double,
         language: AppLanguage
     ): String? = withContext(Dispatchers.IO) {
-        if (!Geocoder.isPresent()) return@withContext null
-        try {
-            val locale = if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
-            val geocoder = Geocoder(appContext, locale)
-            val addresses = getAddressesFromLocation(geocoder, lat, lon)
-            formatAddressLabel(addresses.firstOrNull())
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.d(TAG, "Reverse geocode unavailable (likely offline): ${e.message}")
+        if (Geocoder.isPresent()) {
+            try {
+                val locale = if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
+                val geocoder = Geocoder(appContext, locale)
+                val addresses = getAddressesFromLocation(geocoder, lat, lon)
+                val formatted = formatAddressLabel(addresses.firstOrNull())
+                if (!formatted.isNullOrBlank()) return@withContext formatted
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.d(TAG, "Android Geocoder unavailable: ${e.message}")
+            }
+        }
+        reverseGeocodeNominatim(lat, lon, language)
+    }
+
+    private fun reverseGeocodeNominatim(
+        lat: Double,
+        lon: Double,
+        language: AppLanguage
+    ): String? {
+        return try {
+            val langTag = if (language == AppLanguage.BANGLA) "bn,en" else "en,bn"
+            val url = String.format(
+                Locale.US,
+                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=%.5f&lon=%.5f&zoom=14&accept-language=%s",
+                lat,
+                lon,
+                langTag
+            )
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "HealthyCropping-Android/1.0")
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val body = response.body?.string().orEmpty()
+                if (body.isBlank()) return null
+                val root = JSONObject(body)
+                val addr = root.optJSONObject("address")
+                val primary = listOfNotNull(
+                    addr?.optString("suburb")?.takeIf { it.isNotBlank() },
+                    addr?.optString("village")?.takeIf { it.isNotBlank() },
+                    addr?.optString("town")?.takeIf { it.isNotBlank() },
+                    addr?.optString("city_district")?.takeIf { it.isNotBlank() },
+                    addr?.optString("city")?.takeIf { it.isNotBlank() },
+                    addr?.optString("county")?.takeIf { it.isNotBlank() },
+                    addr?.optString("state_district")?.takeIf { it.isNotBlank() },
+                    addr?.optString("state")?.takeIf { it.isNotBlank() }
+                ).distinct()
+                primary.take(2).joinToString(", ").takeIf { it.isNotBlank() }?.take(140)
+                    ?: root.optString("name").takeIf { it.isNotBlank() }?.take(140)
+            }
+        } catch (_: Exception) {
             null
         }
     }

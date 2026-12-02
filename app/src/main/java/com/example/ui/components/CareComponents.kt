@@ -28,24 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddAPhoto
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Compare
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -103,7 +85,10 @@ import com.example.data.model.ScanRecord
 import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
+import com.example.ui.theme.AppIcons
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.appCardBorder
+import com.example.ui.theme.appCardElevation
 import com.example.ui.theme.statusHealthyColors
 import com.example.ui.theme.statusMildColors
 import com.example.ui.theme.statusSevereColors
@@ -144,8 +129,8 @@ fun DiagnosisQuickActionsRow(
                 Button(
                     onClick = onSetReminderClick,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ),
                     shape = RoundedCornerShape(16.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -155,7 +140,7 @@ fun DiagnosisQuickActionsRow(
                         .testTag("set_care_reminder_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.NotificationsActive,
+                        imageVector = AppIcons.Bell,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -181,7 +166,7 @@ fun DiagnosisQuickActionsRow(
                         .testTag("mark_treated_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.CheckCircle,
+                        imageVector = AppIcons.CheckCircle,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -213,7 +198,7 @@ fun DiagnosisQuickActionsRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = AppIcons.CheckCircle,
                         contentDescription = null,
                         tint = treatedColors.content,
                         modifier = Modifier.size(18.dp)
@@ -324,8 +309,8 @@ fun BeforeAfterRecoveryCard(
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = appCardBorder(),
+        elevation = appCardElevation(),
         modifier = modifier
             .fillMaxWidth()
             .testTag("before_after_recovery_card")
@@ -339,7 +324,7 @@ fun BeforeAfterRecoveryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Compare,
+                    imageVector = AppIcons.Compare,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -368,7 +353,7 @@ fun BeforeAfterRecoveryCard(
                     onClick = { selectedMode = BeforeAfterMode.EXPECTED_AFTER },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = AppIcons.Sparkles,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -442,7 +427,7 @@ fun BeforeAfterRecoveryCard(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Info,
+                                    imageVector = AppIcons.Info,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
@@ -489,7 +474,7 @@ fun BeforeAfterRecoveryCard(
                             if (resolvedActualAfterImage != null) {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                    border = appCardBorder(accent = true),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(136.dp)
@@ -515,9 +500,9 @@ fun BeforeAfterRecoveryCard(
                                         )
                                         if (onRemoveAfterPhoto != null) {
                                             Surface(
-                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                                                 shape = RoundedCornerShape(50),
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                border = appCardBorder(),
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
                                                     .padding(6.dp)
@@ -532,7 +517,7 @@ fun BeforeAfterRecoveryCard(
                                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Close,
+                                                        imageVector = AppIcons.Close,
                                                         contentDescription = strings.beforeAfterRemovePhotoBtn,
                                                         tint = MaterialTheme.colorScheme.error,
                                                         modifier = Modifier.size(14.dp)
@@ -576,8 +561,8 @@ fun BeforeAfterRecoveryCard(
                             } else {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                    border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = appCardBorder(accent = true),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(136.dp)
@@ -599,7 +584,7 @@ fun BeforeAfterRecoveryCard(
                                         verticalArrangement = Arrangement.Center
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.AddAPhoto,
+                                            imageVector = AppIcons.Camera,
                                             contentDescription = strings.beforeAfterAddAfterHint,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(26.dp)
@@ -764,7 +749,7 @@ fun BeforeAfterRecoveryCard(
                         .testTag("take_followup_scan_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CameraAlt,
+                        imageVector = AppIcons.Camera,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -810,7 +795,7 @@ fun BeforeAfterRecoveryCard(
                         .testTag("before_after_take_photo_option")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CameraAlt,
+                        imageVector = AppIcons.Camera,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
@@ -835,7 +820,7 @@ fun BeforeAfterRecoveryCard(
                         .testTag("before_after_gallery_option")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PhotoLibrary,
+                        imageVector = AppIcons.Gallery,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
@@ -870,30 +855,41 @@ private fun BeforeSlotColumn(
             fontWeight = FontWeight.SemiBold
         )
         if (beforeImage != null) {
-            Image(
-                bitmap = beforeImage,
-                contentDescription = label,
-                contentScale = ContentScale.Crop,
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                border = appCardBorder(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(136.dp)
-                    .clip(RoundedCornerShape(16.dp))
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(136.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = cropIcon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp)
+                Image(
+                    bitmap = beforeImage,
+                    contentDescription = label,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                border = appCardBorder(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(136.dp)
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = cropIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
             }
         }
     }
@@ -1011,7 +1007,7 @@ fun SetCareReminderDialog(
                             .testTag("reminder_pick_date_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CalendarToday,
+                            imageVector = AppIcons.Calendar,
                             contentDescription = strings.reminderDateLabel,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1033,7 +1029,7 @@ fun SetCareReminderDialog(
                             .testTag("reminder_pick_time_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Schedule,
+                            imageVector = AppIcons.Clock,
                             contentDescription = strings.reminderTimeLabel,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1295,8 +1291,8 @@ fun HomeCareRemindersCard(
     Card(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = appCardBorder(),
+        elevation = appCardElevation(),
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_care_reminders_card")
@@ -1318,7 +1314,7 @@ fun HomeCareRemindersCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.NotificationsActive,
+                        imageVector = AppIcons.Bell,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(20.dp)
@@ -1339,7 +1335,7 @@ fun HomeCareRemindersCard(
                         .testTag("home_add_reminder_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
+                        imageVector = AppIcons.Plus,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1390,8 +1386,9 @@ fun HomeCareRemindersCard(
 
             if (reminders.isEmpty()) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(16.dp),
+                    border = appCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1458,9 +1455,9 @@ private fun HomeCareReminderRow(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+        border = appCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -1495,7 +1492,7 @@ private fun HomeCareReminderRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
+                            imageVector = AppIcons.Bell,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -1537,7 +1534,7 @@ private fun HomeCareReminderRow(
                         .testTag("reminder_delete_${reminder.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                        imageVector = AppIcons.Trash,
                         contentDescription = strings.delete,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1568,7 +1565,7 @@ private fun HomeCareReminderRow(
                         text = repeatRule.label(strings, reminder.customIntervalDays?.toInt()),
                         bg = MaterialTheme.colorScheme.primaryContainer,
                         fg = MaterialTheme.colorScheme.onPrimaryContainer,
-                        icon = Icons.Rounded.Repeat
+                        icon = AppIcons.Repeat
                     )
                 }
             }
@@ -1590,7 +1587,7 @@ private fun HomeCareReminderRow(
                         .testTag("reminder_done_${reminder.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = AppIcons.CheckCircle,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1610,7 +1607,7 @@ private fun HomeCareReminderRow(
                         .testTag("reminder_snooze_${reminder.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Snooze,
+                        imageVector = AppIcons.Snooze,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1718,7 +1715,7 @@ fun QuickReminderScanPickerDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
+                            imageVector = AppIcons.Bell,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(20.dp)
@@ -1742,8 +1739,8 @@ fun QuickReminderScanPickerDialog(
                 scans.take(10).forEach { scan ->
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = appCardBorder(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))

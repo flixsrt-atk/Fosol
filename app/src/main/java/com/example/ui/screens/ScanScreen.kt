@@ -1,16 +1,15 @@
 package com.example.ui.screens
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,21 +31,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Grass
-import androidx.compose.material.icons.rounded.Landscape
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -66,12 +50,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -79,9 +62,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import com.example.R
+import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.CropType
 import com.example.data.model.CropVarietyCatalog
 import com.example.data.model.FarmRecord
@@ -94,14 +76,19 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
 import com.example.ui.components.OfflinePreliminaryCard
-import com.example.ui.components.SampledDrawableImage
 import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.appCardBorder
+import com.example.ui.theme.appCardElevation
 import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.DiagnosisUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -126,6 +113,8 @@ fun ScanScreen(
     onResetScan: () -> Unit,
     followUpParentScan: ScanRecord? = null,
     allScans: List<ScanRecord> = emptyList(),
+    cachedNearbyAgro: NearbyAgroCacheEntity? = null,
+    isTranslating: Boolean = false,
     onClearFollowUpParent: () -> Unit = {},
     onMarkTreatmentStarted: (ScanRecord) -> Unit = {},
     onScheduleReminder: (ScanRecord, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
@@ -155,33 +144,6 @@ fun ScanScreen(
     var lastManualCrop by remember { mutableStateOf(CropType.RICE) }
     val isAutoLens = selectedCrop == CropType.AUTO
     val coroutineScope = rememberCoroutineScope()
-
-    fun hasLocationPerm(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-    fun hasNotifPerm(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-
-    var locationGranted by remember { mutableStateOf(hasLocationPerm()) }
-    var notificationGranted by remember { mutableStateOf(hasNotifPerm()) }
-    var promptedNotifThisSession by remember { mutableStateOf(false) }
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        locationGranted = result.values.any { it } || hasLocationPerm()
-    }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        notificationGranted = granted || hasNotifPerm()
-    }
 
     LaunchedEffect(selectedCrop) {
         if (selectedCrop != CropType.AUTO) {
@@ -281,7 +243,7 @@ fun ScanScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
+                                imageVector = AppIcons.Sparkles,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.size(20.dp)
@@ -322,7 +284,7 @@ fun ScanScreen(
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = appCardBorder(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -333,7 +295,7 @@ fun ScanScreen(
                         ) {
                             ScanModeTabButton(
                                 label = strings.scanModeAutoLens,
-                                icon = Icons.Rounded.CenterFocusStrong,
+                                icon = AppIcons.FocusScan,
                                 selected = isAutoLens,
                                 onClick = { onSelectCrop(CropType.AUTO) },
                                 tag = "scan_mode_auto_lens",
@@ -341,7 +303,7 @@ fun ScanScreen(
                             )
                             ScanModeTabButton(
                                 label = strings.scanModeSelectCrop,
-                                icon = Icons.Rounded.Grass,
+                                icon = AppIcons.Leaf,
                                 selected = !isAutoLens,
                                 onClick = {
                                     onSelectCrop(
@@ -356,86 +318,76 @@ fun ScanScreen(
 
                     if (isAutoLens) {
                         if (isOnline) {
-                            Card(
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = appCardBorder(),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("scan_auto_lens_card")
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
+                                    Icon(
+                                        imageVector = AppIcons.Sparkles,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = strings.scanAutoLensCardTitle,
-                                            style = MaterialTheme.typography.titleMedium,
+                                            style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = strings.scanAutoLensCardDesc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Text(
-                                        text = strings.scanAutoLensCardDesc,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
                                 }
                             }
                         } else {
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f)),
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("scan_auto_lens_offline_card")
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CloudOff,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(22.dp)
-                                        )
+                                    Icon(
+                                        imageVector = AppIcons.CloudOff,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = strings.scanAutoLensOfflineTitle,
-                                            style = MaterialTheme.typography.titleMedium,
+                                            style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
+                                        Text(
+                                            text = strings.scanAutoLensOfflineDesc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
                                     }
-                                    Text(
-                                        text = strings.scanAutoLensOfflineDesc,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                    OutlinedButton(
+                                    TextButton(
                                         onClick = { onSelectCrop(lastManualCrop) },
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .height(48.dp)
-                                            .testTag("scan_switch_manual_button")
+                                        modifier = Modifier.testTag("scan_switch_manual_button")
                                     ) {
                                         Text(
                                             text = strings.scanAutoLensSwitchManualBtn,
@@ -478,9 +430,9 @@ fun ScanScreen(
                                         color = if (isSelected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.surface,
                                         border = BorderStroke(
-                                            1.dp,
+                                            1.2.dp,
                                             if (isSelected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outlineVariant
+                                            else MaterialTheme.colorScheme.outline
                                         ),
                                         tonalElevation = 0.dp,
                                         modifier = Modifier
@@ -510,16 +462,21 @@ fun ScanScreen(
                                     }
                                 }
                             }
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp)
                             ) {
+                                Icon(
+                                    imageVector = AppIcons.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp)
+                                )
                                 Text(
                                     text = selectedCrop.photoTip(strings),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
@@ -537,7 +494,7 @@ fun ScanScreen(
                                             onClick = { onUpdateVariety("") },
                                             leadingIcon = {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.AutoAwesome,
+                                                    imageVector = AppIcons.Sparkles,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(16.dp)
                                                 )
@@ -564,7 +521,7 @@ fun ScanScreen(
                                     modifier = Modifier.testTag("scan_extra_info_toggle")
                                 ) {
                                     Icon(
-                                        imageVector = if (showExtraInfo) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        imageVector = if (showExtraInfo) AppIcons.ChevronUp else AppIcons.ChevronDown,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -641,7 +598,7 @@ fun ScanScreen(
                                     onClick = { onSelectFarm(farm.id) },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Rounded.Landscape,
+                                            imageVector = AppIcons.Farms,
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -654,140 +611,7 @@ fun ScanScreen(
                 }
             }
 
-            // Nearby Location & Sync Alerts Card
-            item {
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("scan_location_alerts_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocationOn,
-                                contentDescription = null,
-                                tint = if (locationGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = strings.locationStepTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (locationGranted) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = strings.locationActiveLabel,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = strings.locationPermissionPrompt,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = strings.locationPermissionFallbackHint,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    locationPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                                            Manifest.permission.ACCESS_FINE_LOCATION
-                                        )
-                                    )
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .height(50.dp)
-                                    .testTag("scan_enable_location_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LocationOn,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = strings.locationPermissionEnableBtn,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            if (notificationGranted) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.NotificationsActive,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = strings.syncAlertsActiveBadge,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = {
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .height(50.dp)
-                                        .testTag("scan_enable_notifications_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.NotificationsActive,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = strings.enableSyncAlertsButton,
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Step 3: Photo Frame + Capture Buttons
+            // Step 3: Photo Frame + Capture Buttons (permission card removed; handled on first login)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -799,8 +623,8 @@ fun ScanScreen(
                     Card(
                         shape = RoundedCornerShape(26.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                        border = appCardBorder(),
+                        elevation = appCardElevation(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -830,33 +654,58 @@ fun ScanScreen(
                                         .clip(RoundedCornerShape(20.dp))
                                 )
                             } else {
+                                val bracketColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(225.dp)
+                                        .height(210.dp)
                                         .clip(RoundedCornerShape(20.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                         .border(
-                                            width = 1.5.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            width = 1.4.dp,
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                                             shape = RoundedCornerShape(20.dp)
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val pad = 18.dp.toPx()
+                                        val len = 26.dp.toPx()
+                                        val stroke = 2.5.dp.toPx()
+                                        val w = size.width
+                                        val h = size.height
+                                        // Top-left bracket
+                                        drawLine(bracketColor, Offset(pad, pad), Offset(pad + len, pad), stroke, StrokeCap.Round)
+                                        drawLine(bracketColor, Offset(pad, pad), Offset(pad, pad + len), stroke, StrokeCap.Round)
+                                        // Top-right bracket
+                                        drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad - len, pad), stroke, StrokeCap.Round)
+                                        drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad, pad + len), stroke, StrokeCap.Round)
+                                        // Bottom-left bracket
+                                        drawLine(bracketColor, Offset(pad, h - pad), Offset(pad + len, h - pad), stroke, StrokeCap.Round)
+                                        drawLine(bracketColor, Offset(pad, h - pad), Offset(pad, h - pad - len), stroke, StrokeCap.Round)
+                                        // Bottom-right bracket
+                                        drawLine(bracketColor, Offset(w - pad, h - pad), Offset(w - pad - len, h - pad), stroke, StrokeCap.Round)
+                                        drawLine(bracketColor, Offset(w - pad, h - pad), Offset(w - pad, h - pad - len), stroke, StrokeCap.Round)
+                                    }
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.padding(22.dp)
+                                        modifier = Modifier.padding(28.dp)
                                     ) {
-                                        SampledDrawableImage(
-                                            resId = R.drawable.img_empty_scan,
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            maxDimPx = 420,
+                                        Box(
                                             modifier = Modifier
-                                                .size(110.dp)
-                                                .clip(RoundedCornerShape(20.dp))
-                                        )
+                                                .size(64.dp)
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.FocusScan,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
                                         Text(
                                             text = strings.scanPhotoPlaceholder,
                                             style = MaterialTheme.typography.bodyMedium,
@@ -881,7 +730,7 @@ fun ScanScreen(
                                         .testTag("scan_take_photo_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.CameraAlt,
+                                        imageVector = AppIcons.Camera,
                                         contentDescription = null,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -906,7 +755,7 @@ fun ScanScreen(
                                         .testTag("scan_pick_gallery_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.PhotoLibrary,
+                                        imageVector = AppIcons.Gallery,
                                         contentDescription = null,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -931,6 +780,7 @@ fun ScanScreen(
                                 Surface(
                                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
                                     shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("scan_offline_notice")
@@ -941,7 +791,7 @@ fun ScanScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.CloudOff,
+                                            imageVector = AppIcons.CloudOff,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                             modifier = Modifier.size(20.dp)
@@ -961,14 +811,6 @@ fun ScanScreen(
                             ) {
                                 Button(
                                     onClick = {
-                                        if (!isOnline &&
-                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                            !notificationGranted &&
-                                            !promptedNotifThisSession
-                                        ) {
-                                            promptedNotifThisSession = true
-                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        }
                                         onAnalyzePhoto(
                                             bmp,
                                             selectedCrop,
@@ -1000,7 +842,7 @@ fun ScanScreen(
                                         )
                                     } else {
                                         Icon(
-                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            imageVector = AppIcons.Sparkles,
                                             contentDescription = null,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -1031,6 +873,8 @@ fun ScanScreen(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                         ),
+                        border = appCardBorder(accent = true),
+                        elevation = appCardElevation(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1097,13 +941,11 @@ fun ScanScreen(
                             savedLocally = diagnosisState.savedLocally,
                             strings = strings,
                             language = language,
+                            cachedNearbyAgro = cachedNearbyAgro,
                             onSelectSymptom = onRefineOfflineSymptom,
                             onAnswerQuestionnaire = onAnswerOfflineQuestion,
                             onApplySuggestedCrop = onApplyOfflineSuggestedCrop,
                             onSetCareReminder = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationGranted) {
-                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
                                 offlineReminderQueuedState = diagnosisState
                             }
                         )
@@ -1121,7 +963,7 @@ fun ScanScreen(
                                 .testTag("scan_new_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Refresh,
+                                imageVector = AppIcons.Refresh,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1132,8 +974,18 @@ fun ScanScreen(
                 }
                 is DiagnosisUiState.Success -> {
                     item {
-                        val liveScan = allScans.firstOrNull { it.id.isNotBlank() && it.id == diagnosisState.scan.id }
-                            ?: diagnosisState.scan
+                        val remoteMatch = allScans.firstOrNull { it.id.isNotBlank() && it.id == diagnosisState.scan.id }
+                        val liveScan = if (remoteMatch == null) {
+                            diagnosisState.scan
+                        } else {
+                            diagnosisState.scan.copy(
+                                treatmentStartedAt = remoteMatch.treatmentStartedAt ?: diagnosisState.scan.treatmentStartedAt,
+                                lastFollowUpScanId = remoteMatch.lastFollowUpScanId ?: diagnosisState.scan.lastFollowUpScanId,
+                                recoveryProbability = remoteMatch.recoveryProbability ?: diagnosisState.scan.recoveryProbability,
+                                nearbyAgroPlaces = diagnosisState.scan.nearbyAgroPlaces.ifEmpty { remoteMatch.nearbyAgroPlaces },
+                                locationLabel = diagnosisState.scan.locationLabel ?: remoteMatch.locationLabel
+                            )
+                        }
                         val linkedFollowUp = liveScan.lastFollowUpScanId?.let { fId ->
                             allScans.firstOrNull { it.id == fId }
                         } ?: allScans.firstOrNull {
@@ -1156,9 +1008,6 @@ fun ScanScreen(
                             onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(liveScan, uri) },
                             onRemoveAfterPhoto = { onRemoveAfterPhoto(liveScan) },
                             onSetReminderClick = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationGranted) {
-                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
                                 reminderTargetScan = liveScan
                             },
                             onMarkTreatmentStarted = { onMarkTreatmentStarted(liveScan) },
@@ -1166,7 +1015,9 @@ fun ScanScreen(
                                 capturedBitmap = null
                                 onTakeFollowUpScan(liveScan)
                             },
-                            onOpenFollowUpScan = onOpenHistoryScan
+                            onOpenFollowUpScan = onOpenHistoryScan,
+                            cachedNearbyAgro = cachedNearbyAgro,
+                            isTranslating = isTranslating
                         )
                     }
                     item {
@@ -1182,7 +1033,7 @@ fun ScanScreen(
                                 .testTag("scan_new_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Refresh,
+                                imageVector = AppIcons.Refresh,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1260,6 +1111,7 @@ private fun ScanModeTabButton(
     Surface(
         shape = RoundedCornerShape(15.dp),
         color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
+        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
         shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier
             .clip(RoundedCornerShape(15.dp))

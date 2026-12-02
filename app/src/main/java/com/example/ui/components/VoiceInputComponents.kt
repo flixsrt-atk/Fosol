@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
+import com.example.ui.theme.AppIcons
 
 @Composable
 fun rememberVoiceDictationTrigger(
@@ -157,7 +155,7 @@ fun VoiceOutlinedTextField(
                 if (showClearButton && value.isNotEmpty()) {
                     IconButton(onClick = { onValueChange("") }) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = AppIcons.Close,
                             contentDescription = strings.close
                         )
                     }
@@ -174,7 +172,7 @@ fun VoiceOutlinedTextField(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Mic,
+                            imageVector = AppIcons.Mic,
                             contentDescription = strings.voiceInputContentDesc,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(20.dp)

@@ -1,10 +1,15 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,17 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Landscape
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Eco
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Landscape
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -95,6 +90,7 @@ import com.example.data.model.ScanRecord
 import com.example.data.offline.NetworkMonitor
 import com.example.data.offline.OfflineCropAnalyzer
 import com.example.data.offline.PendingScanQueue
+import com.example.data.repository.AppThemePreference
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
 import com.example.data.repository.LanguageRepository
@@ -111,11 +107,14 @@ import com.example.ui.components.LanguageTogglePill
 import com.example.ui.components.NetworkStatusPill
 import com.example.ui.components.QuickReminderScanPickerDialog
 import com.example.ui.components.SetCareReminderDialog
+import com.example.ui.components.ThemePickerDialog
 import com.example.ui.screens.FarmsAndGuideScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ScanScreen
+import com.example.ui.theme.AppIcons
 import com.example.ui.theme.HealthyCroppingTheme
+import com.example.ui.theme.resolveEffectiveThemePreference
 import com.example.ui.viewmodel.MainViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -169,16 +168,14 @@ class MainActivity : ComponentActivity() {
                     warmUpAppCheck(appCtx)
                 }
             }
-            HealthyCroppingTheme {
-                HealthyCroppingRoot(
-                    pendingOpenHistory = openHistoryFlag,
-                    pendingOpenScanId = openScanId,
-                    onConsumeNotificationOpen = {
-                        openHistoryFlag = false
-                        openScanId = null
-                    }
-                )
-            }
+            HealthyCroppingRoot(
+                pendingOpenHistory = openHistoryFlag,
+                pendingOpenScanId = openScanId,
+                onConsumeNotificationOpen = {
+                    openHistoryFlag = false
+                    openScanId = null
+                }
+            )
         }
     }
 
@@ -213,7 +210,11 @@ fun HealthyCroppingRoot(
     val scope = rememberCoroutineScope()
     val languageRepo = remember(context) { LanguageRepository(context.applicationContext) }
     val language by languageRepo.languageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.BANGLA)
+    val themePreference by languageRepo.themePreferenceFlow.collectAsStateWithLifecycle(
+        initialValue = AppThemePreference()
+    )
     val strings = remember(language) { stringsFor(language) }
+    var showThemePicker by remember { mutableStateOf(false) }
 
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
@@ -234,33 +235,59 @@ fun HealthyCroppingRoot(
     }
 
     val user = currentUser
-    if (user == null) {
-        AuthScreen(
-            language = language,
-            strings = strings,
-            onLanguageChange = { newLang ->
-                scope.launch { languageRepo.setLanguage(newLang) }
-            },
-            onAuthSuccess = {}
-        )
-    } else {
-        val uid = user.uid
-        key(uid) {
-            AuthenticatedShell(
-                userId = uid,
-                userName = user.displayName,
+    val isLoginScreen = user == null
+    LaunchedEffect(isLoginScreen) {
+        if (isLoginScreen) {
+            showThemePicker = false
+        }
+    }
+    val effectiveThemePref = resolveEffectiveThemePreference(
+        saved = themePreference,
+        isLoginScreen = isLoginScreen
+    )
+
+    HealthyCroppingTheme(themePreference = effectiveThemePref) {
+        if (user == null) {
+            AuthScreen(
                 language = language,
                 strings = strings,
-                pendingOpenHistory = pendingOpenHistory,
-                pendingOpenScanId = pendingOpenScanId,
-                onConsumeNotificationOpen = onConsumeNotificationOpen,
                 onLanguageChange = { newLang ->
                     scope.launch { languageRepo.setLanguage(newLang) }
                 },
-                onSignOut = {
-                    signOutUser(credentialManager = credentialManager, scope = scope)
-                }
+                onAuthSuccess = {}
             )
+        } else {
+            val uid = user.uid
+            key(uid) {
+                AuthenticatedShell(
+                    userId = uid,
+                    userName = user.displayName,
+                    language = language,
+                    strings = strings,
+                    languageRepo = languageRepo,
+                    pendingOpenHistory = pendingOpenHistory,
+                    pendingOpenScanId = pendingOpenScanId,
+                    onConsumeNotificationOpen = onConsumeNotificationOpen,
+                    onLanguageChange = { newLang ->
+                        scope.launch { languageRepo.setLanguage(newLang) }
+                    },
+                    onOpenThemePicker = { showThemePicker = true },
+                    onSignOut = {
+                        signOutUser(credentialManager = credentialManager, scope = scope)
+                    }
+                )
+            }
+
+            if (showThemePicker) {
+                ThemePickerDialog(
+                    currentPreference = themePreference,
+                    strings = strings,
+                    onSelectPreference = { newPref ->
+                        scope.launch { languageRepo.setThemePreference(newPref) }
+                    },
+                    onDismiss = { showThemePicker = false }
+                )
+            }
         }
     }
 }
@@ -272,13 +299,16 @@ private fun AuthenticatedShell(
     userName: String?,
     language: AppLanguage,
     strings: UiStrings,
+    languageRepo: LanguageRepository,
     pendingOpenHistory: Boolean,
     pendingOpenScanId: String?,
     onConsumeNotificationOpen: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
+    onOpenThemePicker: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val notificationHelper = remember(context) { ScanNotificationHelper(context.applicationContext) }
     val viewModel: MainViewModel = viewModel(
         key = userId,
@@ -362,15 +392,76 @@ private fun AuthenticatedShell(
     val followUpState by viewModel.followUpState.collectAsStateWithLifecycle()
     val beforeAfterState by viewModel.beforeAfterState.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
+    val historySelectedScan by viewModel.historySelectedScan.collectAsStateWithLifecycle()
+    val isTranslatingResult by viewModel.isTranslatingResult.collectAsStateWithLifecycle()
+
+    val initialPermissionsPrompted by languageRepo.initialPermissionsPromptedFlow
+        .collectAsStateWithLifecycle(initialValue = null)
+    val initialPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        scope.launch {
+            languageRepo.markInitialPermissionsPrompted()
+        }
+        val locationGranted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (locationGranted) {
+            viewModel.preloadNearbyIfNeeded(language)
+        }
+    }
+
+    LaunchedEffect(initialPermissionsPrompted) {
+        if (initialPermissionsPrompted == false) {
+            val missingPermissions = buildList {
+                val hasFine = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasCoarse = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasFine && !hasCoarse) {
+                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val hasNotif = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!hasNotif) {
+                        add(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            }
+            if (missingPermissions.isNotEmpty()) {
+                initialPermissionLauncher.launch(missingPermissions.toTypedArray())
+            } else {
+                languageRepo.markInitialPermissionsPrompted()
+                viewModel.preloadNearbyIfNeeded(language)
+            }
+        }
+    }
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_HOME
 
-    var historySelectedScan by remember { mutableStateOf<ScanRecord?>(null) }
     val allScans = (scansState as? com.example.ui.viewmodel.UiState.Success)?.data.orEmpty()
     val liveHistorySelectedScan = historySelectedScan?.let { selected ->
-        allScans.firstOrNull { it.id.isNotBlank() && it.id == selected.id } ?: selected
+        val remote = allScans.firstOrNull { it.id.isNotBlank() && it.id == selected.id }
+        if (remote == null) {
+            selected
+        } else {
+            selected.copy(
+                treatmentStartedAt = remote.treatmentStartedAt ?: selected.treatmentStartedAt,
+                lastFollowUpScanId = remote.lastFollowUpScanId ?: selected.lastFollowUpScanId,
+                recoveryProbability = remote.recoveryProbability ?: selected.recoveryProbability,
+                nearbyAgroPlaces = selected.nearbyAgroPlaces.ifEmpty { remote.nearbyAgroPlaces },
+                locationLabel = selected.locationLabel ?: remote.locationLabel
+            )
+        }
     }
     var showHomeReminderPicker by remember { mutableStateOf(false) }
     var homeReminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
@@ -395,10 +486,10 @@ private fun AuthenticatedShell(
 
     val tabs = remember(strings) {
         listOf(
-            NavTab(ROUTE_HOME, strings.navHome, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
-            NavTab(ROUTE_SCAN, strings.navScan, Icons.Rounded.CameraAlt, Icons.Outlined.CameraAlt, "nav_scan"),
-            NavTab(ROUTE_HISTORY, strings.navHistory, Icons.Rounded.History, Icons.Outlined.History, "nav_history"),
-            NavTab(ROUTE_FARMS_GUIDE, strings.navFarmsAndGuide, Icons.Rounded.Landscape, Icons.Outlined.Landscape, "nav_farms_guide")
+            NavTab(ROUTE_HOME, strings.navHome, AppIcons.HomeFilled, AppIcons.Home, "nav_home"),
+            NavTab(ROUTE_SCAN, strings.navScan, AppIcons.CameraFilled, AppIcons.Camera, "nav_scan"),
+            NavTab(ROUTE_HISTORY, strings.navHistory, AppIcons.HistoryFilled, AppIcons.History, "nav_history"),
+            NavTab(ROUTE_FARMS_GUIDE, strings.navFarmsAndGuide, AppIcons.FarmsFilled, AppIcons.Farms, "nav_farms_guide")
         )
     }
 
@@ -421,8 +512,7 @@ private fun AuthenticatedShell(
                     scansList.firstOrNull { it.id == targetId }
                 } ?: scansList.firstOrNull()
                 if (matched != null) {
-                    viewModel.resetFollowUp()
-                    historySelectedScan = matched
+                    viewModel.selectHistoryScan(matched)
                 }
                 onConsumeNotificationOpen()
             }
@@ -455,31 +545,23 @@ private fun AuthenticatedShell(
                 Column {
                     TopAppBar(
                         title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier.size(38.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Eco,
-                                        contentDescription = null,
+                                        imageVector = AppIcons.Sprout,
+                                        contentDescription = strings.appTitle,
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(21.dp)
                                     )
                                 }
-                                Text(
-                                    text = strings.appTitle,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         },
                         actions = {
@@ -490,19 +572,28 @@ private fun AuthenticatedShell(
                                 strings = strings,
                                 onClick = { viewModel.refreshNetworkAndSync(language) }
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             LanguageTogglePill(
                                 currentLanguage = language,
                                 strings = strings,
                                 onSelectLanguage = onLanguageChange
                             )
-                            Spacer(modifier = Modifier.width(2.dp))
+                            IconButton(
+                                onClick = onOpenThemePicker,
+                                modifier = Modifier.testTag("theme_customizer_button")
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Palette,
+                                    contentDescription = strings.themeCustomizeContentDesc,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                             IconButton(
                                 onClick = { showSignOutConfirm = true },
                                 modifier = Modifier.testTag("sign_out_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    imageVector = AppIcons.LogOut,
                                     contentDescription = strings.signOut,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -514,7 +605,7 @@ private fun AuthenticatedShell(
                     )
                     HorizontalDivider(
                         thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
                     )
                 }
             },
@@ -527,7 +618,7 @@ private fun AuthenticatedShell(
                         Column {
                             HorizontalDivider(
                                 thickness = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)
                             )
                             NavigationBar(
                                 containerColor = MaterialTheme.colorScheme.surface,
@@ -650,8 +741,7 @@ private fun AuthenticatedShell(
                                 },
                                 onOpenHistory = { navigateTab(ROUTE_HISTORY) },
                                 onSelectScan = { scan ->
-                                    viewModel.resetFollowUp()
-                                    historySelectedScan = scan
+                                    viewModel.selectHistoryScan(scan)
                                     navigateTab(ROUTE_HISTORY)
                                 },
                                 upcomingReminders = upcomingReminders,
@@ -663,8 +753,7 @@ private fun AuthenticatedShell(
                                 onOpenReminderScan = { targetScanId ->
                                     val matched = allScans.firstOrNull { it.id == targetScanId }
                                     if (matched != null) {
-                                        viewModel.resetFollowUp()
-                                        historySelectedScan = matched
+                                        viewModel.selectHistoryScan(matched)
                                         navigateTab(ROUTE_HISTORY)
                                     }
                                 },
@@ -702,6 +791,8 @@ private fun AuthenticatedShell(
                                 onResetScan = viewModel::resetDiagnosis,
                                 followUpParentScan = followUpParentScan,
                                 allScans = allScans,
+                                cachedNearbyAgro = cachedNearbyAgro,
+                                isTranslating = isTranslatingResult,
                                 onClearFollowUpParent = viewModel::clearFollowUpParent,
                                 onMarkTreatmentStarted = { scan ->
                                     viewModel.markTreatmentStarted(scan, language)
@@ -720,8 +811,7 @@ private fun AuthenticatedShell(
                                     viewModel.startFollowUpScan(scan)
                                 },
                                 onOpenHistoryScan = { followUp ->
-                                    viewModel.resetFollowUp()
-                                    historySelectedScan = followUp
+                                    viewModel.selectHistoryScan(followUp)
                                     navigateTab(ROUTE_HISTORY)
                                 },
                                 onAnswerOfflineQuestion = viewModel::updateOfflineSymptomAnswers,
@@ -755,9 +845,10 @@ private fun AuthenticatedShell(
                                 scansState = scansState,
                                 selectedScan = liveHistorySelectedScan,
                                 followUpState = followUpState,
+                                cachedNearbyAgro = cachedNearbyAgro,
+                                isTranslating = isTranslatingResult,
                                 onSelectScan = { scan ->
-                                    viewModel.resetFollowUp()
-                                    historySelectedScan = scan
+                                    viewModel.selectHistoryScan(scan)
                                 },
                                 onDeleteScan = { id -> viewModel.deleteScan(id) },
                                 onAskFollowUp = { scan, q ->
@@ -802,7 +893,12 @@ private fun AuthenticatedShell(
                                 onSaveFarm = viewModel::saveFarm,
                                 onDeleteFarm = viewModel::deleteFarm,
                                 diseaseGuides = diseaseGuides,
-                                cachedNearbyAgro = cachedNearbyAgro
+                                cachedNearbyAgro = cachedNearbyAgro,
+                                onScanCrop = { crop ->
+                                    viewModel.clearFollowUpParent()
+                                    viewModel.selectCrop(crop)
+                                    navigateTab(ROUTE_SCAN)
+                                }
                             )
                         }
                     }
