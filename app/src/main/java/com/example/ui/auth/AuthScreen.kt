@@ -78,29 +78,10 @@ fun AuthScreen(
         onDispose { isDisposed = true }
     }
 
-    val auraColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-    val warmGlow = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.32f)
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .drawWithCache {
-                val topBrush = Brush.radialGradient(
-                    colors = listOf(auraColor, Color.Transparent),
-                    center = Offset(size.width * 0.15f, size.height * 0.08f),
-                    radius = size.width * 0.85f
-                )
-                val warmBrush = Brush.radialGradient(
-                    colors = listOf(warmGlow, Color.Transparent),
-                    center = Offset(size.width * 0.92f, size.height * 0.25f),
-                    radius = size.width * 0.6f
-                )
-                onDrawBehind {
-                    drawCircle(brush = topBrush)
-                    drawCircle(brush = warmBrush)
-                }
-            }
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         Column(
@@ -248,11 +229,11 @@ fun AuthScreen(
                             }
                             Surface(
                                 color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(topStart = 32.dp),
+                                shape = RoundedCornerShape(topStart = 28.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
@@ -272,12 +253,10 @@ fun AuthScreen(
                     }
                 }
 
-                // Compact Feature Highlights Card
+                // Feature Highlights Card
                 Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = appCardBorder(),
                     elevation = appCardElevation(),
                     modifier = Modifier.fillMaxWidth()

@@ -42,7 +42,6 @@ class ExactAlarmScheduler(context: Context) {
     }
 
     fun scheduleReminder(reminder: CareReminderEntity) {
-        val manager = alarmManager ?: return
         if (reminder.isDeleted) {
             cancelReminder(reminder.id)
             return
@@ -53,6 +52,8 @@ class ExactAlarmScheduler(context: Context) {
             return
         }
 
+        ReminderWorkScheduler.scheduleReminderWork(appContext, reminder)
+        val manager = alarmManager ?: return
         val triggerAtMs = maxOf(reminder.triggerAtEpochMs, System.currentTimeMillis() + 2_000L)
         val pendingIntent = buildAlarmPendingIntent(reminder.id)
 
@@ -69,6 +70,7 @@ class ExactAlarmScheduler(context: Context) {
     }
 
     fun cancelReminder(reminderId: String) {
+        ReminderWorkScheduler.cancelReminderWork(appContext, reminderId)
         val manager = alarmManager ?: return
         val pendingIntent = buildAlarmPendingIntent(reminderId)
         manager.cancel(pendingIntent)

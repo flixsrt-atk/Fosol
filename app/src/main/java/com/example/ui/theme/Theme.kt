@@ -4,10 +4,15 @@ import android.app.Activity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CardElevation
+import androidx.compose.material3.ChipColors
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -53,7 +58,7 @@ val ReferenceLightColorScheme: ColorScheme = lightColorScheme(
     surfaceContainerLowest = PureCard,
     surfaceContainerLow = SoftTintedSurface,
     surfaceContainer = SageSurfaceVariant,
-    surfaceContainerHigh = Color(0xFFDEE8D6),
+    surfaceContainerHigh = Color(0xFFDCE8DE),
     outline = OutlineLeaf,
     outlineVariant = OutlineLeaf,
     error = StatusSevereFg,
@@ -68,13 +73,13 @@ val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
     primaryContainer = DarkPrimaryContainer,
     onPrimaryContainer = DarkOnPrimaryContainer,
     secondary = DarkSecondary,
-    onSecondary = DarkOnPrimary,
+    onSecondary = DarkOnSecondary,
     secondaryContainer = DarkSecondaryContainer,
-    onSecondaryContainer = WarmGoldContainer,
+    onSecondaryContainer = DarkOnSecondaryContainer,
     tertiary = DarkTertiary,
-    onTertiary = Color(0xFF0A2620),
-    tertiaryContainer = Color(0xFF1A3A32),
-    onTertiaryContainer = Color(0xFFCDE9DF),
+    onTertiary = Color(0xFF04201B),
+    tertiaryContainer = Color(0xFF10332C),
+    onTertiaryContainer = Color(0xFFCCFBF1),
     background = DarkCanvas,
     onBackground = DarkInk,
     surface = DarkSurface,
@@ -84,27 +89,27 @@ val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
     surfaceContainerLowest = DarkCanvas,
     surfaceContainerLow = DarkSurfaceVariant,
     surfaceContainer = DarkSurfaceVariant,
-    surfaceContainerHigh = Color(0xFF283424),
+    surfaceContainerHigh = Color(0xFF28372B),
     outline = DarkOutline,
     outlineVariant = DarkOutline,
-    error = Color(0xFFF5A39E),
+    error = StatusSevereDarkFg,
     onError = Color(0xFF42100E),
-    errorContainer = Color(0xFF4F1D1B),
-    onErrorContainer = Color(0xFFFCE2E0)
+    errorContainer = StatusSevereDarkBg,
+    onErrorContainer = StatusSevereDarkFg
 )
 
 private val AppShapes = Shapes(
     small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable
 fun appCardBorder(accent: Boolean = false): BorderStroke = BorderStroke(
-    width = if (accent) 1.5.dp else 1.2.dp,
+    width = if (accent) 1.4.dp else 1.1.dp,
     color = if (accent) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+        MaterialTheme.colorScheme.primary.copy(alpha = if (LocalUseDarkTheme.current) 0.65f else 0.72f)
     } else {
         MaterialTheme.colorScheme.outline
     }
@@ -112,7 +117,49 @@ fun appCardBorder(accent: Boolean = false): BorderStroke = BorderStroke(
 
 @Composable
 fun appCardElevation(): CardElevation = CardDefaults.cardElevation(
-    defaultElevation = if (LocalUseDarkTheme.current) 2.dp else 3.dp
+    defaultElevation = if (LocalUseDarkTheme.current) 1.dp else 2.dp
+)
+
+@Composable
+fun appFilterChipColors(): SelectableChipColors = FilterChipDefaults.filterChipColors(
+    containerColor = MaterialTheme.colorScheme.surface,
+    labelColor = MaterialTheme.colorScheme.onSurface,
+    iconColor = MaterialTheme.colorScheme.primary,
+    selectedContainerColor = MaterialTheme.colorScheme.primary,
+    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+    selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimary
+)
+
+@Composable
+fun appFilterChipBorder(selected: Boolean): BorderStroke = BorderStroke(
+    width = 1.2.dp,
+    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+)
+
+@Composable
+fun appAssistChipColors(): ChipColors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
+    containerColor = MaterialTheme.colorScheme.surface,
+    labelColor = MaterialTheme.colorScheme.onSurface,
+    leadingIconContentColor = MaterialTheme.colorScheme.primary
+)
+
+@Composable
+fun appOutlinedButtonColors(): ButtonColors = ButtonDefaults.outlinedButtonColors(
+    containerColor = MaterialTheme.colorScheme.surface,
+    contentColor = MaterialTheme.colorScheme.primary
+)
+
+@Composable
+fun appOutlinedButtonBorder(): BorderStroke = BorderStroke(
+    width = 1.2.dp,
+    color = MaterialTheme.colorScheme.outline
+)
+
+@Composable
+fun appPrimaryButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
+    containerColor = MaterialTheme.colorScheme.primary,
+    contentColor = MaterialTheme.colorScheme.onPrimary
 )
 
 fun resolveEffectiveThemePreference(

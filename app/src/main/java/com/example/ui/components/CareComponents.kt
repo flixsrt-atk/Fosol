@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,10 +29,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +41,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,18 +49,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -68,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -87,8 +95,14 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.appAssistChipColors
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appCardElevation
+import com.example.ui.theme.appFilterChipBorder
+import com.example.ui.theme.appFilterChipColors
+import com.example.ui.theme.appOutlinedButtonBorder
+import com.example.ui.theme.appOutlinedButtonColors
+import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.statusHealthyColors
 import com.example.ui.theme.statusMildColors
 import com.example.ui.theme.statusSevereColors
@@ -117,26 +131,22 @@ fun DiagnosisQuickActionsRow(
         return
     }
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (onSetReminderClick != null) {
                 Button(
                     onClick = onSetReminderClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
                     shape = RoundedCornerShape(16.dp),
+                    colors = appPrimaryButtonColors(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("set_care_reminder_button")
                 ) {
                     Icon(
@@ -158,11 +168,12 @@ fun DiagnosisQuickActionsRow(
                 OutlinedButton(
                     onClick = onMarkTreatmentStarted,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                    colors = appOutlinedButtonColors(),
+                    border = appOutlinedButtonBorder(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("mark_treated_button")
                 ) {
                     Icon(
@@ -186,8 +197,8 @@ fun DiagnosisQuickActionsRow(
             val formattedTime = formatTimestamp(scan.treatmentStartedAt.toDate(), language)
             Surface(
                 color = treatedColors.container,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, treatedColors.content.copy(alpha = 0.25f)),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, treatedColors.content.copy(alpha = 0.28f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("treatment_started_badge")
@@ -309,7 +320,7 @@ fun BeforeAfterRecoveryCard(
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = appCardBorder(),
+        border = appCardBorder(accent = true),
         elevation = appCardElevation(),
         modifier = modifier
             .fillMaxWidth()
@@ -342,15 +353,21 @@ fun BeforeAfterRecoveryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                val actualSelected = selectedMode == BeforeAfterMode.ACTUAL_AFTER
                 FilterChip(
-                    selected = selectedMode == BeforeAfterMode.ACTUAL_AFTER,
+                    selected = actualSelected,
                     onClick = { selectedMode = BeforeAfterMode.ACTUAL_AFTER },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(actualSelected),
                     label = { Text(strings.beforeAfterModeActual) },
                     modifier = Modifier.testTag("before_after_mode_actual")
                 )
+                val expectedSelected = selectedMode == BeforeAfterMode.EXPECTED_AFTER
                 FilterChip(
-                    selected = selectedMode == BeforeAfterMode.EXPECTED_AFTER,
+                    selected = expectedSelected,
                     onClick = { selectedMode = BeforeAfterMode.EXPECTED_AFTER },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(expectedSelected),
                     leadingIcon = {
                         Icon(
                             imageVector = AppIcons.Sparkles,
@@ -743,6 +760,8 @@ fun BeforeAfterRecoveryCard(
                 OutlinedButton(
                     onClick = onTakeFollowUpScan,
                     shape = RoundedCornerShape(16.dp),
+                    colors = appOutlinedButtonColors(),
+                    border = appOutlinedButtonBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -768,12 +787,12 @@ fun BeforeAfterRecoveryCard(
         ModalBottomSheet(
             onDismissRequest = { showPhotoSourceSheet = false },
             sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -789,6 +808,7 @@ fun BeforeAfterRecoveryCard(
                         launchAfterCamera()
                     },
                     shape = RoundedCornerShape(16.dp),
+                    colors = appPrimaryButtonColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
@@ -814,6 +834,8 @@ fun BeforeAfterRecoveryCard(
                         )
                     },
                     shape = RoundedCornerShape(16.dp),
+                    colors = appOutlinedButtonColors(),
+                    border = appOutlinedButtonBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
@@ -902,263 +924,517 @@ fun SetCareReminderDialog(
     strings: UiStrings,
     language: AppLanguage,
     isOnline: Boolean,
+    existingReminder: CareReminder? = null,
+    previousReminders: List<CareReminder> = emptyList(),
     onDismiss: () -> Unit,
     onConfirm: (triggerAtEpochMs: Long, repeatRule: RepeatRule, customIntervalDays: Int?, note: String?) -> Unit
 ) {
-    val defaultTriggerMs = remember { presetMorningEpochMs(daysAhead = 1) }
-    var selectedTriggerMs by remember { mutableLongStateOf(defaultTriggerMs) }
-    var selectedRepeat by remember { mutableStateOf(RepeatRule.ONCE) }
-    var customDaysInput by remember { mutableStateOf("2") }
-    var noteInput by remember { mutableStateOf("") }
+    val defaultTriggerMs = remember(existingReminder?.id) {
+        val existingMs = existingReminder?.triggerAtEpochMs
+        if (existingMs != null && existingMs > System.currentTimeMillis() + 60_000L) {
+            existingMs
+        } else {
+            presetMorningEpochMs(daysAhead = 1)
+        }
+    }
+    var selectedTriggerMs by remember(existingReminder?.id) { mutableLongStateOf(defaultTriggerMs) }
+    var selectedRepeat by remember(existingReminder?.id) {
+        mutableStateOf(existingReminder?.repeatEnum() ?: RepeatRule.ONCE)
+    }
+    var customDaysInput by remember(existingReminder?.id) {
+        mutableStateOf((existingReminder?.customIntervalDays ?: 2L).toString())
+    }
+    var noteInput by remember(existingReminder?.id) {
+        mutableStateOf(existingReminder?.note.orEmpty())
+    }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
+    var useKeyboardTimeInput by remember { mutableStateOf(false) }
+    var timeSyncKey by remember(existingReminder?.id) { mutableIntStateOf(0) }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val locale = remember(language) {
         if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
     }
     val dateLabel = remember(selectedTriggerMs, locale) {
-        SimpleDateFormat("dd MMM yyyy", locale).format(Date(selectedTriggerMs))
+        SimpleDateFormat("EEE, dd MMM yyyy", locale).format(Date(selectedTriggerMs))
     }
     val timeLabel = remember(selectedTriggerMs, locale) {
         SimpleDateFormat("hh:mm a", locale).format(Date(selectedTriggerMs))
     }
 
-    AlertDialog(
+    val isTodaySelected = remember(selectedTriggerMs) { isDaysFromToday(selectedTriggerMs, 0) }
+    val isTomorrowSelected = remember(selectedTriggerMs) { isDaysFromToday(selectedTriggerMs, 1) }
+
+    val distinctPrevious = remember(previousReminders, existingReminder?.id) {
+        previousReminders
+            .filter { it.id != existingReminder?.id }
+            .distinctBy { "${it.cropDisplayName}|${it.repeatRule}|${it.note.orEmpty()}" }
+            .take(5)
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
+        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = {
-            Text(
-                text = strings.reminderDialogTitle,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.testTag("alarm_reminder_setter_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header with [X] close button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
                 ) {
+                    Icon(
+                        imageVector = AppIcons.Clock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${scan.cropDisplayName} • ${scan.diseaseName}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        maxLines = 2,
+                        text = if (existingReminder != null) strings.reminderSetterEditHeader
+                        else strings.reminderSetterHeader,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val plantName = existingReminder?.let {
+                        "${it.cropDisplayName} • ${it.diseaseName}"
+                    } ?: "${scan.cropDisplayName} • ${scan.diseaseName}"
+                    Text(
+                        text = plantName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                Text(
-                    text = strings.reminderQuickPresetsLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("reminder_close_button")
                 ) {
-                    AssistChip(
-                        onClick = {
-                            selectedTriggerMs = presetMorningEpochMs(daysAhead = 1)
-                            validationError = null
-                        },
-                        label = { Text(strings.reminderPresetTomorrowMorning) },
-                        modifier = Modifier.testTag("reminder_preset_tomorrow")
-                    )
-                    AssistChip(
-                        onClick = {
-                            selectedTriggerMs = presetMorningEpochMs(daysAhead = 3)
-                            validationError = null
-                        },
-                        label = { Text(strings.reminderPresetIn3Days) },
-                        modifier = Modifier.testTag("reminder_preset_3days")
-                    )
-                    AssistChip(
-                        onClick = {
-                            selectedTriggerMs = presetMorningEpochMs(daysAhead = 7)
-                            validationError = null
-                        },
-                        label = { Text(strings.reminderPresetIn1Week) },
-                        modifier = Modifier.testTag("reminder_preset_1week")
+                    Icon(
+                        imageVector = AppIcons.Close,
+                        contentDescription = strings.close,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { showDatePicker = true },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 50.dp)
-                            .testTag("reminder_pick_date_button")
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Calendar,
-                            contentDescription = strings.reminderDateLabel,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = dateLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = { showTimePicker = true },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 50.dp)
-                            .testTag("reminder_pick_time_button")
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Clock,
-                            contentDescription = strings.reminderTimeLabel,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = timeLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Text(
-                    text = strings.reminderRepeatLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    RepeatRule.entries.forEach { rule ->
-                        val chipLabel = if (rule == RepeatRule.CUSTOM) {
-                            strings.reminderRepeatCustom
-                        } else {
-                            rule.label(strings)
-                        }
-                        FilterChip(
-                            selected = selectedRepeat == rule,
-                            onClick = {
-                                selectedRepeat = rule
-                                validationError = null
-                            },
-                            label = { Text(chipLabel) },
-                            modifier = Modifier.testTag("reminder_repeat_${rule.wireName.lowercase()}")
-                        )
-                    }
-                }
-
-                if (selectedRepeat == RepeatRule.CUSTOM) {
-                    OutlinedTextField(
-                        value = customDaysInput,
-                        onValueChange = { raw ->
-                            customDaysInput = raw.filter { it.isDigit() }.take(2)
-                            validationError = null
-                        },
-                        label = { Text(strings.reminderCustomDaysLabel) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("reminder_custom_days_input")
-                    )
-                }
-
-                VoiceOutlinedTextField(
-                    value = noteInput,
-                    onValueChange = { noteInput = it },
-                    language = language,
-                    isOnline = isOnline,
-                    strings = strings,
-                    labelText = strings.reminderNoteLabel,
-                    placeholderText = strings.reminderNoteHint,
-                    singleLine = false,
-                    maxLines = 2,
-                    maxLength = 300,
-                    shape = RoundedCornerShape(14.dp),
-                    testTagPrefix = "reminder_note_input",
+            // Large Alarm-Style Digital Time Display + Inline Clock TimePicker
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = appCardBorder(accent = true),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("reminder_note_input")
-                )
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = timeLabel,
+                                style = MaterialTheme.typography.headlineLarge.copy(fontFamily = PlusJakartaFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = dateLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { useKeyboardTimeInput = !useKeyboardTimeInput },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = appOutlinedButtonColors(),
+                            border = appOutlinedButtonBorder(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("reminder_pick_time_button")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Clock,
+                                contentDescription = strings.reminderTimeLabel,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.reminderTimeLabel,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
 
-                if (validationError != null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    key(timeSyncKey, useKeyboardTimeInput) {
+                        val initCal = remember(timeSyncKey, useKeyboardTimeInput) {
+                            Calendar.getInstance().apply { timeInMillis = selectedTriggerMs }
+                        }
+                        val timePickerState = rememberTimePickerState(
+                            initialHour = initCal.get(Calendar.HOUR_OF_DAY),
+                            initialMinute = initCal.get(Calendar.MINUTE),
+                            is24Hour = false
+                        )
+                        LaunchedEffect(timePickerState.hour, timePickerState.minute) {
+                            val merged = Calendar.getInstance().apply {
+                                timeInMillis = selectedTriggerMs
+                                set(Calendar.HOUR_OF_DAY, timePickerState.hour)
+                                set(Calendar.MINUTE, timePickerState.minute)
+                                set(Calendar.SECOND, 0)
+                                set(Calendar.MILLISECOND, 0)
+                            }
+                            if (merged.timeInMillis != selectedTriggerMs) {
+                                selectedTriggerMs = merged.timeInMillis
+                                validationError = null
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("reminder_inline_time_picker"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (useKeyboardTimeInput) {
+                                TimeInput(state = timePickerState)
+                            } else {
+                                TimePicker(state = timePickerState)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Date selector: Today / Tomorrow / Pick Date
+            Text(
+                text = strings.reminderDateLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = isTodaySelected,
+                    onClick = {
+                        selectedTriggerMs = applyDaysOffsetPreservingOrBumpingTime(
+                            currentTriggerMs = selectedTriggerMs,
+                            daysFromToday = 0
+                        )
+                        timeSyncKey++
+                        validationError = null
+                    },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(isTodaySelected),
+                    label = { Text(strings.reminderDateToday) },
+                    modifier = Modifier.testTag("reminder_date_today")
+                )
+                FilterChip(
+                    selected = isTomorrowSelected,
+                    onClick = {
+                        selectedTriggerMs = applyDaysOffsetPreservingOrBumpingTime(
+                            currentTriggerMs = selectedTriggerMs,
+                            daysFromToday = 1
+                        )
+                        timeSyncKey++
+                        validationError = null
+                    },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(isTomorrowSelected),
+                    label = { Text(strings.reminderDateTomorrow) },
+                    modifier = Modifier.testTag("reminder_date_tomorrow")
+                )
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = appOutlinedButtonColors(),
+                    border = appOutlinedButtonBorder(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("reminder_pick_date_button")
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Calendar,
+                        contentDescription = strings.reminderDatePick,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = validationError.orEmpty(),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
+                        text = if (!isTodaySelected && !isTomorrowSelected) dateLabel else strings.reminderDatePick,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val now = System.currentTimeMillis()
-                    if (selectedTriggerMs <= now + 30_000L) {
-                        validationError = strings.reminderFutureError
-                        return@Button
+
+            // Repeat selector
+            Text(
+                text = strings.reminderRepeatLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                RepeatRule.entries.forEach { rule ->
+                    val chipLabel = if (rule == RepeatRule.CUSTOM) {
+                        strings.reminderRepeatCustom
+                    } else {
+                        rule.label(strings)
                     }
-                    val customDays = if (selectedRepeat == RepeatRule.CUSTOM) {
-                        val parsed = customDaysInput.toIntOrNull()
-                        if (parsed == null || parsed !in 1..90) {
-                            validationError = strings.reminderCustomDaysError
+                    val ruleSelected = selectedRepeat == rule
+                    FilterChip(
+                        selected = ruleSelected,
+                        onClick = {
+                            selectedRepeat = rule
+                            validationError = null
+                        },
+                        colors = appFilterChipColors(),
+                        border = appFilterChipBorder(ruleSelected),
+                        label = { Text(chipLabel) },
+                        modifier = Modifier.testTag("reminder_repeat_${rule.wireName.lowercase()}")
+                    )
+                }
+            }
+
+            if (selectedRepeat == RepeatRule.CUSTOM) {
+                OutlinedTextField(
+                    value = customDaysInput,
+                    onValueChange = { raw ->
+                        customDaysInput = raw.filter { it.isDigit() }.take(2)
+                        validationError = null
+                    },
+                    label = { Text(strings.reminderCustomDaysLabel) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        focusedLabelColor = MaterialTheme.colorScheme.primary,
+                        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reminder_custom_days_input")
+                )
+            }
+
+            // Quick Presets (existing functionality preserved)
+            Text(
+                text = strings.reminderQuickPresetsLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AssistChip(
+                    onClick = {
+                        selectedTriggerMs = presetMorningEpochMs(daysAhead = 1)
+                        timeSyncKey++
+                        validationError = null
+                    },
+                    colors = appAssistChipColors(),
+                    border = appOutlinedButtonBorder(),
+                    label = { Text(strings.reminderPresetTomorrowMorning) },
+                    modifier = Modifier.testTag("reminder_preset_tomorrow")
+                )
+                AssistChip(
+                    onClick = {
+                        selectedTriggerMs = presetMorningEpochMs(daysAhead = 3)
+                        timeSyncKey++
+                        validationError = null
+                    },
+                    colors = appAssistChipColors(),
+                    border = appOutlinedButtonBorder(),
+                    label = { Text(strings.reminderPresetIn3Days) },
+                    modifier = Modifier.testTag("reminder_preset_3days")
+                )
+                AssistChip(
+                    onClick = {
+                        selectedTriggerMs = presetMorningEpochMs(daysAhead = 7)
+                        timeSyncKey++
+                        validationError = null
+                    },
+                    colors = appAssistChipColors(),
+                    border = appOutlinedButtonBorder(),
+                    label = { Text(strings.reminderPresetIn1Week) },
+                    modifier = Modifier.testTag("reminder_preset_1week")
+                )
+            }
+
+            // Previous reminders quick reuse chips
+            if (distinctPrevious.isNotEmpty()) {
+                Text(
+                    text = strings.reminderPreviousLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(distinctPrevious, key = { it.id }) { prev ->
+                        val prevTime = remember(prev.triggerAtEpochMs, locale) {
+                            SimpleDateFormat("hh:mm a", locale).format(Date(prev.triggerAtEpochMs))
+                        }
+                        val label = buildString {
+                            append(prev.cropDisplayName)
+                            append(" • ")
+                            append(prevTime)
+                        }
+                        AssistChip(
+                            onClick = {
+                                val srcCal = Calendar.getInstance().apply {
+                                    timeInMillis = prev.triggerAtEpochMs
+                                }
+                                val target = Calendar.getInstance().apply {
+                                    timeInMillis = selectedTriggerMs
+                                    set(Calendar.HOUR_OF_DAY, srcCal.get(Calendar.HOUR_OF_DAY))
+                                    set(Calendar.MINUTE, srcCal.get(Calendar.MINUTE))
+                                    set(Calendar.SECOND, 0)
+                                    set(Calendar.MILLISECOND, 0)
+                                }
+                                if (target.timeInMillis <= System.currentTimeMillis() + 60_000L) {
+                                    target.add(Calendar.DAY_OF_YEAR, 1)
+                                }
+                                selectedTriggerMs = target.timeInMillis
+                                selectedRepeat = prev.repeatEnum()
+                                prev.customIntervalDays?.let { customDaysInput = it.toString() }
+                                if (!prev.note.isNullOrBlank()) {
+                                    noteInput = prev.note
+                                }
+                                timeSyncKey++
+                                validationError = null
+                            },
+                            colors = appAssistChipColors(),
+                            border = appOutlinedButtonBorder(),
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.testTag("reminder_previous_chip_${prev.id}")
+                        )
+                    }
+                }
+            }
+
+            // Note input
+            VoiceOutlinedTextField(
+                value = noteInput,
+                onValueChange = { noteInput = it },
+                language = language,
+                isOnline = isOnline,
+                strings = strings,
+                labelText = strings.reminderNoteLabel,
+                placeholderText = strings.reminderNoteHint,
+                singleLine = false,
+                maxLines = 2,
+                maxLength = 300,
+                testTagPrefix = "reminder_note_input",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reminder_note_input")
+            )
+
+            if (validationError != null) {
+                Text(
+                    text = validationError.orEmpty(),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = appOutlinedButtonColors(),
+                    border = appOutlinedButtonBorder(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 50.dp)
+                        .testTag("reminder_cancel_button")
+                ) {
+                    Text(strings.cancel)
+                }
+                Button(
+                    onClick = {
+                        val now = System.currentTimeMillis()
+                        if (selectedTriggerMs <= now + 30_000L) {
+                            validationError = strings.reminderFutureError
                             return@Button
                         }
-                        parsed
-                    } else {
-                        null
-                    }
-                    onConfirm(
-                        selectedTriggerMs,
-                        selectedRepeat,
-                        customDays,
-                        noteInput.trim().takeIf { it.isNotBlank() }
-                    )
-                },
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier
-                    .heightIn(min = 52.dp)
-                    .testTag("reminder_save_button")
-            ) {
-                Text(strings.reminderSaveButton)
+                        val customDays = if (selectedRepeat == RepeatRule.CUSTOM) {
+                            val parsed = customDaysInput.toIntOrNull()
+                            if (parsed == null || parsed !in 1..90) {
+                                validationError = strings.reminderCustomDaysError
+                                return@Button
+                            }
+                            parsed
+                        } else {
+                            null
+                        }
+                        onConfirm(
+                            selectedTriggerMs,
+                            selectedRepeat,
+                            customDays,
+                            noteInput.trim().takeIf { it.isNotBlank() }
+                        )
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = appPrimaryButtonColors(),
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .heightIn(min = 50.dp)
+                        .testTag("reminder_save_button")
+                ) {
+                    Text(strings.reminderSaveButton)
+                }
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .heightIn(min = 52.dp)
-                    .testTag("reminder_cancel_button")
-            ) {
-                Text(strings.cancel)
-            }
+            Spacer(modifier = Modifier.height(14.dp))
         }
-    )
+    }
 
     if (showDatePicker) {
         val localCal = Calendar.getInstance().apply { timeInMillis = selectedTriggerMs }
@@ -1224,50 +1500,29 @@ fun SetCareReminderDialog(
             DatePicker(state = datePickerState)
         }
     }
+}
 
-    if (showTimePicker) {
-        val cal = Calendar.getInstance().apply { timeInMillis = selectedTriggerMs }
-        val timePickerState = rememberTimePickerState(
-            initialHour = cal.get(Calendar.HOUR_OF_DAY),
-            initialMinute = cal.get(Calendar.MINUTE),
-            is24Hour = false
-        )
-        AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            title = { Text(strings.reminderTimeLabel) },
-            text = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    TimePicker(state = timePickerState)
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val merged = Calendar.getInstance().apply {
-                            timeInMillis = selectedTriggerMs
-                            set(Calendar.HOUR_OF_DAY, timePickerState.hour)
-                            set(Calendar.MINUTE, timePickerState.minute)
-                            set(Calendar.SECOND, 0)
-                            set(Calendar.MILLISECOND, 0)
-                        }
-                        selectedTriggerMs = merged.timeInMillis
-                        validationError = null
-                        showTimePicker = false
-                    }
-                ) {
-                    Text(strings.reminderSaveButton)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) {
-                    Text(strings.cancel)
-                }
-            }
-        )
+private fun isDaysFromToday(epochMs: Long, daysOffset: Int): Boolean {
+    val targetCal = Calendar.getInstance().apply { timeInMillis = epochMs }
+    val refCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, daysOffset) }
+    return targetCal.get(Calendar.YEAR) == refCal.get(Calendar.YEAR) &&
+        targetCal.get(Calendar.DAY_OF_YEAR) == refCal.get(Calendar.DAY_OF_YEAR)
+}
+
+private fun applyDaysOffsetPreservingOrBumpingTime(currentTriggerMs: Long, daysFromToday: Int): Long {
+    val currentCal = Calendar.getInstance().apply { timeInMillis = currentTriggerMs }
+    val targetCal = Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, daysFromToday)
+        set(Calendar.HOUR_OF_DAY, currentCal.get(Calendar.HOUR_OF_DAY))
+        set(Calendar.MINUTE, currentCal.get(Calendar.MINUTE))
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
     }
+    val nowMs = System.currentTimeMillis()
+    if (targetCal.timeInMillis > nowMs + 60_000L) {
+        return targetCal.timeInMillis
+    }
+    return nowMs + 30 * 60_000L
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1289,7 +1544,7 @@ fun HomeCareRemindersCard(
     val mildColors = statusMildColors()
 
     Card(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = appCardBorder(),
         elevation = appCardElevation(),
@@ -1329,6 +1584,8 @@ fun HomeCareRemindersCard(
                 OutlinedButton(
                     onClick = onAddReminderClick,
                     shape = RoundedCornerShape(12.dp),
+                    colors = appOutlinedButtonColors(),
+                    border = appOutlinedButtonBorder(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -1371,6 +1628,8 @@ fun HomeCareRemindersCard(
                         OutlinedButton(
                             onClick = onRequestExactAlarmPermission,
                             shape = RoundedCornerShape(12.dp),
+                            colors = appOutlinedButtonColors(),
+                            border = appOutlinedButtonBorder(),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("enable_exact_alarm_button")
@@ -1386,8 +1645,8 @@ fun HomeCareRemindersCard(
 
             if (reminders.isEmpty()) {
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = appCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1455,8 +1714,8 @@ private fun HomeCareReminderRow(
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = appCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
@@ -1577,9 +1836,7 @@ private fun HomeCareReminderRow(
                 Button(
                     onClick = onDone,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    ),
+                    colors = appPrimaryButtonColors(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -1600,6 +1857,8 @@ private fun HomeCareReminderRow(
                 OutlinedButton(
                     onClick = onSnooze,
                     shape = RoundedCornerShape(14.dp),
+                    colors = appOutlinedButtonColors(),
+                    border = appOutlinedButtonBorder(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -1685,10 +1944,15 @@ fun QuickReminderScanPickerDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = {
             Text(
                 text = strings.reminderPickerDialogTitle,
                 style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -1754,6 +2018,7 @@ fun QuickReminderScanPickerDialog(
                             Text(
                                 text = "${scan.cropDisplayName} • ${scan.diseaseName}",
                                 style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

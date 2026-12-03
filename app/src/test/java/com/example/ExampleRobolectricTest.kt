@@ -560,27 +560,69 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `curated color profiles stay vibrant and clean in both light and dark modes`() {
-        assertEquals(6, com.example.ui.theme.CuratedThemeProfiles.size)
-        com.example.ui.theme.CuratedThemeProfiles.forEach { profile ->
-            val light = com.example.ui.theme.buildLightColorSchemeFromSeed(profile.primaryArgb)
-            val dark = com.example.ui.theme.buildDarkColorSchemeFromSeed(profile.primaryArgb)
-            val lightBgLum = androidx.core.graphics.ColorUtils.calculateLuminance(
-                android.graphics.Color.rgb(
-                    (light.background.red * 255f + 0.5f).toInt(),
-                    (light.background.green * 255f + 0.5f).toInt(),
-                    (light.background.blue * 255f + 0.5f).toInt()
+    fun `light and dark color schemes maintain crisp text contrast and deep hero gradients`() {
+        val sampleSeeds = listOf(
+            Color.rgb(79, 114, 56),
+            Color.rgb(42, 125, 110),
+            Color.rgb(52, 118, 178),
+            Color.rgb(180, 120, 40),
+            Color.rgb(168, 72, 64)
+        )
+
+        fun lum(c: androidx.compose.ui.graphics.Color): Double =
+            androidx.core.graphics.ColorUtils.calculateLuminance(
+                android.graphics.Color.argb(
+                    (c.alpha * 255f + 0.5f).toInt(),
+                    (c.red * 255f + 0.5f).toInt(),
+                    (c.green * 255f + 0.5f).toInt(),
+                    (c.blue * 255f + 0.5f).toInt()
                 )
             )
-            val darkBgLum = androidx.core.graphics.ColorUtils.calculateLuminance(
-                android.graphics.Color.rgb(
-                    (dark.background.red * 255f + 0.5f).toInt(),
-                    (dark.background.green * 255f + 0.5f).toInt(),
-                    (dark.background.blue * 255f + 0.5f).toInt()
-                )
+
+        fun contrastRatio(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color): Double {
+            val l1 = lum(a)
+            val l2 = lum(b)
+            val lighter = maxOf(l1, l2)
+            val darker = minOf(l1, l2)
+            return (lighter + 0.05) / (darker + 0.05)
+        }
+
+        val schemes = mutableListOf(
+            com.example.ui.theme.ReferenceLightColorScheme to true,
+            com.example.ui.theme.ReferenceDarkColorScheme to false
+        )
+        sampleSeeds.forEach { seed ->
+            schemes += com.example.ui.theme.buildLightColorSchemeFromSeed(seed) to true
+            schemes += com.example.ui.theme.buildDarkColorSchemeFromSeed(seed) to false
+        }
+
+        schemes.forEach { (scheme, isLight) ->
+            if (isLight) {
+                assertTrue("Expected crisp light background", lum(scheme.background) > 0.90)
+                assertTrue("Expected dark text on light surface", lum(scheme.onSurface) < 0.03)
+            } else {
+                assertTrue("Expected deep dark background", lum(scheme.background) < 0.05)
+                assertTrue("Expected bright white text on dark surface", lum(scheme.onSurface) > 0.85)
+            }
+            assertTrue(
+                "Expected >= 4.5 contrast for onSurface vs surface",
+                contrastRatio(scheme.onSurface, scheme.surface) >= 4.5
             )
-            assertTrue("Expected crisp clean light background for ${profile.id}", lightBgLum > 0.90)
-            assertTrue("Expected deep dark background for ${profile.id}", darkBgLum < 0.05)
+            assertTrue(
+                "Expected >= 4.5 contrast for onSurfaceVariant vs surface",
+                contrastRatio(scheme.onSurfaceVariant, scheme.surface) >= 4.5
+            )
+            assertTrue(
+                "Expected >= 4.5 contrast for onPrimaryContainer vs primaryContainer",
+                contrastRatio(scheme.onPrimaryContainer, scheme.primaryContainer) >= 4.5
+            )
+            val heroStops = com.example.ui.theme.heroGradientColors(scheme.primary)
+            heroStops.forEach { stop ->
+                assertTrue(
+                    "Expected >= 4.5 contrast for white text on hero gradient",
+                    contrastRatio(androidx.compose.ui.graphics.Color.White, stop) >= 4.5
+                )
+            }
         }
     }
 }

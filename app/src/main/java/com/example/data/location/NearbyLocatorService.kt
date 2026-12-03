@@ -2,7 +2,9 @@ package com.example.data.location
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Address
 import android.location.Geocoder
@@ -13,6 +15,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.data.local.NearbyAgroCacheDao
 import com.example.data.local.NearbyAgroCacheEntity
+import com.example.data.model.NearbyPlace
+import com.example.data.model.PlaceType
 import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.i18n.AppLanguage
 import com.google.android.gms.location.LocationServices
@@ -29,6 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -36,13 +41,16 @@ import kotlin.coroutines.resume
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 data class LocationSnapshot(
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val locationLabel: String? = null
+    val locationLabel: String? = null,
+    val accuracyMeters: Float? = null,
+    val isApproximate: Boolean = false
 )
 
 data class NearbyPlaceEntry(
@@ -59,6 +67,16 @@ data class NearbyContextReport(
     val lookupAttemptedOnline: Boolean = false
 )
 
+data class NearbyPlacesSearchResult(
+    val places: List<NearbyPlace> = emptyList(),
+    val locationLabel: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val isApproximateLocation: Boolean = false,
+    val fromOfflineCache: Boolean = false,
+    val cachedAtEpochMs: Long? = null
+)
+
 class NearbyLocatorService(
     context: Context,
     private val httpClient: OkHttpClient = defaultHttpClient(),
@@ -70,17 +88,23 @@ class NearbyLocatorService(
     fun observeCachedNearby(userId: String): Flow<NearbyAgroCacheEntity?> =
         nearbyAgroCacheDao?.observeLatest(userId) ?: flowOf(null)
 
-    fun hasLocationPermission(): Boolean {
-        val coarse = ContextCompat.checkSelfPermission(
-            appContext,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        val fine = ContextCompat.checkSelfPermission(
+    fun hasFineLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
             appContext,
             Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
-        return coarse || fine
-    }
+
+    fun hasCoarseLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+    fun hasLocationPermission(): Boolean =
+        hasCoarseLocationPermission() || hasFineLocationPermission()
+
+    fun isApproximateLocationOnly(): Boolean =
+        hasCoarseLocationPermission() && !hasFineLocationPermission()
 
     /**
      * Captures GPS/network coordinates cleanly without blocking scan flow (4s max).
@@ -92,15 +116,135 @@ class NearbyLocatorService(
     ): LocationSnapshot {
         val cleanHint = farmLocationHint?.trim()?.takeIf { it.isNotBlank() }?.take(140)
         if (!hasLocationPermission()) {
-            return LocationSnapshot(locationLabel = cleanHint)
+            return LocationSnapshot(locationLabel = cleanHint, isApproximate = true)
         }
-        val location = getCurrentOrLastLocation() ?: return LocationSnapshot(locationLabel = cleanHint)
+        val location = getCurrentOrLastLocation() ?: return LocationSnapshot(
+            locationLabel = cleanHint,
+            isApproximate = true
+        )
+        val accuracy = if (location.hasAccuracy()) location.accuracy else null
+        val approx = isApproximateLocationOnly() || (accuracy != null && accuracy > APPROXIMATE_ACCURACY_THRESHOLD_METERS)
         val resolvedLabel = reverseGeocode(location.latitude, location.longitude, language)
             ?: cleanHint
         return LocationSnapshot(
             latitude = location.latitude,
             longitude = location.longitude,
-            locationLabel = resolvedLabel
+            locationLabel = resolvedLabel,
+            accuracyMeters = accuracy,
+            isApproximate = approx
+        )
+    }
+
+    /**
+     * Searches nearby pesticide stores, seed shops, Krishi offices, and local markets
+     * within a configurable radius and caches structured results in Room.
+     */
+    suspend fun searchNearbyPlaces(
+        radiusMeters: Int = DEFAULT_NEARBY_RADIUS_METERS,
+        farmLocationHint: String?,
+        language: AppLanguage,
+        userId: String? = null
+    ): NearbyPlacesSearchResult = withContext(Dispatchers.IO) {
+        val cleanHint = farmLocationHint?.trim()?.takeIf { it.isNotBlank() }?.take(140)
+        var lat: Double? = null
+        var lon: Double? = null
+        var approxLocation = false
+
+        if (hasLocationPermission()) {
+            val loc = getCurrentOrLastLocation()
+            if (loc != null) {
+                lat = loc.latitude
+                lon = loc.longitude
+                val acc = if (loc.hasAccuracy()) loc.accuracy else null
+                approxLocation = isApproximateLocationOnly() ||
+                    (acc != null && acc > APPROXIMATE_ACCURACY_THRESHOLD_METERS)
+            }
+        }
+
+        if ((lat == null || lon == null) && !cleanHint.isNullOrBlank()) {
+            val geocoded = forwardGeocode(cleanHint, language)
+            if (geocoded != null) {
+                lat = geocoded.first
+                lon = geocoded.second
+                approxLocation = true
+            }
+        }
+
+        val cachedEntity = if (!userId.isNullOrBlank()) {
+            runCatching { nearbyAgroCacheDao?.getLatest(userId) }.getOrNull()
+        } else {
+            null
+        }
+
+        if (lat == null || lon == null) {
+            if (cachedEntity != null && cachedEntity.latitude != null && cachedEntity.longitude != null) {
+                val cachedRich = cachedEntity.richPlacesList()
+                    .filter { it.distanceMeters <= radiusMeters }
+                return@withContext NearbyPlacesSearchResult(
+                    places = cachedRich,
+                    locationLabel = cachedEntity.locationLabel ?: cleanHint,
+                    latitude = cachedEntity.latitude,
+                    longitude = cachedEntity.longitude,
+                    isApproximateLocation = cachedEntity.isApproximateLocation || !hasFineLocationPermission(),
+                    fromOfflineCache = true,
+                    cachedAtEpochMs = cachedEntity.cachedAtEpochMs
+                )
+            }
+            return@withContext NearbyPlacesSearchResult(
+                locationLabel = cleanHint,
+                isApproximateLocation = true,
+                fromOfflineCache = false
+            )
+        }
+
+        val label = reverseGeocode(lat, lon, language) ?: cleanHint ?: cachedEntity?.locationLabel
+        val liveResult = queryOverpassNearbyRich(lat, lon, radiusMeters, language)
+
+        if (liveResult.isSuccess) {
+            val richPlaces = liveResult.getOrDefault(emptyList())
+            val nowMs = System.currentTimeMillis()
+            if (!userId.isNullOrBlank() && richPlaces.isNotEmpty()) {
+                val legacyStrings = richPlaces
+                    .take(MAX_PLACES_PER_CATEGORY)
+                    .map { toLegacyFormattedString(it, language) }
+                runCatching {
+                    nearbyAgroCacheDao?.upsert(
+                        NearbyAgroCacheEntity(
+                            userId = userId,
+                            locationLabel = label?.take(140),
+                            latitude = lat,
+                            longitude = lon,
+                            placesJson = DiseaseKnowledgeCatalog.encodeStringArray(legacyStrings),
+                            cachedAtEpochMs = nowMs,
+                            richPlacesJson = encodeRichPlacesJson(richPlaces),
+                            isApproximateLocation = approxLocation
+                        )
+                    )
+                }
+            }
+            return@withContext NearbyPlacesSearchResult(
+                places = richPlaces,
+                locationLabel = label?.take(140),
+                latitude = lat,
+                longitude = lon,
+                isApproximateLocation = approxLocation,
+                fromOfflineCache = false,
+                cachedAtEpochMs = nowMs
+            )
+        }
+
+        // Offline / Overpass failure fallback to cached Room places
+        val fallbackPlaces = cachedEntity?.richPlacesList()
+            ?.filter { it.distanceMeters <= radiusMeters }
+            .orEmpty()
+        NearbyPlacesSearchResult(
+            places = fallbackPlaces,
+            locationLabel = label?.take(140),
+            latitude = lat,
+            longitude = lon,
+            isApproximateLocation = approxLocation,
+            fromOfflineCache = fallbackPlaces.isNotEmpty(),
+            cachedAtEpochMs = cachedEntity?.cachedAtEpochMs
         )
     }
 
@@ -118,6 +262,7 @@ class NearbyLocatorService(
         var lat = snapshot?.latitude
         var lon = snapshot?.longitude
         var label = snapshot?.locationLabel?.trim()?.takeIf { it.isNotBlank() } ?: cleanHint
+        var approx = snapshot?.isApproximate ?: false
 
         if (lat == null || lon == null) {
             if (hasLocationPermission()) {
@@ -125,6 +270,9 @@ class NearbyLocatorService(
                 if (loc != null) {
                     lat = loc.latitude
                     lon = loc.longitude
+                    val acc = if (loc.hasAccuracy()) loc.accuracy else null
+                    approx = isApproximateLocationOnly() ||
+                        (acc != null && acc > APPROXIMATE_ACCURACY_THRESHOLD_METERS)
                 }
             }
         }
@@ -134,6 +282,7 @@ class NearbyLocatorService(
             if (geocoded != null) {
                 lat = geocoded.first
                 lon = geocoded.second
+                approx = true
             }
         }
 
@@ -148,7 +297,10 @@ class NearbyLocatorService(
             label = reverseGeocode(lat, lon, language) ?: cleanHint
         }
 
-        val agroPlaces = queryOverpassNearby(lat, lon, language).take(MAX_PLACES_PER_CATEGORY)
+        val richPlaces = queryOverpassNearbyRich(lat, lon, SEARCH_RADIUS_METERS, language)
+            .getOrDefault(emptyList())
+        val agroPlaces = richPlaces.take(MAX_PLACES_PER_CATEGORY)
+            .map { toLegacyFormattedString(it, language) }
         val report = NearbyContextReport(
             locationLabel = label?.take(140),
             latitude = lat,
@@ -156,7 +308,7 @@ class NearbyLocatorService(
             nearbyAgroPlaces = agroPlaces,
             lookupAttemptedOnline = true
         )
-        if (!userId.isNullOrBlank() && agroPlaces.isNotEmpty()) {
+        if (!userId.isNullOrBlank() && richPlaces.isNotEmpty()) {
             runCatching {
                 nearbyAgroCacheDao?.upsert(
                     NearbyAgroCacheEntity(
@@ -165,7 +317,9 @@ class NearbyLocatorService(
                         latitude = report.latitude,
                         longitude = report.longitude,
                         placesJson = DiseaseKnowledgeCatalog.encodeStringArray(agroPlaces),
-                        cachedAtEpochMs = System.currentTimeMillis()
+                        cachedAtEpochMs = System.currentTimeMillis(),
+                        richPlacesJson = encodeRichPlacesJson(richPlaces),
+                        isApproximateLocation = approx
                     )
                 )
             }
@@ -177,10 +331,14 @@ class NearbyLocatorService(
     private suspend fun getCurrentOrLastLocation(): Location? {
         if (!hasLocationPermission()) return null
         return try {
+            val priority = if (hasFineLocationPermission()) {
+                Priority.PRIORITY_HIGH_ACCURACY
+            } else {
+                Priority.PRIORITY_BALANCED_POWER_ACCURACY
+            }
             val cts = CancellationTokenSource()
             val fresh = withTimeoutOrNull(LOCATION_TIMEOUT_MS) {
-                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
-                    .await()
+                fusedClient.getCurrentLocation(priority, cts.token).await()
             }
             if (fresh != null) return fresh
             cts.cancel()
@@ -190,13 +348,13 @@ class NearbyLocatorService(
             }
             if (last != null) return last
 
-            val highAccCts = CancellationTokenSource()
-            val highAcc = withTimeoutOrNull(3_000L) {
-                fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, highAccCts.token)
+            val fallbackCts = CancellationTokenSource()
+            val balanced = withTimeoutOrNull(3_000L) {
+                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, fallbackCts.token)
                     .await()
             }
-            if (highAcc == null) highAccCts.cancel()
-            highAcc
+            if (balanced == null) fallbackCts.cancel()
+            balanced
         } catch (ce: CancellationException) {
             throw ce
         } catch (se: SecurityException) {
@@ -349,24 +507,27 @@ class NearbyLocatorService(
         return parts.take(2).joinToString(", ").takeIf { it.isNotBlank() }?.take(140)
     }
 
-    private fun queryOverpassNearby(
+    private fun queryOverpassNearbyRich(
         lat: Double,
         lon: Double,
+        radiusMeters: Int,
         language: AppLanguage
-    ): List<String> {
+    ): Result<List<NearbyPlace>> {
+        val safeRadius = radiusMeters.coerceIn(1_000, 25_000)
         val query = """
-            [out:json][timeout:6];
+            [out:json][timeout:8];
             (
-              node["shop"~"^(agrarian|farm|garden_centre|hardware|chemist|trade|seeds|fertilizer)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
-              way["shop"~"^(agrarian|farm|garden_centre|hardware|chemist|trade|seeds|fertilizer)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
-              node["amenity"="marketplace"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
-              way["amenity"="marketplace"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
-              node["office"~"^(government|agricultural)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
-              way["office"~"^(government|agricultural)$"](around:$SEARCH_RADIUS_METERS,$lat,$lon);
+              node["shop"~"^(agrarian|farm|garden_centre|hardware|chemist|trade|seeds|fertilizer)$"](around:$safeRadius,$lat,$lon);
+              way["shop"~"^(agrarian|farm|garden_centre|hardware|chemist|trade|seeds|fertilizer)$"](around:$safeRadius,$lat,$lon);
+              node["amenity"="marketplace"](around:$safeRadius,$lat,$lon);
+              way["amenity"="marketplace"](around:$safeRadius,$lat,$lon);
+              node["office"~"^(government|agricultural)$"](around:$safeRadius,$lat,$lon);
+              way["office"~"^(government|agricultural)$"](around:$safeRadius,$lat,$lon);
             );
-            out center 50;
+            out center 80;
         """.trimIndent()
 
+        var lastError: Exception? = null
         for (endpoint in OVERPASS_ENDPOINTS) {
             try {
                 val body = FormBody.Builder()
@@ -380,25 +541,34 @@ class NearbyLocatorService(
                 httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         Log.w(TAG, "Overpass endpoint $endpoint returned HTTP ${response.code}")
+                        lastError = IllegalStateException("Overpass HTTP ${response.code}")
                         return@use
                     }
                     val jsonText = response.body?.string().orEmpty()
                     if (jsonText.isNotBlank()) {
-                        return parseOverpassResponse(jsonText, lat, lon, language)
+                        return Result.success(
+                            parseOverpassRichResponse(jsonText, lat, lon, language)
+                                .take(MAX_RICH_PLACES)
+                        )
                     }
                 }
             } catch (e: Exception) {
+                lastError = e
                 Log.w(TAG, "Overpass lookup failed on $endpoint: ${e.message}")
             }
         }
-        return emptyList()
+        return Result.failure(lastError ?: IllegalStateException("Overpass unavailable"))
     }
 
     companion object {
         private const val TAG = "NearbyLocatorService"
         private const val LOCATION_TIMEOUT_MS = 4_000L
+        const val DEFAULT_NEARBY_RADIUS_METERS = 5_000
         const val SEARCH_RADIUS_METERS = 12_000
         private const val MAX_PLACES_PER_CATEGORY = 6
+        private const val MAX_RICH_PLACES = 40
+        private const val APPROXIMATE_ACCURACY_THRESHOLD_METERS = 100f
+        private const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
 
         private val OVERPASS_ENDPOINTS = listOf(
             "https://overpass-api.de/api/interpreter",
@@ -407,16 +577,16 @@ class NearbyLocatorService(
 
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
             .writeTimeout(4, TimeUnit.SECONDS)
             .build()
 
-        internal fun parseOverpassResponse(
+        internal fun parseOverpassRichResponse(
             jsonText: String,
             originLat: Double,
             originLon: Double,
             language: AppLanguage
-        ): List<String> {
+        ): List<NearbyPlace> {
             val root = try {
                 JSONObject(jsonText)
             } catch (_: Exception) {
@@ -424,15 +594,7 @@ class NearbyLocatorService(
             }
             val elements = root.optJSONArray("elements") ?: return emptyList()
 
-            data class Candidate(
-                val name: String,
-                val category: String,
-                val distanceKm: Double,
-                val lat: Double,
-                val lon: Double
-            )
-
-            val agroPlaces = mutableListOf<Candidate>()
+            val agroPlaces = mutableListOf<NearbyPlace>()
             val seenKeys = HashSet<String>()
 
             for (i in 0 until elements.length()) {
@@ -440,12 +602,14 @@ class NearbyLocatorService(
                 val tags = el.optJSONObject("tags") ?: continue
                 val elLat = when {
                     el.has("lat") -> el.optDouble("lat", Double.NaN)
-                    el.optJSONObject("center")?.has("lat") == true -> el.optJSONObject("center")!!.optDouble("lat", Double.NaN)
+                    el.optJSONObject("center")?.has("lat") == true ->
+                        el.optJSONObject("center")!!.optDouble("lat", Double.NaN)
                     else -> Double.NaN
                 }
                 val elLon = when {
                     el.has("lon") -> el.optDouble("lon", Double.NaN)
-                    el.optJSONObject("center")?.has("lon") == true -> el.optJSONObject("center")!!.optDouble("lon", Double.NaN)
+                    el.optJSONObject("center")?.has("lon") == true ->
+                        el.optJSONObject("center")!!.optDouble("lon", Double.NaN)
                     else -> Double.NaN
                 }
                 if (elLat.isNaN() || elLon.isNaN()) continue
@@ -460,51 +624,168 @@ class NearbyLocatorService(
                     tags.optString("name:en", "").isNotBlank() -> tags.optString("name:en").trim()
                     else -> ""
                 }
+                val lowerName = rawName.lowercase()
 
-                val categoryLabel = when {
-                    shop in setOf("agrarian", "farm", "seeds", "fertilizer", "garden_centre") ->
-                        if (language == AppLanguage.BANGLA) "কৃষি/বীজ ও কীটনাশক দোকান" else "Agro / Seed & Pesticide Shop"
-                    shop == "hardware" || shop == "trade" || shop == "chemist" ->
-                        if (language == AppLanguage.BANGLA) "হার্ডওয়্যার/রাসায়নিক দোকান" else "Supply Store"
-                    amenity == "marketplace" ->
-                        if (language == AppLanguage.BANGLA) "স্থানীয় হাট/বাজার" else "Local Market / Bazaar"
+                val placeType = when {
+                    shop == "seeds" -> PlaceType.SEED
+                    shop in setOf("agrarian", "farm", "fertilizer", "garden_centre") -> {
+                        val looksSeedOnly = (lowerName.contains("seed") || rawName.contains("বীজ")) &&
+                            !lowerName.contains("pesticide") &&
+                            !lowerName.contains("fertilizer") &&
+                            !rawName.contains("কীটনাশক") &&
+                            !rawName.contains("সার")
+                        if (looksSeedOnly) PlaceType.SEED else PlaceType.PESTICIDE
+                    }
+                    shop in setOf("hardware", "trade", "chemist") -> PlaceType.PESTICIDE
+                    amenity == "marketplace" -> PlaceType.MARKET
                     office in setOf("government", "agricultural") -> {
-                        val lower = rawName.lowercase()
                         val isRelevantGov = office == "agricultural" ||
-                            lower.contains("agri") ||
-                            lower.contains("krishi") ||
+                            lowerName.contains("agri") ||
+                            lowerName.contains("krishi") ||
                             rawName.contains("কৃষি") ||
-                            lower.contains("upazila") ||
+                            lowerName.contains("upazila") ||
                             rawName.contains("উপজেলা")
                         if (!isRelevantGov) continue
-                        if (language == AppLanguage.BANGLA) "কৃষি / সরকারি অফিস" else "Agriculture / Upazila Office"
+                        PlaceType.KRISHI_OFFICE
                     }
                     else -> continue
                 }
 
-                val displayName = rawName.ifBlank { categoryLabel }
-                val dedupeKey = displayName.lowercase()
+                val fallbackTitle = defaultCategoryLabel(placeType, language)
+                val displayName = rawName.ifBlank { fallbackTitle }
+                val dedupeKey = "${displayName.lowercase()}|${placeType.wireName}"
                 if (!seenKeys.add(dedupeKey)) continue
 
                 val distKm = haversineKm(originLat, originLon, elLat, elLon)
+                val distanceMeters = (distKm * 1000.0).roundToInt().coerceAtLeast(10)
+                val rawId = el.optString("id", "").ifBlank {
+                    String.format(Locale.US, "%.5f_%.5f_%s", elLat, elLon, placeType.wireName)
+                }
+
                 agroPlaces.add(
-                    Candidate(
+                    NearbyPlace(
+                        id = rawId,
                         name = displayName,
-                        category = categoryLabel,
-                        distanceKm = distKm,
-                        lat = elLat,
-                        lon = elLon
+                        type = placeType,
+                        latitude = elLat,
+                        longitude = elLon,
+                        distanceMeters = distanceMeters,
+                        address = extractOsmAddress(tags),
+                        phone = extractOsmPhone(tags)
                     )
                 )
             }
 
-            return agroPlaces.sortedBy { it.distanceKm }
+            return agroPlaces.sortedBy { it.distanceMeters }
+        }
+
+        internal fun parseOverpassResponse(
+            jsonText: String,
+            originLat: Double,
+            originLon: Double,
+            language: AppLanguage
+        ): List<String> {
+            return parseOverpassRichResponse(jsonText, originLat, originLon, language)
                 .take(MAX_PLACES_PER_CATEGORY)
-                .map { c ->
-                    val distStr = formatDistance(c.distanceKm, language)
-                    val cleanText = "${c.name} — ${c.category} ($distStr)".take(140)
-                    "$cleanText|${String.format(Locale.US, "%.5f,%.5f", c.lat, c.lon)}"
+                .map { toLegacyFormattedString(it, language) }
+        }
+
+        private fun toLegacyFormattedString(place: NearbyPlace, language: AppLanguage): String {
+            val categoryLabel = defaultCategoryLabel(place.type, language)
+            val distStr = formatDistanceMeters(place.distanceMeters, language)
+            val cleanText = "${place.name} — $categoryLabel ($distStr)".take(140)
+            return "$cleanText|${String.format(Locale.US, "%.5f,%.5f", place.latitude, place.longitude)}"
+        }
+
+        private fun defaultCategoryLabel(type: PlaceType, language: AppLanguage): String =
+            if (language == AppLanguage.BANGLA) {
+                when (type) {
+                    PlaceType.PESTICIDE -> "কৃষি/কীটনাশক ও সার দোকান"
+                    PlaceType.SEED -> "বীজ ভাণ্ডার"
+                    PlaceType.KRISHI_OFFICE -> "কৃষি / সরকারি অফিস"
+                    PlaceType.MARKET -> "স্থানীয় হাট/বাজার"
                 }
+            } else {
+                when (type) {
+                    PlaceType.PESTICIDE -> "Agro / Pesticide & Supply Shop"
+                    PlaceType.SEED -> "Seed Store"
+                    PlaceType.KRISHI_OFFICE -> "Agriculture / Upazila Office"
+                    PlaceType.MARKET -> "Local Market / Bazaar"
+                }
+            }
+
+        private fun extractOsmAddress(tags: JSONObject): String? {
+            val full = tags.optString("addr:full", "").trim()
+            if (full.isNotBlank()) return full.take(140)
+            val parts = listOfNotNull(
+                tags.optString("addr:housename", "").trim().takeIf { it.isNotBlank() },
+                tags.optString("addr:street", "").trim().takeIf { it.isNotBlank() },
+                tags.optString("addr:suburb", "").trim().takeIf { it.isNotBlank() },
+                tags.optString("addr:city", "").trim().takeIf { it.isNotBlank() },
+                tags.optString("addr:district", "").trim().takeIf { it.isNotBlank() }
+            ).distinct()
+            return parts.take(3).joinToString(", ").takeIf { it.isNotBlank() }?.take(140)
+        }
+
+        private fun extractOsmPhone(tags: JSONObject): String? {
+            val candidates = listOf(
+                tags.optString("phone", ""),
+                tags.optString("contact:phone", ""),
+                tags.optString("mobile", ""),
+                tags.optString("contact:mobile", "")
+            )
+            return candidates
+                .map { it.trim() }
+                .firstOrNull { it.isNotBlank() }
+                ?.take(40)
+        }
+
+        fun encodeRichPlacesJson(places: List<NearbyPlace>): String {
+            val arr = JSONArray()
+            places.forEach { p ->
+                val obj = JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("type", p.type.wireName)
+                    put("lat", p.latitude)
+                    put("lon", p.longitude)
+                    put("distM", p.distanceMeters)
+                    if (!p.address.isNullOrBlank()) put("addr", p.address)
+                    if (!p.phone.isNullOrBlank()) put("phone", p.phone)
+                }
+                arr.put(obj)
+            }
+            return arr.toString()
+        }
+
+        fun decodeRichPlacesJson(rawJson: String): List<NearbyPlace> {
+            if (rawJson.isBlank() || rawJson == "[]") return emptyList()
+            return try {
+                val arr = JSONArray(rawJson)
+                buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val lat = obj.optDouble("lat", Double.NaN)
+                        val lon = obj.optDouble("lon", Double.NaN)
+                        val name = obj.optString("name", "").trim()
+                        if (lat.isNaN() || lon.isNaN() || name.isBlank()) continue
+                        add(
+                            NearbyPlace(
+                                id = obj.optString("id", "").ifBlank { "place_$i" },
+                                name = name,
+                                type = PlaceType.fromWire(obj.optString("type", "")),
+                                latitude = lat,
+                                longitude = lon,
+                                distanceMeters = obj.optInt("distM", 0).coerceAtLeast(0),
+                                address = obj.optString("addr", "").takeIf { it.isNotBlank() },
+                                phone = obj.optString("phone", "").takeIf { it.isNotBlank() }
+                            )
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
 
         internal fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
@@ -518,12 +799,12 @@ class NearbyLocatorService(
             return earthRadiusKm * c
         }
 
-        private fun formatDistance(km: Double, language: AppLanguage): String {
-            return if (km < 1.0) {
-                val meters = (km * 1000).toInt().coerceAtLeast(10)
-                if (language == AppLanguage.BANGLA) "$meters মি." else "${meters} m"
+        fun formatDistanceMeters(distanceMeters: Int, language: AppLanguage): String {
+            return if (distanceMeters < 1000) {
+                val m = distanceMeters.coerceAtLeast(10)
+                if (language == AppLanguage.BANGLA) "$m মি." else "$m m"
             } else {
-                val formatted = String.format(Locale.US, "%.1f", km)
+                val formatted = String.format(Locale.US, "%.1f", distanceMeters / 1000.0)
                 if (language == AppLanguage.BANGLA) "$formatted কিমি" else "$formatted km"
             }
         }
@@ -555,6 +836,56 @@ class NearbyLocatorService(
                 Uri.parse("geo:$lat,$lon?q=$encodedQuery")
             } else {
                 Uri.parse("geo:0,0?q=$encodedQuery")
+            }
+        }
+
+        fun buildMapsPlaceIntent(place: NearbyPlace): Pair<Intent, Uri> {
+            val encodedName = Uri.encode(place.name)
+            val geoUri = Uri.parse("geo:${place.latitude},${place.longitude}?q=$encodedName")
+            val primaryIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                setPackage(GOOGLE_MAPS_PACKAGE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return primaryIntent to geoUri
+        }
+
+        fun buildMapsNavigateIntent(place: NearbyPlace): Pair<Intent, Uri> {
+            val navUri = Uri.parse("google.navigation:q=${place.latitude},${place.longitude}")
+            val fallbackGeoUri = buildMapsSearchUri(place.name, place.latitude, place.longitude)
+            val primaryIntent = Intent(Intent.ACTION_VIEW, navUri).apply {
+                setPackage(GOOGLE_MAPS_PACKAGE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return primaryIntent to fallbackGeoUri
+        }
+
+        fun buildMapsQueryIntent(query: String, lat: Double?, lon: Double?): Pair<Intent, Uri> {
+            val geoUri = buildCategorySearchUri(query, lat, lon)
+            val primaryIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                setPackage(GOOGLE_MAPS_PACKAGE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val webFallbackUri = if (lat != null && lon != null) {
+                Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}&center=$lat,$lon")
+            } else {
+                Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}")
+            }
+            return primaryIntent to webFallbackUri
+        }
+
+        fun launchMapsIntent(context: Context, primaryIntent: Intent, fallbackUri: Uri) {
+            try {
+                context.startActivity(primaryIntent)
+            } catch (_: ActivityNotFoundException) {
+                val genericIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { context.startActivity(genericIntent) }
+            } catch (_: Exception) {
+                val genericIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { context.startActivity(genericIntent) }
             }
         }
     }

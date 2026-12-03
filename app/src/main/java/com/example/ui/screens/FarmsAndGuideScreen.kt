@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,9 +27,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appCardElevation
+import com.example.ui.theme.appFilterChipBorder
+import com.example.ui.theme.appFilterChipColors
+import com.example.ui.theme.appOutlinedButtonBorder
+import com.example.ui.theme.appOutlinedButtonColors
+import com.example.ui.theme.appPrimaryButtonColors
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -40,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,6 +102,7 @@ fun FarmsAndGuideScreen(
     diseaseGuides: List<DiseaseGuideEntry> = AgronomyGuideCatalog.entries,
     cachedNearbyAgro: NearbyAgroCacheEntity? = null,
     onScanCrop: (CropType) -> Unit = {},
+    onOpenNearby: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Farms, 1 = Disease Guide
@@ -117,7 +126,7 @@ fun FarmsAndGuideScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = appCardBorder(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -155,6 +164,7 @@ fun FarmsAndGuideScreen(
                             showFarmDialog = true
                         },
                         shape = RoundedCornerShape(18.dp),
+                        colors = appPrimaryButtonColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(58.dp)
@@ -203,7 +213,7 @@ fun FarmsAndGuideScreen(
                         if (farmsState.data.isEmpty()) {
                             item {
                                 Card(
-                                    shape = RoundedCornerShape(24.dp),
+                                    shape = RoundedCornerShape(22.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                     border = appCardBorder(),
                                     elevation = appCardElevation(),
@@ -225,6 +235,7 @@ fun FarmsAndGuideScreen(
                                         Text(
                                             text = strings.farmEmptyTitle,
                                             style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center
                                         )
                                         Text(
@@ -256,7 +267,8 @@ fun FarmsAndGuideScreen(
                     CachedNearbyAgroCard(
                         cachedNearby = cachedNearbyAgro,
                         strings = strings,
-                        language = language
+                        language = language,
+                        onOpenNearby = onOpenNearby
                     )
                 }
             } else {
@@ -291,19 +303,25 @@ fun FarmsAndGuideScreen(
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
+                            val allSelected = guideCropFilter == null
                             FilterChip(
-                                selected = guideCropFilter == null,
+                                selected = allSelected,
                                 onClick = { guideCropFilter = null },
+                                colors = appFilterChipColors(),
+                                border = appFilterChipBorder(allSelected),
                                 label = { Text(strings.guideFilterAllCrops) },
                                 modifier = Modifier.testTag("guide_filter_all")
                             )
                         }
                         items(CropType.manualCropEntries) { crop ->
+                            val cropSelected = guideCropFilter == crop
                             FilterChip(
-                                selected = guideCropFilter == crop,
+                                selected = cropSelected,
                                 onClick = {
                                     guideCropFilter = if (guideCropFilter == crop) null else crop
                                 },
+                                colors = appFilterChipColors(),
+                                border = appFilterChipBorder(cropSelected),
                                 label = { Text(crop.label(strings)) },
                                 modifier = Modifier.testTag("guide_filter_${crop.wireName.lowercase()}")
                             )
@@ -394,8 +412,7 @@ private fun SegmentTabButton(
 ) {
     Surface(
         shape = RoundedCornerShape(15.dp),
-        color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
-        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
         shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier
             .clip(RoundedCornerShape(15.dp))
@@ -410,14 +427,14 @@ private fun SegmentTabButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
         }
@@ -550,8 +567,15 @@ private fun FarmEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = {
-            Text(if (existing == null) strings.farmDialogAddTitle else strings.farmDialogEditTitle)
+            Text(
+                text = if (existing == null) strings.farmDialogAddTitle else strings.farmDialogEditTitle,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         },
         text = {
             Column(
@@ -593,13 +617,17 @@ private fun FarmEditorDialog(
                 )
                 Text(
                     text = strings.farmCropLabel,
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(CropType.farmCropEntries) { crop ->
+                        val selected = primaryCrop == crop
                         FilterChip(
-                            selected = primaryCrop == crop,
+                            selected = selected,
                             onClick = { primaryCrop = crop },
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(selected),
                             label = { Text(crop.label(strings)) }
                         )
                     }
@@ -612,6 +640,16 @@ private fun FarmEditorDialog(
                     label = { Text(strings.farmPlotsLabel) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        focusedLabelColor = MaterialTheme.colorScheme.primary,
+                        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 VoiceOutlinedTextField(
@@ -649,6 +687,7 @@ private fun FarmEditorDialog(
                         onSave(trimmed, location.trim(), primaryCrop, plots, notes.trim())
                     }
                 },
+                colors = appPrimaryButtonColors(),
                 modifier = Modifier.testTag("farm_save_button")
             ) {
                 Text(strings.farmSaveButton)
@@ -667,7 +706,8 @@ private fun FarmEditorDialog(
 private fun CachedNearbyAgroCard(
     cachedNearby: NearbyAgroCacheEntity?,
     strings: UiStrings,
-    language: AppLanguage
+    language: AppLanguage,
+    onOpenNearby: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val places = remember(cachedNearby) { cachedNearby?.placesList().orEmpty() }
@@ -682,7 +722,7 @@ private fun CachedNearbyAgroCard(
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -751,7 +791,9 @@ private fun CachedNearbyAgroCard(
                             ).joinToString(" near ")
                             openMapsCategorySearch(context, areaQuery, cachedNearby.latitude, cachedNearby.longitude)
                         },
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder()
                     ) {
                         Icon(
                             imageVector = AppIcons.Map,
@@ -769,7 +811,9 @@ private fun CachedNearbyAgroCard(
                             ).joinToString(" near ")
                             openMapsCategorySearch(context, daeQuery, cachedNearby.latitude, cachedNearby.longitude)
                         },
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder()
                     ) {
                         Icon(
                             imageVector = AppIcons.AgroOffice,
@@ -780,6 +824,28 @@ private fun CachedNearbyAgroCard(
                         Text(strings.nearbyFindDaeMapsBtn, style = MaterialTheme.typography.labelMedium)
                     }
                 }
+            }
+
+            Button(
+                onClick = onOpenNearby,
+                shape = RoundedCornerShape(14.dp),
+                colors = appPrimaryButtonColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("farms_open_nearby_button")
+            ) {
+                Icon(
+                    imageVector = AppIcons.Map,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.nearbyViewAllMapBtn,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

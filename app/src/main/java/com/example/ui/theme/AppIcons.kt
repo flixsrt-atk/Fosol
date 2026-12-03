@@ -866,5 +866,63 @@ object AppIcons {
             }
         }
     }
+
+    val Navigation: ImageVector by lazy {
+        linearIcon("Navigation") { s ->
+            strokePath(s) {
+                moveTo(3f, 11f)
+                lineTo(21f, 3.5f)
+                lineTo(13.5f, 21f)
+                lineTo(11f, 13.5f)
+                close()
+            }
+        }
+    }
+
+    val Phone: ImageVector by lazy {
+        linearIcon("Phone") { s ->
+            strokePath(s) {
+                moveTo(21f, 16.5f)
+                verticalLineTo(19.5f)
+                arcTo(1.8f, 1.8f, 0f, false, true, 19.04f, 21.3f)
+                arcTo(18f, 18f, 0f, false, true, 11.2f, 18.5f)
+                arcTo(17.5f, 17.5f, 0f, false, true, 5.5f, 12.8f)
+                arcTo(18f, 18f, 0f, false, true, 2.7f, 4.96f)
+                arcTo(1.8f, 1.8f, 0f, false, true, 4.5f, 3f)
+                horizontalLineTo(7.5f)
+                arcTo(1.8f, 1.8f, 0f, false, true, 9.3f, 4.55f)
+                lineTo(10f, 7.2f)
+                arcTo(1.8f, 1.8f, 0f, false, true, 9.5f, 8.9f)
+                lineTo(8.1f, 10.3f)
+                arcTo(14.4f, 14.4f, 0f, false, false, 13.7f, 15.9f)
+                lineTo(15.1f, 14.5f)
+                arcTo(1.8f, 1.8f, 0f, false, true, 16.8f, 14f)
+                lineTo(19.45f, 14.7f)
+                arcTo(1.8f, 1.8f, 0f, false, true, 21f, 16.5f)
+                close()
+            }
+        }
+    }
+
+    val ListView: ImageVector by lazy {
+        linearIcon("ListView") { s ->
+            strokePath(s) {
+                moveTo(8f, 6f); horizontalLineTo(20.5f)
+                moveTo(8f, 12f); horizontalLineTo(20.5f)
+                moveTo(8f, 18f); horizontalLineTo(20.5f)
+                moveTo(3.5f, 6f); horizontalLineTo(4.2f)
+                moveTo(3.5f, 12f); horizontalLineTo(4.2f)
+                moveTo(3.5f, 18f); horizontalLineTo(4.2f)
+            }
+        }
+    }
+
+    val Minus: ImageVector by lazy {
+        linearIcon("Minus") { s ->
+            strokePath(s) {
+                moveTo(5f, 12f); horizontalLineTo(19f)
+            }
+        }
+    }
 }
 

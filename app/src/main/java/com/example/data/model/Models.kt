@@ -808,3 +808,34 @@ object AgronomyGuideCatalog {
         )
     )
 }
+
+enum class PlaceType(val wireName: String) {
+    PESTICIDE("PESTICIDE"),
+    SEED("SEED"),
+    KRISHI_OFFICE("KRISHI_OFFICE"),
+    MARKET("MARKET");
+
+    fun label(strings: UiStrings): String = when (this) {
+        PESTICIDE -> strings.nearbyFilterPesticide
+        SEED -> strings.nearbyFilterSeed
+        KRISHI_OFFICE -> strings.nearbyFilterKrishiOffice
+        MARKET -> strings.nearbyFilterMarket
+    }
+
+    companion object {
+        fun fromWire(raw: String?): PlaceType =
+            entries.firstOrNull { it.wireName == raw } ?: PESTICIDE
+    }
+}
+
+data class NearbyPlace(
+    val id: String,
+    val name: String,
+    val type: PlaceType,
+    val latitude: Double,
+    val longitude: Double,
+    val distanceMeters: Int,
+    val address: String? = null,
+    val phone: String? = null
+)
+

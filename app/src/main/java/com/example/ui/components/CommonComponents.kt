@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,9 +58,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.location.NearbyLocatorService
+import com.example.data.model.CareReminder
 import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.HealthStatus
@@ -73,8 +76,14 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.appAssistChipColors
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appCardElevation
+import com.example.ui.theme.appFilterChipBorder
+import com.example.ui.theme.appFilterChipColors
+import com.example.ui.theme.appOutlinedButtonBorder
+import com.example.ui.theme.appOutlinedButtonColors
+import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.heroGradientColors
 import com.example.ui.theme.offlineBannerColors
 import com.example.ui.theme.statusHealthyColors
@@ -95,7 +104,7 @@ fun LanguageTogglePill(
 ) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = appCardBorder(),
         tonalElevation = 0.dp,
         modifier = modifier.testTag("language_toggle_pill")
@@ -144,7 +153,7 @@ private fun LanguageOptionChip(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = if (selected) MaterialTheme.colorScheme.onPrimary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else MaterialTheme.colorScheme.onSurface,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
         )
     }
@@ -157,6 +166,7 @@ fun NetworkStatusPill(
     isSyncing: Boolean,
     strings: UiStrings,
     onClick: (() -> Unit)? = null,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val healthyColors = statusHealthyColors()
@@ -176,11 +186,16 @@ fun NetworkStatusPill(
         isOnline -> AppIcons.CloudCheck
         else -> AppIcons.CloudOff
     }
-    val label = buildString {
+    val fullLabel = buildString {
         append(if (isOnline) strings.networkOnlineBadge else strings.networkOfflineBadge)
         if (pendingCount > 0) {
             append(" • $pendingCount")
         }
+    }
+    val visibleLabel = if (compact) {
+        if (pendingCount > 0) "$pendingCount" else ""
+    } else {
+        fullLabel
     }
     Surface(
         color = bgColor,
@@ -192,9 +207,9 @@ fun NetworkStatusPill(
             .testTag("network_status_pill")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (visibleLabel.isNotEmpty()) 5.dp else 0.dp)
         ) {
             if (isSyncing) {
                 CircularProgressIndicator(
@@ -205,18 +220,20 @@ fun NetworkStatusPill(
             } else {
                 Icon(
                     imageVector = icon,
-                    contentDescription = label,
+                    contentDescription = fullLabel,
                     tint = fgColor,
                     modifier = Modifier.size(16.dp)
                 )
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = fgColor,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
+            if (visibleLabel.isNotEmpty()) {
+                Text(
+                    text = visibleLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = fgColor,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -377,6 +394,8 @@ fun PendingSyncBanner(
                     OutlinedButton(
                         onClick = onSyncNow,
                         shape = RoundedCornerShape(12.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
                         modifier = Modifier.testTag("pending_sync_now_button")
                     ) {
                         Text(strings.pendingSyncNowButton)
@@ -511,14 +530,14 @@ fun OfflinePreliminaryCard(
 
         // Measured Color Ratio & Symptom Telemetry Card
         Card(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = appCardBorder(),
             elevation = appCardElevation(),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -540,6 +559,7 @@ fun OfflinePreliminaryCard(
                             Text(
                                 text = strings.offlineTriageTitle,
                                 style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
@@ -738,6 +758,7 @@ fun OfflinePreliminaryCard(
                         Button(
                             onClick = { onApplySuggestedCrop(suggested) },
                             shape = RoundedCornerShape(14.dp),
+                            colors = appPrimaryButtonColors(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
@@ -988,6 +1009,7 @@ fun OfflinePreliminaryCard(
                     Text(
                         text = strings.offlineSymptomFilterLabel,
                         style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold
                     )
                     FlowRow(
@@ -995,9 +1017,12 @@ fun OfflinePreliminaryCard(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         VisualSymptomProfile.entries.forEach { profile ->
+                            val selected = report.activeProfile == profile
                             FilterChip(
-                                selected = report.activeProfile == profile,
+                                selected = selected,
                                 onClick = { onSelectSymptom(profile) },
+                                colors = appFilterChipColors(),
+                                border = appFilterChipBorder(selected),
                                 label = { Text(profile.label(strings)) },
                                 modifier = Modifier.testTag("offline_symptom_${profile.name.lowercase()}")
                             )
@@ -1049,7 +1074,7 @@ fun OfflinePreliminaryCard(
                 .testTag("offline_nearby_card")
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -1116,6 +1141,8 @@ fun OfflinePreliminaryCard(
                             )
                         },
                         shape = RoundedCornerShape(14.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(
@@ -1141,6 +1168,8 @@ fun OfflinePreliminaryCard(
                             )
                         },
                         shape = RoundedCornerShape(14.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(
@@ -1187,14 +1216,14 @@ private fun OfflineQuestionnaireCard(
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.4.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)),
+        border = appCardBorder(accent = true),
         elevation = appCardElevation(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("offline_questionnaire_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -1273,9 +1302,12 @@ private fun QuestionRow(
                 SymptomAnswer.UNSURE to strings.offlineAnswerUnsure
             )
             options.forEach { (answer, label) ->
+                val isChosen = selected == answer
                 FilterChip(
-                    selected = selected == answer,
+                    selected = isChosen,
                     onClick = { onSelect(answer) },
+                    colors = appFilterChipColors(),
+                    border = appFilterChipBorder(isChosen),
                     label = { Text(label) },
                     modifier = Modifier.testTag("${tagPrefix}_${answer.name.lowercase()}")
                 )
@@ -1352,7 +1384,7 @@ fun DiseaseGuideCard(
         (prevention.isNotBlank() && prevention != (if (isBn) entry.controlBn else entry.controlEn))
 
     Card(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = appCardBorder(),
         elevation = appCardElevation(),
@@ -1400,6 +1432,7 @@ fun DiseaseGuideCard(
                 Text(
                     text = if (isBn) entry.titleBn else entry.titleEn,
                     style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold
                 )
                 if (entry.scientificName.isNotBlank()) {
@@ -1564,6 +1597,8 @@ fun DiseaseGuideCard(
                                 )
                             },
                             shape = RoundedCornerShape(12.dp),
+                            colors = appOutlinedButtonColors(),
+                            border = appOutlinedButtonBorder(),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(
@@ -1588,6 +1623,8 @@ fun DiseaseGuideCard(
                                 )
                             },
                             shape = RoundedCornerShape(12.dp),
+                            colors = appOutlinedButtonColors(),
+                            border = appOutlinedButtonBorder(),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(
@@ -1606,6 +1643,7 @@ fun DiseaseGuideCard(
                 Button(
                     onClick = onScanCrop,
                     shape = RoundedCornerShape(14.dp),
+                    colors = appPrimaryButtonColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -1647,7 +1685,10 @@ fun DiagnosisDetailContent(
     onTakeFollowUpScan: (() -> Unit)? = null,
     onOpenFollowUpScan: ((ScanRecord) -> Unit)? = null,
     cachedNearbyAgro: NearbyAgroCacheEntity? = null,
-    isTranslating: Boolean = false
+    isTranslating: Boolean = false,
+    activeReminder: CareReminder? = null,
+    onReminderBarClick: (() -> Unit)? = null,
+    onViewAllNearbyMapClick: (() -> Unit)? = null
 ) {
     val status = scan.statusEnum()
     var questionInput by remember { mutableStateOf("") }
@@ -1768,7 +1809,7 @@ fun DiagnosisDetailContent(
             }
         }
 
-        // Signature Curved Botanical Split Verdict Card
+        // Solid Split Verdict Card
         val heroColors = heroGradientColors(MaterialTheme.colorScheme.primary)
         Card(
             shape = RoundedCornerShape(26.dp),
@@ -1793,9 +1834,9 @@ fun DiagnosisDetailContent(
                         HealthStatusBadge(status = status, strings = strings)
                         if (scan.confidencePercent > 0) {
                             Surface(
-                                color = Color(0x33FFFFFF),
+                                color = Color(0x36FFFFFF),
                                 shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f))
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.44f))
                             ) {
                                 Text(
                                     text = "${strings.resultConfidence}: ${scan.confidencePercent}%",
@@ -1895,6 +1936,16 @@ fun DiagnosisDetailContent(
             }
         }
 
+        if (onReminderBarClick != null || onSetReminderClick != null) {
+            ReminderBar(
+                scanId = scan.id,
+                activeReminder = activeReminder,
+                strings = strings,
+                language = language,
+                onClick = { (onReminderBarClick ?: onSetReminderClick)?.invoke() }
+            )
+        }
+
         if (onSetReminderClick != null || onMarkTreatmentStarted != null || scan.treatmentStartedAt != null) {
             DiagnosisQuickActionsRow(
                 scan = scan,
@@ -1966,7 +2017,7 @@ fun DiagnosisDetailContent(
             GuidanceSectionCard(
                 title = strings.resultActionsTitle,
                 icon = AppIcons.MedicalBag,
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 items = scan.immediateActions,
                 numbered = true
             )
@@ -1993,7 +2044,8 @@ fun DiagnosisDetailContent(
         NearbySolutionsCard(
             scan = scan,
             strings = strings,
-            cachedNearbyAgro = cachedNearbyAgro
+            cachedNearbyAgro = cachedNearbyAgro,
+            onViewAllNearbyMapClick = onViewAllNearbyMapClick
         )
 
         // Agronomist referral & safety disclaimer
@@ -2040,7 +2092,7 @@ fun DiagnosisDetailContent(
         // Interactive Follow-Up AI Advisor
         if (onAskFollowUp != null) {
             Card(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = appCardBorder(),
                 elevation = appCardElevation(),
@@ -2061,7 +2113,8 @@ fun DiagnosisDetailContent(
                         )
                         Text(
                             text = strings.resultAskFollowUpTitle,
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
@@ -2071,10 +2124,14 @@ fun DiagnosisDetailContent(
                     ) {
                         AssistChip(
                             onClick = { onAskFollowUp(strings.resultQuickQ1) },
+                            colors = appAssistChipColors(),
+                            border = appOutlinedButtonBorder(),
                             label = { Text(strings.resultQuickQ1, style = MaterialTheme.typography.labelMedium) }
                         )
                         AssistChip(
                             onClick = { onAskFollowUp(strings.resultQuickQ2) },
+                            colors = appAssistChipColors(),
+                            border = appOutlinedButtonBorder(),
                             label = { Text(strings.resultQuickQ2, style = MaterialTheme.typography.labelMedium) }
                         )
                     }
@@ -2258,7 +2315,8 @@ private fun GuidanceSectionCard(
 private fun NearbySolutionsCard(
     scan: ScanRecord,
     strings: UiStrings,
-    cachedNearbyAgro: NearbyAgroCacheEntity? = null
+    cachedNearbyAgro: NearbyAgroCacheEntity? = null,
+    onViewAllNearbyMapClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val resolvedLocation = scan.locationLabel?.takeIf { it.isNotBlank() }
@@ -2274,7 +2332,7 @@ private fun NearbySolutionsCard(
         ?: strings.nearbyDefaultAdvisoryFallback
 
     Card(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = appCardBorder(),
         elevation = appCardElevation(),
@@ -2312,12 +2370,13 @@ private fun NearbySolutionsCard(
             }
 
             Surface(
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
                 shape = RoundedCornerShape(14.dp),
+                border = appCardBorder(),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
@@ -2334,10 +2393,10 @@ private fun NearbySolutionsCard(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
             // Agro / Pesticide / Solution Suppliers Section
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2390,6 +2449,8 @@ private fun NearbySolutionsCard(
                             openMapsCategorySearch(context, areaQuery, resolvedLat, resolvedLon)
                         },
                         shape = RoundedCornerShape(16.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
                         modifier = Modifier
                             .height(50.dp)
                             .testTag("nearby_find_agro_maps")
@@ -2412,6 +2473,8 @@ private fun NearbySolutionsCard(
                             openMapsCategorySearch(context, daeQuery, resolvedLat, resolvedLon)
                         },
                         shape = RoundedCornerShape(16.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
                         modifier = Modifier
                             .height(50.dp)
                             .testTag("nearby_find_dae_maps")
@@ -2423,6 +2486,30 @@ private fun NearbySolutionsCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.nearbyFindDaeMapsBtn, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                if (onViewAllNearbyMapClick != null) {
+                    Button(
+                        onClick = onViewAllNearbyMapClick,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = appPrimaryButtonColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("diagnosis_view_all_map_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Map,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.nearbyViewAllMapBtn,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -2440,8 +2527,8 @@ internal fun NearbyPlaceRow(
 ) {
     val entry = remember(raw) { NearbyLocatorService.parseNearbyPlaceEntry(raw) }
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = appCardBorder(),
         modifier = Modifier
             .fillMaxWidth()

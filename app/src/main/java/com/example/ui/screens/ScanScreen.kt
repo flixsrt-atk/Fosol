@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.data.local.NearbyAgroCacheEntity
+import com.example.data.model.CareReminder
 import com.example.data.model.CropType
 import com.example.data.model.CropVarietyCatalog
 import com.example.data.model.FarmRecord
@@ -79,9 +80,15 @@ import com.example.ui.components.OfflinePreliminaryCard
 import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
+import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appCardElevation
+import com.example.ui.theme.appFilterChipBorder
+import com.example.ui.theme.appFilterChipColors
+import com.example.ui.theme.appOutlinedButtonBorder
+import com.example.ui.theme.appOutlinedButtonColors
+import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.DiagnosisUiState
 import com.example.ui.viewmodel.FollowUpUiState
@@ -127,6 +134,10 @@ fun ScanScreen(
     onSyncBeforeAfter: (ScanRecord?, ScanRecord?) -> Unit = { _, _ -> },
     onSelectAfterPhotoUri: (ScanRecord, Uri) -> Unit = { _, _ -> },
     onRemoveAfterPhoto: (ScanRecord) -> Unit = {},
+    activeRemindersByScanId: Map<String, CareReminder> = emptyMap(),
+    allReminders: List<CareReminder> = emptyList(),
+    onUpdateReminder: (String, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
+    onOpenNearby: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -135,7 +146,7 @@ fun ScanScreen(
     val varietyOptions = remember(selectedCrop) { CropVarietyCatalog.optionsFor(selectedCrop) }
 
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var reminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
+    var reminderTargetPair by remember { mutableStateOf<Pair<ScanRecord, CareReminder?>?>(null) }
     var offlineReminderQueuedState by remember { mutableStateOf<DiagnosisUiState.OfflineQueued?>(null) }
     var isDecodingPhoto by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -283,7 +294,7 @@ fun ScanScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = appCardBorder(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -319,15 +330,15 @@ fun ScanScreen(
                     if (isAutoLens) {
                         if (isOnline) {
                             Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                                 shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = appCardBorder(),
+                                border = appCardBorder(accent = true),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("scan_auto_lens_card")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
@@ -489,9 +500,12 @@ fun ScanScreen(
                                 )
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     item {
+                                        val autoSelected = selectedVariety.isBlank()
                                         FilterChip(
-                                            selected = selectedVariety.isBlank(),
+                                            selected = autoSelected,
                                             onClick = { onUpdateVariety("") },
+                                            colors = appFilterChipColors(),
+                                            border = appFilterChipBorder(autoSelected),
                                             leadingIcon = {
                                                 Icon(
                                                     imageVector = AppIcons.Sparkles,
@@ -505,11 +519,14 @@ fun ScanScreen(
                                     }
                                     items(varietyOptions, key = { it.id }) { option ->
                                         val label = option.label(language)
+                                        val varSelected = selectedVariety == label
                                         FilterChip(
-                                            selected = selectedVariety == label,
+                                            selected = varSelected,
                                             onClick = {
                                                 onUpdateVariety(if (selectedVariety == label) "" else label)
                                             },
+                                            colors = appFilterChipColors(),
+                                            border = appFilterChipBorder(varSelected),
                                             label = { Text(label) },
                                             modifier = Modifier.testTag("scan_variety_${option.id}")
                                         )
@@ -586,16 +603,22 @@ fun ScanScreen(
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item {
+                                val noFarmSelected = selectedFarmId == null
                                 FilterChip(
-                                    selected = selectedFarmId == null,
+                                    selected = noFarmSelected,
                                     onClick = { onSelectFarm(null) },
+                                    colors = appFilterChipColors(),
+                                    border = appFilterChipBorder(noFarmSelected),
                                     label = { Text(strings.scanNoFarmSelected) }
                                 )
                             }
                             items(farms, key = { it.id }) { farm ->
+                                val farmSelected = selectedFarmId == farm.id
                                 FilterChip(
-                                    selected = selectedFarmId == farm.id,
+                                    selected = farmSelected,
                                     onClick = { onSelectFarm(farm.id) },
+                                    colors = appFilterChipColors(),
+                                    border = appFilterChipBorder(farmSelected),
                                     leadingIcon = {
                                         Icon(
                                             imageVector = AppIcons.Farms,
@@ -623,12 +646,12 @@ fun ScanScreen(
                     Card(
                         shape = RoundedCornerShape(26.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = appCardBorder(),
+                        border = appCardBorder(accent = true),
                         elevation = appCardElevation(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             val bmp = capturedBitmap
@@ -723,7 +746,8 @@ fun ScanScreen(
                                 OutlinedButton(
                                     onClick = { launchCamera() },
                                     shape = RoundedCornerShape(18.dp),
-                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    colors = appOutlinedButtonColors(),
+                                    border = appOutlinedButtonBorder(),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(58.dp)
@@ -748,7 +772,8 @@ fun ScanScreen(
                                         )
                                     },
                                     shape = RoundedCornerShape(18.dp),
-                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    colors = appOutlinedButtonColors(),
+                                    border = appOutlinedButtonBorder(),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(58.dp)
@@ -821,9 +846,7 @@ fun ScanScreen(
                                     },
                                     enabled = diagnosisState !is DiagnosisUiState.Analyzing,
                                     shape = RoundedCornerShape(20.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary
-                                    ),
+                                    colors = appPrimaryButtonColors(),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(62.dp)
@@ -869,16 +892,14 @@ fun ScanScreen(
                 DiagnosisUiState.Idle -> Unit
                 DiagnosisUiState.Analyzing -> item {
                     Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                        ),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = appCardBorder(accent = true),
                         elevation = appCardElevation(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.padding(20.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -886,7 +907,8 @@ fun ScanScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
                                     text = strings.scanAnalyzingTitle,
-                                    style = MaterialTheme.typography.titleMedium
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = strings.scanAnalyzingSubtitle,
@@ -924,6 +946,7 @@ fun ScanScreen(
                                             selectedFarm
                                         )
                                     },
+                                    colors = appPrimaryButtonColors(),
                                     modifier = Modifier.testTag("scan_retry_button")
                                 ) {
                                     Text(strings.scanRetry)
@@ -957,6 +980,8 @@ fun ScanScreen(
                                 onResetScan()
                             },
                             shape = RoundedCornerShape(16.dp),
+                            colors = appOutlinedButtonColors(),
+                            border = appOutlinedButtonBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
@@ -994,6 +1019,7 @@ fun ScanScreen(
                         LaunchedEffect(liveScan.id, linkedFollowUp?.id) {
                             onSyncBeforeAfter(liveScan, linkedFollowUp)
                         }
+                        val liveActiveReminder = activeRemindersByScanId[liveScan.id]
                         DiagnosisDetailContent(
                             scan = liveScan,
                             strings = strings,
@@ -1008,7 +1034,7 @@ fun ScanScreen(
                             onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(liveScan, uri) },
                             onRemoveAfterPhoto = { onRemoveAfterPhoto(liveScan) },
                             onSetReminderClick = {
-                                reminderTargetScan = liveScan
+                                reminderTargetPair = liveScan to liveActiveReminder
                             },
                             onMarkTreatmentStarted = { onMarkTreatmentStarted(liveScan) },
                             onTakeFollowUpScan = {
@@ -1017,7 +1043,12 @@ fun ScanScreen(
                             },
                             onOpenFollowUpScan = onOpenHistoryScan,
                             cachedNearbyAgro = cachedNearbyAgro,
-                            isTranslating = isTranslating
+                            isTranslating = isTranslating,
+                            activeReminder = liveActiveReminder,
+                            onReminderBarClick = {
+                                reminderTargetPair = liveScan to liveActiveReminder
+                            },
+                            onViewAllNearbyMapClick = onOpenNearby
                         )
                     }
                     item {
@@ -1027,6 +1058,8 @@ fun ScanScreen(
                                 onResetScan()
                             },
                             shape = RoundedCornerShape(16.dp),
+                            colors = appOutlinedButtonColors(),
+                            border = appOutlinedButtonBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
@@ -1046,17 +1079,24 @@ fun ScanScreen(
         }
     }
 
-    val reminderScan = reminderTargetScan
-    if (reminderScan != null) {
+    val reminderPair = reminderTargetPair
+    if (reminderPair != null) {
+        val (reminderScan, existingReminder) = reminderPair
         SetCareReminderDialog(
             scan = reminderScan,
             strings = strings,
             language = language,
             isOnline = isOnline,
-            onDismiss = { reminderTargetScan = null },
+            existingReminder = existingReminder,
+            previousReminders = allReminders,
+            onDismiss = { reminderTargetPair = null },
             onConfirm = { triggerAtMs, repeatRule, customDays, note ->
-                onScheduleReminder(reminderScan, triggerAtMs, repeatRule, customDays, note)
-                reminderTargetScan = null
+                if (existingReminder != null) {
+                    onUpdateReminder(existingReminder.id, triggerAtMs, repeatRule, customDays, note)
+                } else {
+                    onScheduleReminder(reminderScan, triggerAtMs, repeatRule, customDays, note)
+                }
+                reminderTargetPair = null
             }
         )
     }
@@ -1081,6 +1121,7 @@ fun ScanScreen(
             strings = strings,
             language = language,
             isOnline = isOnline,
+            previousReminders = allReminders,
             onDismiss = { offlineReminderQueuedState = null },
             onConfirm = { triggerAtMs, repeatRule, customDays, note ->
                 onScheduleOfflineReminder(
@@ -1110,8 +1151,7 @@ private fun ScanModeTabButton(
 ) {
     Surface(
         shape = RoundedCornerShape(15.dp),
-        color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
-        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
         shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier
             .clip(RoundedCornerShape(15.dp))
@@ -1126,14 +1166,14 @@ private fun ScanModeTabButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1
             )

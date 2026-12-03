@@ -13,7 +13,7 @@ import androidx.room.RoomDatabase
         DiseaseGuideEntity::class,
         NearbyAgroCacheEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class HealthyCroppingDatabase : RoomDatabase() {

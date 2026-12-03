@@ -19,6 +19,8 @@ import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
+import com.example.data.model.NearbyPlace
+import com.example.data.model.PlaceType
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
 import com.example.data.model.TranslatedScanContent
@@ -109,6 +111,28 @@ data class BeforeAfterUiState(
     val hasRemovedAfter: Boolean = false
 )
 
+data class NearbyPlacesUiState(
+    val places: List<NearbyPlace> = emptyList(),
+    val selectedTypeFilter: PlaceType? = null,
+    val radiusKm: Int = 5,
+    val selectedPlace: NearbyPlace? = null,
+    val userLatitude: Double? = null,
+    val userLongitude: Double? = null,
+    val locationLabel: String? = null,
+    val isLoading: Boolean = false,
+    val isApproximateLocation: Boolean = false,
+    val fromOfflineCache: Boolean = false,
+    val hasLocationPermission: Boolean = false,
+    val errorMessage: String? = null
+) {
+    val filteredPlaces: List<NearbyPlace>
+        get() = if (selectedTypeFilter == null) {
+            places
+        } else {
+            places.filter { it.type == selectedTypeFilter }
+        }
+}
+
 class MainViewModel(
     private val repository: FarmAndScanRepository,
     private val aiRepository: CropAiRepository,
@@ -134,6 +158,14 @@ class MainViewModel(
 
     val upcomingReminders: StateFlow<List<CareReminder>> =
         (reminderRepository?.observeUpcoming(currentUserId) ?: flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
+
+    val allReminders: StateFlow<List<CareReminder>> =
+        (reminderRepository?.observeAllReminders(currentUserId) ?: flowOf(emptyList()))
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -248,6 +280,14 @@ class MainViewModel(
     private val _isTranslatingResult = MutableStateFlow(false)
     val isTranslatingResult: StateFlow<Boolean> = _isTranslatingResult.asStateFlow()
 
+    private val _nearbyUiState = MutableStateFlow(
+        NearbyPlacesUiState(
+            hasLocationPermission = nearbyLocator?.hasLocationPermission() ?: false,
+            isApproximateLocation = nearbyLocator?.isApproximateLocationOnly() ?: false
+        )
+    )
+    val nearbyUiState: StateFlow<NearbyPlacesUiState> = _nearbyUiState.asStateFlow()
+
     private val originalScanByKey = ConcurrentHashMap<String, Pair<ScanRecord, String>>()
     private val originalComparisonByKey = ConcurrentHashMap<String, Pair<String?, List<String>>>()
     private val translationCache = ConcurrentHashMap<String, TranslatedScanContent>()
@@ -265,6 +305,7 @@ class MainViewModel(
     private var translateActiveJob: Job? = null
     private var translateHistoryJob: Job? = null
     private var preloadNearbyJob: Job? = null
+    private var nearbySearchJob: Job? = null
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -332,6 +373,7 @@ class MainViewModel(
         translateActiveJob?.cancel()
         translateHistoryJob?.cancel()
         preloadNearbyJob?.cancel()
+        nearbySearchJob?.cancel()
         syncSignal.close()
         networkMonitor.unregister()
     }
@@ -351,6 +393,98 @@ class MainViewModel(
                 )
             }
         }
+    }
+
+    fun refreshLocationPermissionFlag() {
+        val locator = nearbyLocator ?: return
+        _nearbyUiState.value = _nearbyUiState.value.copy(
+            hasLocationPermission = locator.hasLocationPermission(),
+            isApproximateLocation = locator.isApproximateLocationOnly()
+        )
+    }
+
+    fun loadNearbyPlaces(language: AppLanguage = _currentLanguage.value, forceRefresh: Boolean = true) {
+        val locator = nearbyLocator ?: return
+        refreshLocationPermissionFlag()
+        if (!forceRefresh && _nearbyUiState.value.places.isNotEmpty()) return
+        nearbySearchJob?.cancel()
+        val radiusMeters = (_nearbyUiState.value.radiusKm * 1000).coerceIn(1_000, 25_000)
+        val cachedFallback = cachedNearbyAgro.value
+        _nearbyUiState.value = _nearbyUiState.value.copy(
+            isLoading = true,
+            errorMessage = null,
+            userLatitude = _nearbyUiState.value.userLatitude ?: cachedFallback?.latitude,
+            userLongitude = _nearbyUiState.value.userLongitude ?: cachedFallback?.longitude,
+            locationLabel = _nearbyUiState.value.locationLabel ?: cachedFallback?.locationLabel,
+            places = if (_nearbyUiState.value.places.isEmpty() && cachedFallback != null) {
+                cachedFallback.richPlacesList()
+            } else {
+                _nearbyUiState.value.places
+            }
+        )
+        nearbySearchJob = viewModelScope.launch {
+            try {
+                val farmHint = (farmsState.value as? UiState.Success)?.data?.firstOrNull()?.location
+                val result = locator.searchNearbyPlaces(
+                    radiusMeters = radiusMeters,
+                    farmLocationHint = farmHint,
+                    language = language,
+                    userId = currentUserId
+                )
+                val currentSelectedId = _nearbyUiState.value.selectedPlace?.id
+                _nearbyUiState.value = _nearbyUiState.value.copy(
+                    places = result.places,
+                    selectedPlace = currentSelectedId?.let { selId ->
+                        result.places.firstOrNull { it.id == selId }
+                    },
+                    userLatitude = result.latitude,
+                    userLongitude = result.longitude,
+                    locationLabel = result.locationLabel,
+                    isLoading = false,
+                    isApproximateLocation = result.isApproximateLocation,
+                    fromOfflineCache = result.fromOfflineCache,
+                    hasLocationPermission = locator.hasLocationPermission(),
+                    errorMessage = null
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _nearbyUiState.value = _nearbyUiState.value.copy(
+                    isLoading = false,
+                    errorMessage = e.localizedMessage ?: stringsFor(language).errorGeneric
+                )
+            }
+        }
+    }
+
+    fun refreshNearbyPlaces(language: AppLanguage = _currentLanguage.value) {
+        loadNearbyPlaces(language = language, forceRefresh = true)
+    }
+
+    fun setNearbyTypeFilter(type: PlaceType?) {
+        val current = _nearbyUiState.value
+        val nextFilter = if (current.selectedTypeFilter == type) null else type
+        val currentSelected = current.selectedPlace
+        val keepSelected = if (currentSelected != null && (nextFilter == null || currentSelected.type == nextFilter)) {
+            currentSelected
+        } else {
+            null
+        }
+        _nearbyUiState.value = current.copy(
+            selectedTypeFilter = nextFilter,
+            selectedPlace = keepSelected
+        )
+    }
+
+    fun setNearbyRadiusKm(radiusKm: Int, language: AppLanguage = _currentLanguage.value) {
+        val safeKm = radiusKm.coerceIn(1, 25)
+        if (_nearbyUiState.value.radiusKm == safeKm && _nearbyUiState.value.places.isNotEmpty()) return
+        _nearbyUiState.value = _nearbyUiState.value.copy(radiusKm = safeKm)
+        loadNearbyPlaces(language = language, forceRefresh = true)
+    }
+
+    fun selectNearbyPlace(place: NearbyPlace?) {
+        _nearbyUiState.value = _nearbyUiState.value.copy(selectedPlace = place)
     }
 
     fun selectHistoryScan(scan: ScanRecord?) {
@@ -1035,6 +1169,38 @@ class MainViewModel(
             ).fold(
                 onSuccess = {
                     _syncStatusMessage.value = strings.reminderScheduledMsg
+                    if (!networkMonitor.refresh()) {
+                        appContext?.let { OfflineSyncScheduler.enqueueConnectedSync(it) }
+                    }
+                },
+                onFailure = { e ->
+                    _actionError.value = e.localizedMessage ?: strings.errorGeneric
+                }
+            )
+        }
+    }
+
+    fun updateCareReminder(
+        reminderId: String,
+        triggerAtEpochMs: Long,
+        repeatRule: RepeatRule,
+        customIntervalDays: Int?,
+        note: String?,
+        language: AppLanguage
+    ) {
+        val repo = reminderRepository ?: return
+        val strings = stringsFor(language)
+        viewModelScope.launch {
+            repo.updateReminder(
+                userId = currentUserId,
+                reminderId = reminderId,
+                triggerAtEpochMs = triggerAtEpochMs,
+                repeatRule = repeatRule,
+                customIntervalDays = customIntervalDays,
+                note = note
+            ).fold(
+                onSuccess = {
+                    _syncStatusMessage.value = strings.reminderUpdatedMsg
                     if (!networkMonitor.refresh()) {
                         appContext?.let { OfflineSyncScheduler.enqueueConnectedSync(it) }
                     }

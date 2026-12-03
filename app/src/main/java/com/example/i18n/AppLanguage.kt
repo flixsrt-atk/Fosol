@@ -325,6 +325,63 @@ interface UiStrings {
     val themePickWallpaperBtn: String
     val themeExtractedSwatchesLabel: String
     val themeDoneBtn: String
+    // Reminder Bar, Alarm Setter & Reminder Hub
+    val reminderBarNoReminder: String
+    val reminderBarNextFmt: String
+    val reminderBarSetOrEdit: String
+    val reminderSetterHeader: String
+    val reminderSetterEditHeader: String
+    val reminderDateToday: String
+    val reminderDateTomorrow: String
+    val reminderDatePick: String
+    val reminderPreviousLabel: String
+    val reminderHubTitle: String
+    val reminderHubIconDesc: String
+    val reminderHubFilterUpcoming: String
+    val reminderHubFilterCompleted: String
+    val reminderHubFilterAll: String
+    val reminderHubEmptyCompleted: String
+    val reminderHubTapEditHint: String
+    val reminderHubViewScanBtn: String
+    val reminderHubEditBtn: String
+    val reminderCompletedBadge: String
+    val reminderUpdatedMsg: String
+    // Nearby Places & Google Maps
+    val nearbyScreenTitle: String
+    val nearbyTopBarContentDesc: String
+    val nearbyHomeCardTitle: String
+    val nearbyHomeCardSubtitle: String
+    val nearbyHomeCardCta: String
+    val nearbyViewAllMapBtn: String
+    val nearbyViewMapTab: String
+    val nearbyViewListTab: String
+    val nearbyRefreshContentDesc: String
+    val nearbyFilterAll: String
+    val nearbyFilterPesticide: String
+    val nearbyFilterSeed: String
+    val nearbyFilterKrishiOffice: String
+    val nearbyFilterMarket: String
+    val nearbyDistanceRadiusLabel: String
+    val nearbyDistanceKmFmt: String
+    val nearbyOpenGoogleMapsBtn: String
+    val nearbyNavigateBtn: String
+    val nearbyCallBtn: String
+    val nearbyAddressLabel: String
+    val nearbyPhoneLabel: String
+    val nearbyApproxLocationBanner: String
+    val nearbyPermissionRequiredTitle: String
+    val nearbyPermissionRequiredDesc: String
+    val nearbyAllowLocationBtn: String
+    val nearbyEmptyFilterTitle: String
+    val nearbyEmptyFilterDesc: String
+    val nearbyOfflineCacheNotice: String
+    val nearbyYouAreHere: String
+    val nearbyPlacesCountFmt: String
+    val nearbyZoomInDesc: String
+    val nearbyZoomOutDesc: String
+    val nearbyRecenterDesc: String
+    val nearbyViewOnMapsBtn: String
+    val nearbyLiveMapBadge: String
     // Generic
     val loading: String
     val errorGeneric: String
@@ -637,6 +694,61 @@ private object BanglaUiStrings : UiStrings {
     override val themePickWallpaperBtn = "ওয়ালপেপার / ছবি থেকে রঙ নিন"
     override val themeExtractedSwatchesLabel = "ছবি থেকে নেওয়া রঙ"
     override val themeDoneBtn = "সম্পন্ন"
+    override val reminderBarNoReminder = "কোনো রিমাইন্ডার নেই"
+    override val reminderBarNextFmt = "পরবর্তী: %s"
+    override val reminderBarSetOrEdit = "সেট / পরিবর্তন"
+    override val reminderSetterHeader = "যত্নের রিমাইন্ডার সেট করুন"
+    override val reminderSetterEditHeader = "রিমাইন্ডার সম্পাদনা করুন"
+    override val reminderDateToday = "আজ"
+    override val reminderDateTomorrow = "আগামীকাল"
+    override val reminderDatePick = "তারিখ বাছুন"
+    override val reminderPreviousLabel = "পূর্বের রিমাইন্ডার থেকে নিন"
+    override val reminderHubTitle = "রিমাইন্ডার হাব"
+    override val reminderHubIconDesc = "রিমাইন্ডার হাব খুলুন"
+    override val reminderHubFilterUpcoming = "আসন্ন"
+    override val reminderHubFilterCompleted = "সম্পন্ন"
+    override val reminderHubFilterAll = "সব"
+    override val reminderHubEmptyCompleted = "কোনো সম্পন্ন রিমাইন্ডার নেই"
+    override val reminderHubTapEditHint = "সম্পাদনা করতে ট্যাপ করুন • ডানে সম্পন্ন • বামে মুছুন"
+    override val reminderHubViewScanBtn = "স্ক্যান দেখুন"
+    override val reminderHubEditBtn = "সম্পাদনা"
+    override val reminderCompletedBadge = "সম্পন্ন"
+    override val reminderUpdatedMsg = "রিমাইন্ডার আপডেট হয়েছে।"
+    override val nearbyScreenTitle = "নিকটস্থ কৃষি সেবা"
+    override val nearbyTopBarContentDesc = "নিকটস্থ দোকান ও ম্যাপ"
+    override val nearbyHomeCardTitle = "নিকটস্থ দোকান ও কৃষি অফিস"
+    override val nearbyHomeCardSubtitle = "কীটনাশক, বীজ, বাজার ও কৃষি অফিস ম্যাপে দেখুন"
+    override val nearbyHomeCardCta = "ম্যাপ ও তালিকা দেখুন"
+    override val nearbyViewAllMapBtn = "ম্যাপে সব দেখুন"
+    override val nearbyViewMapTab = "ম্যাপ"
+    override val nearbyViewListTab = "তালিকা"
+    override val nearbyRefreshContentDesc = "রিফ্রেশ করুন"
+    override val nearbyFilterAll = "সব"
+    override val nearbyFilterPesticide = "কীটনাশক"
+    override val nearbyFilterSeed = "বীজ"
+    override val nearbyFilterKrishiOffice = "কৃষি অফিস"
+    override val nearbyFilterMarket = "বাজার"
+    override val nearbyDistanceRadiusLabel = "দূরত্ব:"
+    override val nearbyDistanceKmFmt = "%d কিমি"
+    override val nearbyOpenGoogleMapsBtn = "Google Maps-এ খুলুন"
+    override val nearbyNavigateBtn = "দিকনির্দেশনা"
+    override val nearbyCallBtn = "কল করুন"
+    override val nearbyAddressLabel = "ঠিকানা"
+    override val nearbyPhoneLabel = "ফোন"
+    override val nearbyApproxLocationBanner = "লোকেশন আনুমানিক — আরও সঠিক ফলের জন্য নিখুঁত GPS চালু করুন বা রিফ্রেশ করুন।"
+    override val nearbyPermissionRequiredTitle = "কাছের কৃষি সেবা খুঁজতে লোকেশন প্রয়োজন"
+    override val nearbyPermissionRequiredDesc = "আপনার এলাকার কীটনাশক, বীজের দোকান ও কৃষি অফিস দেখতে অনুমতি দিন।"
+    override val nearbyAllowLocationBtn = "লোকেশন অনুমতি দিন"
+    override val nearbyEmptyFilterTitle = "এই দূরত্বে কিছু পাওয়া যায়নি"
+    override val nearbyEmptyFilterDesc = "দূরত্ব বাড়িয়ে দেখুন বা Google Maps-এ সরাসরি খুঁজুন।"
+    override val nearbyOfflineCacheNotice = "সংরক্ষিত অফলাইন তালিকা দেখানো হচ্ছে।"
+    override val nearbyYouAreHere = "আপনার অবস্থান"
+    override val nearbyPlacesCountFmt = "%dটি স্থান"
+    override val nearbyZoomInDesc = "ম্যাপ বড় করুন"
+    override val nearbyZoomOutDesc = "ম্যাপ ছোট করুন"
+    override val nearbyRecenterDesc = "আমার অবস্থানে যান"
+    override val nearbyViewOnMapsBtn = "Google Maps-এ পিন"
+    override val nearbyLiveMapBadge = "ইন্টারঅ্যাক্টিভ ম্যাপ"
     override val loading = "লোড হচ্ছে..."
     override val errorGeneric = "সমস্যা হয়েছে। আবার চেষ্টা করুন।"
     override val cameraUnavailable = "ক্যামেরা পাওয়া যায়নি। গ্যালারি থেকে নিন।"
@@ -943,6 +1055,61 @@ private object EnglishUiStrings : UiStrings {
     override val themePickWallpaperBtn = "Pick Color from Wallpaper Image"
     override val themeExtractedSwatchesLabel = "Extracted Wallpaper Colors"
     override val themeDoneBtn = "Done"
+    override val reminderBarNoReminder = "No reminder set"
+    override val reminderBarNextFmt = "Next: %s"
+    override val reminderBarSetOrEdit = "Set / Edit"
+    override val reminderSetterHeader = "Set Care Reminder"
+    override val reminderSetterEditHeader = "Edit Care Reminder"
+    override val reminderDateToday = "Today"
+    override val reminderDateTomorrow = "Tomorrow"
+    override val reminderDatePick = "Pick date"
+    override val reminderPreviousLabel = "Previous reminders"
+    override val reminderHubTitle = "Reminder Hub"
+    override val reminderHubIconDesc = "Open Reminder Hub"
+    override val reminderHubFilterUpcoming = "Upcoming"
+    override val reminderHubFilterCompleted = "Completed"
+    override val reminderHubFilterAll = "All"
+    override val reminderHubEmptyCompleted = "No completed reminders yet"
+    override val reminderHubTapEditHint = "Tap to edit • Swipe right done • Swipe left delete"
+    override val reminderHubViewScanBtn = "View Scan"
+    override val reminderHubEditBtn = "Edit"
+    override val reminderCompletedBadge = "Completed"
+    override val reminderUpdatedMsg = "Reminder updated."
+    override val nearbyScreenTitle = "Nearby Agro Services"
+    override val nearbyTopBarContentDesc = "Nearby shops & map"
+    override val nearbyHomeCardTitle = "Nearby Agro Shops & Offices"
+    override val nearbyHomeCardSubtitle = "Find pesticide, seed stores, markets & agriculture offices"
+    override val nearbyHomeCardCta = "View Map & List"
+    override val nearbyViewAllMapBtn = "View all on Map"
+    override val nearbyViewMapTab = "Map"
+    override val nearbyViewListTab = "List"
+    override val nearbyRefreshContentDesc = "Refresh nearby places"
+    override val nearbyFilterAll = "All"
+    override val nearbyFilterPesticide = "Pesticide"
+    override val nearbyFilterSeed = "Seed"
+    override val nearbyFilterKrishiOffice = "Krishi Office"
+    override val nearbyFilterMarket = "Market"
+    override val nearbyDistanceRadiusLabel = "Radius:"
+    override val nearbyDistanceKmFmt = "%d km"
+    override val nearbyOpenGoogleMapsBtn = "Open in Google Maps"
+    override val nearbyNavigateBtn = "Navigate"
+    override val nearbyCallBtn = "Call"
+    override val nearbyAddressLabel = "Address"
+    override val nearbyPhoneLabel = "Phone"
+    override val nearbyApproxLocationBanner = "Location approximate — enable precise GPS or refresh for tighter results."
+    override val nearbyPermissionRequiredTitle = "Location access finds nearby agro shops"
+    override val nearbyPermissionRequiredDesc = "Allow location to locate nearby pesticide stores, seed shops, and Krishi offices."
+    override val nearbyAllowLocationBtn = "Allow Location"
+    override val nearbyEmptyFilterTitle = "No places found in this range"
+    override val nearbyEmptyFilterDesc = "Try increasing the distance radius or search directly in Google Maps."
+    override val nearbyOfflineCacheNotice = "Showing cached offline nearby places."
+    override val nearbyYouAreHere = "Your location"
+    override val nearbyPlacesCountFmt = "%d places"
+    override val nearbyZoomInDesc = "Zoom in map"
+    override val nearbyZoomOutDesc = "Zoom out map"
+    override val nearbyRecenterDesc = "Center on my location"
+    override val nearbyViewOnMapsBtn = "View on Maps"
+    override val nearbyLiveMapBadge = "Interactive Map"
     override val loading = "Loading..."
     override val errorGeneric = "Something went wrong. Please try again."
     override val cameraUnavailable = "Camera unavailable. Pick from Gallery."

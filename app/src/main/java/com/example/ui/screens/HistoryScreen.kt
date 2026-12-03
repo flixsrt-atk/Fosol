@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -60,6 +62,9 @@ import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appCardElevation
+import com.example.ui.theme.appFilterChipBorder
+import com.example.ui.theme.appFilterChipColors
+import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
@@ -91,6 +96,10 @@ fun HistoryScreen(
     onScheduleReminder: (ScanRecord, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
     onTakeFollowUpScan: (ScanRecord) -> Unit = {},
     activeRemindersByScanId: Map<String, CareReminder> = emptyMap(),
+    allReminders: List<CareReminder> = emptyList(),
+    onUpdateReminder: (String, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
+    onOpenReminderHub: () -> Unit = {},
+    onOpenNearby: () -> Unit = {},
     beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
     onSyncBeforeAfter: (ScanRecord?, ScanRecord?) -> Unit = { _, _ -> },
     onSelectAfterPhotoUri: (ScanRecord, Uri) -> Unit = { _, _ -> },
@@ -99,7 +108,7 @@ fun HistoryScreen(
 ) {
     var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     var deleteCandidateId by remember { mutableStateOf<String?>(null) }
-    var reminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
+    var reminderTargetPair by remember { mutableStateOf<Pair<ScanRecord, CareReminder?>?>(null) }
 
     val allScans = (scansState as? UiState.Success)?.data.orEmpty()
     val resolvedFollowUpForSelected = selectedScan?.let { sel ->
@@ -125,19 +134,45 @@ fun HistoryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Text(
-                    text = strings.historyTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.historyTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    TextButton(
+                        onClick = onOpenReminderHub,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("history_open_reminder_hub_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Bell,
+                            contentDescription = strings.reminderHubIconDesc,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.historyFilterReminders,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             }
 
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
+                        val allSelected = selectedFilter == HistoryFilter.ALL
                         FilterChip(
-                            selected = selectedFilter == HistoryFilter.ALL,
+                            selected = allSelected,
                             onClick = { selectedFilter = HistoryFilter.ALL },
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(allSelected),
                             label = {
                                 Text(
                                     text = strings.historyFilterAll,
@@ -153,9 +188,12 @@ fun HistoryScreen(
                             HealthStatus.MILD -> HistoryFilter.MILD
                             HealthStatus.SEVERE -> HistoryFilter.SEVERE
                         }
+                        val statusSelected = selectedFilter == targetFilter
                         FilterChip(
-                            selected = selectedFilter == targetFilter,
+                            selected = statusSelected,
                             onClick = { selectedFilter = targetFilter },
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(statusSelected),
                             label = {
                                 Text(
                                     text = status.label(strings),
@@ -166,9 +204,12 @@ fun HistoryScreen(
                         )
                     }
                     item {
+                        val remindersSelected = selectedFilter == HistoryFilter.WITH_REMINDERS
                         FilterChip(
-                            selected = selectedFilter == HistoryFilter.WITH_REMINDERS,
+                            selected = remindersSelected,
                             onClick = { selectedFilter = HistoryFilter.WITH_REMINDERS },
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(remindersSelected),
                             label = {
                                 Text(
                                     text = strings.historyFilterReminders,
@@ -218,7 +259,7 @@ fun HistoryScreen(
                     if (filtered.isEmpty()) {
                         item {
                             Card(
-                                shape = RoundedCornerShape(26.dp),
+                                shape = RoundedCornerShape(24.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = appCardBorder(),
                                 elevation = appCardElevation(),
@@ -227,15 +268,15 @@ fun HistoryScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(26.dp),
+                                        .padding(24.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .size(80.dp)
                                             .clip(RoundedCornerShape(22.dp))
-                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -248,6 +289,7 @@ fun HistoryScreen(
                                     Text(
                                         text = strings.historyEmptyTitle,
                                         style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
@@ -259,6 +301,7 @@ fun HistoryScreen(
                                     Button(
                                         onClick = onStartScan,
                                         shape = RoundedCornerShape(18.dp),
+                                        colors = appPrimaryButtonColors(),
                                         modifier = Modifier
                                             .height(56.dp)
                                             .testTag("history_start_scan_button")
@@ -273,11 +316,14 @@ fun HistoryScreen(
                         }
                     } else {
                         items(filtered, key = { it.id.ifBlank { it.hashCode().toString() } }) { scan ->
+                            val scanActiveReminder = activeRemindersByScanId[scan.id]
                             RecentScanCard(
                                 scan = scan,
                                 strings = strings,
                                 language = language,
-                                activeReminder = activeRemindersByScanId[scan.id],
+                                activeReminder = scanActiveReminder,
+                                showReminderBar = true,
+                                onReminderBarClick = { reminderTargetPair = scan to scanActiveReminder },
                                 onClick = { onSelectScan(scan) }
                             )
                         }
@@ -292,7 +338,6 @@ fun HistoryScreen(
         ModalBottomSheet(
             onDismissRequest = { onSelectScan(null) },
             sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
@@ -326,6 +371,7 @@ fun HistoryScreen(
 
                 val followUpScan = resolvedFollowUpForSelected
 
+                val selectedActiveReminder = activeRemindersByScanId[selectedScan.id]
                 DiagnosisDetailContent(
                     scan = selectedScan,
                     strings = strings,
@@ -338,7 +384,7 @@ fun HistoryScreen(
                     onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(selectedScan, uri) },
                     onRemoveAfterPhoto = { onRemoveAfterPhoto(selectedScan) },
                     onSetReminderClick = {
-                        reminderTargetScan = selectedScan
+                        reminderTargetPair = selectedScan to selectedActiveReminder
                     },
                     onMarkTreatmentStarted = { onMarkTreatmentStarted(selectedScan) },
                     onTakeFollowUpScan = {
@@ -349,7 +395,15 @@ fun HistoryScreen(
                         onSelectScan(followUp)
                     },
                     cachedNearbyAgro = cachedNearbyAgro,
-                    isTranslating = isTranslating
+                    isTranslating = isTranslating,
+                    activeReminder = selectedActiveReminder,
+                    onReminderBarClick = {
+                        reminderTargetPair = selectedScan to selectedActiveReminder
+                    },
+                    onViewAllNearbyMapClick = {
+                        onSelectScan(null)
+                        onOpenNearby()
+                    }
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
@@ -357,17 +411,24 @@ fun HistoryScreen(
         }
     }
 
-    val reminderScan = reminderTargetScan
-    if (reminderScan != null) {
+    val reminderPair = reminderTargetPair
+    if (reminderPair != null) {
+        val (reminderScan, existingReminder) = reminderPair
         SetCareReminderDialog(
             scan = reminderScan,
             strings = strings,
             language = language,
             isOnline = isOnline,
-            onDismiss = { reminderTargetScan = null },
+            existingReminder = existingReminder,
+            previousReminders = allReminders,
+            onDismiss = { reminderTargetPair = null },
             onConfirm = { triggerAtMs, repeatRule, customDays, note ->
-                onScheduleReminder(reminderScan, triggerAtMs, repeatRule, customDays, note)
-                reminderTargetScan = null
+                if (existingReminder != null) {
+                    onUpdateReminder(existingReminder.id, triggerAtMs, repeatRule, customDays, note)
+                } else {
+                    onScheduleReminder(reminderScan, triggerAtMs, repeatRule, customDays, note)
+                }
+                reminderTargetPair = null
             }
         )
     }
@@ -375,8 +436,22 @@ fun HistoryScreen(
     if (deleteCandidateId != null) {
         AlertDialog(
             onDismissRequest = { deleteCandidateId = null },
-            title = { Text(strings.historyDeleteConfirmTitle) },
-            text = { Text(strings.historyDeleteConfirmBody) },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            title = {
+                Text(
+                    text = strings.historyDeleteConfirmTitle,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = strings.historyDeleteConfirmBody,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {

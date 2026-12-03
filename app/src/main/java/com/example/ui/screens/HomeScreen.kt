@@ -62,13 +62,14 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.HealthStatusBadge
 import com.example.ui.components.HomeCareRemindersCard
+import com.example.ui.components.ReminderBar
 import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.LocalUseDarkTheme
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appCardElevation
+import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.heroGradientColors
 import com.example.ui.theme.statusMildColors
 import com.example.ui.viewmodel.UiState
@@ -97,6 +98,8 @@ fun HomeScreen(
     onOpenReminderScan: (String) -> Unit = {},
     onRequestExactAlarmPermission: () -> Unit = {},
     onAddReminderClick: () -> Unit = {},
+    onOpenNearby: () -> Unit = {},
+    onOpenReminderHub: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val farms = (farmsState as? UiState.Success)?.data.orEmpty()
@@ -132,11 +135,11 @@ fun HomeScreen(
                 }
             }
 
-            // Signature Split Sage / Wallpaper-Matched Hero Action Card (Reference UI)
+            // Crisp Split Hero Action Card
             item {
                 val heroColors = heroGradientColors(MaterialTheme.colorScheme.primary)
                 Card(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(26.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = appCardBorder(accent = true),
                     elevation = appCardElevation(),
@@ -152,12 +155,12 @@ fun HomeScreen(
                             val h = size.height
                             drawCircle(
                                 color = Color(0x28FFFFFF),
-                                radius = h * 0.42f,
+                                radius = h * 0.44f,
                                 center = Offset(w * 0.89f, h * 0.14f)
                             )
                             drawCircle(
                                 color = Color(0x1EFFFFFF),
-                                radius = h * 0.28f,
+                                radius = h * 0.30f,
                                 center = Offset(w * 0.89f, h * 0.14f),
                                 style = Stroke(width = 2.5f)
                             )
@@ -180,9 +183,9 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    color = Color(0x33FFFFFF),
+                                    color = Color(0x36FFFFFF),
                                     shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.42f))
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -206,7 +209,7 @@ fun HomeScreen(
                                 Surface(
                                     color = Color(0x2EFFFFFF),
                                     shape = CircleShape,
-                                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.4f)),
+                                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.42f)),
                                     modifier = Modifier.size(46.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -221,7 +224,7 @@ fun HomeScreen(
                             }
                             Surface(
                                 color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(topStart = 32.dp),
+                                shape = RoundedCornerShape(topStart = 28.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -247,10 +250,7 @@ fun HomeScreen(
                                     Button(
                                         onClick = { onStartScan(CropType.AUTO) },
                                         shape = RoundedCornerShape(16.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
-                                        ),
+                                        colors = appPrimaryButtonColors(),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(54.dp)
@@ -317,6 +317,82 @@ fun HomeScreen(
                 )
             }
 
+            // Dedicated Nearby Agro Services Entry Card
+            item {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = appCardBorder(accent = true),
+                    elevation = appCardElevation(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenNearby)
+                        .testTag("home_nearby_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.MapPin,
+                                contentDescription = strings.nearbyTopBarContentDesc,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = strings.nearbyHomeCardTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = strings.nearbyHomeCardSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = onOpenNearby,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = appPrimaryButtonColors(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .testTag("home_nearby_button")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Map,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.nearbyHomeCardCta,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
             // Quick Crop Selector
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -326,28 +402,27 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(CropType.farmCropEntries) { crop ->
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = appCardBorder(),
-                                tonalElevation = 0.dp,
-                                shadowElevation = if (LocalUseDarkTheme.current) 1.dp else 2.dp,
+                                shadowElevation = 1.dp,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(18.dp))
                                     .clickable { onStartScan(crop) }
                                     .testTag("quick_crop_${crop.wireName.lowercase()}")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(42.dp)
+                                            .size(34.dp)
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.primaryContainer),
                                         contentAlignment = Alignment.Center
@@ -356,12 +431,12 @@ fun HomeScreen(
                                             imageVector = cropIconFor(crop),
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(22.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                     Text(
                                         text = crop.label(strings),
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
@@ -406,10 +481,8 @@ fun HomeScreen(
             if (scans.isEmpty()) {
                 item {
                     Card(
-                        shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = appCardBorder(),
                         elevation = appCardElevation(),
                         modifier = Modifier.fillMaxWidth()
@@ -423,7 +496,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .size(64.dp)
                                     .clip(RoundedCornerShape(18.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -439,7 +512,8 @@ fun HomeScreen(
                             ) {
                                 Text(
                                     text = strings.homeNoRecentTitle,
-                                    style = MaterialTheme.typography.titleMedium
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = strings.homeNoRecentDesc,
@@ -472,11 +546,11 @@ private fun HomeStatCard(
     label: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Card(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = appCardBorder(),
-        tonalElevation = 0.dp,
+        elevation = appCardElevation(),
         modifier = modifier
     ) {
         Column(
@@ -518,7 +592,9 @@ fun RecentScanCard(
     language: AppLanguage,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    activeReminder: CareReminder? = null
+    activeReminder: CareReminder? = null,
+    showReminderBar: Boolean = false,
+    onReminderBarClick: (() -> Unit)? = null
 ) {
     val thumbBitmap by produceState(
         initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
@@ -529,18 +605,18 @@ fun RecentScanCard(
         }
     }
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = appCardBorder(),
         elevation = appCardElevation(),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .testTag("scan_card_${scan.id}")
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -577,6 +653,15 @@ fun RecentScanCard(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 HealthStatusBadge(status = scan.statusEnum(), strings = strings)
+            }
+            if (showReminderBar && onReminderBarClick != null) {
+                ReminderBar(
+                    scanId = scan.id,
+                    activeReminder = activeReminder,
+                    strings = strings,
+                    language = language,
+                    onClick = onReminderBarClick
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

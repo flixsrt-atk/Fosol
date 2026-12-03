@@ -3,15 +3,12 @@ package com.example.ui.components
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,19 +18,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,14 +49,15 @@ import com.example.data.repository.ThemeBrightnessMode
 import com.example.data.repository.ThemeColorMode
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.ForestEmerald
 import com.example.ui.theme.LocalUseDarkTheme
 import com.example.ui.theme.appCardBorder
+import com.example.ui.theme.appOutlinedButtonBorder
+import com.example.ui.theme.appOutlinedButtonColors
+import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.extractDominantPaletteFromUri
 import com.example.ui.theme.readSystemWallpaperPalette
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThemePickerDialog(
     currentPreference: AppThemePreference,
@@ -74,7 +69,6 @@ fun ThemePickerDialog(
     val scope = rememberCoroutineScope()
     val useDark = LocalUseDarkTheme.current
     val systemPalette = remember(context, useDark) { readSystemWallpaperPalette(context, isDark = useDark) }
-    var extractedSwatches by remember { mutableStateOf<List<Int>>(emptyList()) }
     var isExtractingImage by remember { mutableStateOf(false) }
 
     val pickWallpaperLauncher = rememberLauncherForActivityResult(
@@ -86,7 +80,6 @@ fun ThemePickerDialog(
                 val palette = extractDominantPaletteFromUri(context, uri)
                 isExtractingImage = false
                 if (palette != null) {
-                    extractedSwatches = palette.swatchesArgb
                     onSelectPreference(
                         currentPreference.copy(
                             mode = ThemeColorMode.CUSTOM_COLOR,
@@ -100,8 +93,10 @@ fun ThemePickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(26.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -125,6 +120,7 @@ fun ThemePickerDialog(
                     Text(
                         text = strings.themeDialogTitle,
                         style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -203,7 +199,7 @@ fun ThemePickerDialog(
                 ThemeOptionRowCard(
                     title = strings.themeModeSageTitle,
                     subtitle = strings.themeModeSageDesc,
-                    swatchesArgb = listOf(ForestEmerald.toArgb(), 0xFF4F7B6C.toInt()),
+                    icon = AppIcons.Sprout,
                     selected = currentPreference.mode == ThemeColorMode.SAGE_DEFAULT,
                     onClick = {
                         onSelectPreference(
@@ -221,7 +217,7 @@ fun ThemePickerDialog(
                     } else {
                         strings.themeModeSystemWallpaperEmpty
                     },
-                    swatchesArgb = systemPalette?.swatchesArgb ?: listOf(MaterialTheme.colorScheme.primary.toArgb()),
+                    icon = AppIcons.Palette,
                     selected = currentPreference.mode == ThemeColorMode.SYSTEM_WALLPAPER,
                     onClick = {
                         onSelectPreference(
@@ -243,7 +239,8 @@ fun ThemePickerDialog(
                     },
                     enabled = !isExtractingImage,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
+                    colors = appOutlinedButtonColors(),
+                    border = appOutlinedButtonBorder(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 50.dp)
@@ -268,48 +265,13 @@ fun ThemePickerDialog(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-
-                if (extractedSwatches.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = strings.themeExtractedSwatchesLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            extractedSwatches.forEachIndexed { idx, argb ->
-                                SwatchCircleButton(
-                                    argb = argb,
-                                    selected = currentPreference.mode == ThemeColorMode.CUSTOM_COLOR &&
-                                        currentPreference.customSeedArgb == argb,
-                                    onClick = {
-                                        onSelectPreference(
-                                            currentPreference.copy(
-                                                mode = ThemeColorMode.CUSTOM_COLOR,
-                                                customSeedArgb = argb
-                                            )
-                                        )
-                                    },
-                                    tag = "theme_extracted_swatch_$idx"
-                                )
-                            }
-                        }
-                    }
-                }
             }
         },
         confirmButton = {
             Button(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
+                colors = appPrimaryButtonColors(),
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("theme_dialog_done_button")
@@ -348,7 +310,7 @@ private fun BrightnessOptionChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -361,7 +323,7 @@ private fun BrightnessOptionChip(
 private fun ThemeOptionRowCard(
     title: String,
     subtitle: String,
-    swatchesArgb: List<Int>,
+    icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
     tag: String
@@ -369,7 +331,7 @@ private fun ThemeOptionRowCard(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
@@ -385,16 +347,27 @@ private fun ThemeOptionRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                swatchesArgb.take(3).forEach { argb ->
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(Color(argb))
-                            .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surface
                     )
-                }
+                    .border(
+                        width = 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        shape = RoundedCornerShape(11.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -403,61 +376,21 @@ private fun ThemeOptionRowCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (selected) {
                 Icon(
                     imageVector = AppIcons.CheckCircle,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SwatchCircleButton(
-    argb: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-    tag: String
-) {
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .testTag(tag),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(Color(argb))
-                .border(
-                    width = if (selected) 3.dp else 1.5.dp,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
                 )
             }
         }

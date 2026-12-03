@@ -48,6 +48,9 @@ class ReminderRepository(
     fun observeUpcoming(userId: String): Flow<List<CareReminder>> =
         dao.observeUpcoming(userId).map { list -> list.map { it.toDomain() } }
 
+    fun observeAllReminders(userId: String): Flow<List<CareReminder>> =
+        dao.observeAllForUser(userId).map { list -> list.map { it.toDomain() } }
+
     suspend fun getById(reminderId: String): CareReminderEntity? = dao.getById(reminderId)
 
     suspend fun scheduleReminderForScan(
@@ -101,6 +104,53 @@ class ReminderRepository(
             throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Failed to schedule care reminder", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateReminder(
+        userId: String,
+        reminderId: String,
+        triggerAtEpochMs: Long,
+        repeatRule: RepeatRule,
+        customIntervalDays: Int?,
+        note: String?
+    ): Result<CareReminder> {
+        return try {
+            val existing = dao.getById(reminderId)
+                ?: return Result.failure(IllegalArgumentException("Reminder not found."))
+            if (existing.userId != userId) {
+                return Result.failure(IllegalStateException("Reminder belongs to another user."))
+            }
+            val nowMs = System.currentTimeMillis()
+            val safeCustom = if (repeatRule == RepeatRule.CUSTOM) {
+                (customIntervalDays ?: 2).coerceIn(1, 90)
+            } else {
+                null
+            }
+            val cleanNote = note?.trim()?.takeIf { it.isNotBlank() }?.take(300)
+            val updated = existing.copy(
+                triggerAtEpochMs = triggerAtEpochMs.coerceAtLeast(nowMs + 60_000L),
+                repeatRule = repeatRule.wireName,
+                customIntervalDays = safeCustom,
+                note = cleanNote,
+                status = ReminderStatus.PENDING.wireName,
+                completedAtEpochMs = null,
+                updatedAtEpochMs = nowMs,
+                pendingCloudSync = true
+            )
+            notificationHelper.cancelCareReminderNotification(reminderId)
+            dao.upsert(updated)
+            alarmScheduler.scheduleReminder(updated)
+
+            if (isOnlineProvider() && auth.currentUser?.uid == userId) {
+                pushSingleEntity(updated)
+            }
+            Result.success(updated.toDomain())
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update care reminder", e)
             Result.failure(e)
         }
     }
