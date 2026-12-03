@@ -704,7 +704,7 @@ fun RecentScanCard(
                     }
                 }
             }
-            if (activeReminder != null) {
+            if (!showReminderBar && activeReminder != null) {
                 val reminderColors = statusMildColors()
                 val triggerLabel = remember(activeReminder.triggerAtEpochMs, language) {
                     formatTimestamp(Date(activeReminder.triggerAtEpochMs), language)

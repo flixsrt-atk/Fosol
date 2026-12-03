@@ -662,51 +662,53 @@ private fun AuthenticatedShell(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 0.dp
                         ) {
-                            tabs.forEach { tab ->
-                                val selected = currentRoute == tab.route
-                                val longPressModifier = if (tab.route == ROUTE_HISTORY) {
-                                    Modifier.pointerInput(tab.route) {
-                                        val timeoutMs = viewConfiguration.longPressTimeoutMillis
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown(
-                                                requireUnconsumed = false,
-                                                pass = PointerEventPass.Initial
-                                            )
-                                            val downTime = System.currentTimeMillis()
-                                            var stillDown = true
-                                            var longPressed = false
-                                            while (stillDown) {
-                                                val remaining = (timeoutMs - (System.currentTimeMillis() - downTime))
-                                                    .coerceAtLeast(1L)
-                                                val event = withTimeoutOrNull(remaining) {
-                                                    awaitPointerEvent(pass = PointerEventPass.Initial)
-                                                }
-                                                if (event == null) {
-                                                    longPressed = true
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    showReminderHub = true
-                                                    break
-                                                }
-                                                val change = event.changes.firstOrNull { it.id == down.id }
-                                                if (change == null ||
-                                                    !change.pressed ||
-                                                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-                                                ) {
-                                                    stillDown = false
-                                                }
+                            fun longPressModifierFor(route: String): Modifier = if (route == ROUTE_HISTORY) {
+                                Modifier.pointerInput(route) {
+                                    val timeoutMs = viewConfiguration.longPressTimeoutMillis
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(
+                                            requireUnconsumed = false,
+                                            pass = PointerEventPass.Initial
+                                        )
+                                        val downTime = System.currentTimeMillis()
+                                        var stillDown = true
+                                        var longPressed = false
+                                        while (stillDown) {
+                                            val remaining = (timeoutMs - (System.currentTimeMillis() - downTime))
+                                                .coerceAtLeast(1L)
+                                            val event = withTimeoutOrNull(remaining) {
+                                                awaitPointerEvent(pass = PointerEventPass.Initial)
                                             }
-                                            if (longPressed) {
-                                                while (true) {
-                                                    val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                                    ev.changes.forEach { it.consume() }
-                                                    if (ev.changes.none { it.pressed }) break
-                                                }
+                                            if (event == null) {
+                                                longPressed = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                showReminderHub = true
+                                                break
+                                            }
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                            if (change == null ||
+                                                !change.pressed ||
+                                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                                            ) {
+                                                stillDown = false
+                                            }
+                                        }
+                                        if (longPressed) {
+                                            while (true) {
+                                                val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                                ev.changes.forEach { it.consume() }
+                                                if (ev.changes.none { it.pressed }) break
                                             }
                                         }
                                     }
-                                } else {
-                                    Modifier
                                 }
+                            } else {
+                                Modifier
+                            }
+
+                            tabs.forEach { tab ->
+                                val selected = currentRoute == tab.route
+                                val longPressModifier = longPressModifierFor(tab.route)
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { navigateTab(tab.route) },
@@ -767,6 +769,49 @@ private fun AuthenticatedShell(
                             Spacer(modifier = Modifier.weight(1f))
                             tabs.forEach { tab ->
                                 val selected = currentRoute == tab.route
+                                val railLongPress = if (tab.route == ROUTE_HISTORY) {
+                                    Modifier.pointerInput(tab.route) {
+                                        val timeoutMs = viewConfiguration.longPressTimeoutMillis
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(
+                                                requireUnconsumed = false,
+                                                pass = PointerEventPass.Initial
+                                            )
+                                            val downTime = System.currentTimeMillis()
+                                            var stillDown = true
+                                            var longPressed = false
+                                            while (stillDown) {
+                                                val remaining = (timeoutMs - (System.currentTimeMillis() - downTime))
+                                                    .coerceAtLeast(1L)
+                                                val event = withTimeoutOrNull(remaining) {
+                                                    awaitPointerEvent(pass = PointerEventPass.Initial)
+                                                }
+                                                if (event == null) {
+                                                    longPressed = true
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    showReminderHub = true
+                                                    break
+                                                }
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null ||
+                                                    !change.pressed ||
+                                                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                                                ) {
+                                                    stillDown = false
+                                                }
+                                            }
+                                            if (longPressed) {
+                                                while (true) {
+                                                    val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                                    ev.changes.forEach { it.consume() }
+                                                    if (ev.changes.none { it.pressed }) break
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                }
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { navigateTab(tab.route) },
@@ -791,7 +836,7 @@ private fun AuthenticatedShell(
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
-                                    modifier = Modifier.testTag(tab.tag)
+                                    modifier = railLongPress.testTag(tab.tag)
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
