@@ -924,5 +924,24 @@ object AppIcons {
             }
         }
     }
-}
 
+    val MoreVert: ImageVector by lazy {
+        linearIcon("MoreVert") { s ->
+            strokePath(s, strokeWidth = 2.4f) {
+                moveTo(12f, 5.5f); verticalLineTo(5.6f)
+                moveTo(12f, 12f); verticalLineTo(12.1f)
+                moveTo(12f, 18.5f); verticalLineTo(18.6f)
+            }
+        }
+    }
+
+    val Check: ImageVector by lazy {
+        linearIcon("Check") { s ->
+            strokePath(s, strokeWidth = 2.3f) {
+                moveTo(5f, 12.5f)
+                lineTo(9.5f, 17f)
+                lineTo(19f, 7.5f)
+            }
+        }
+    }
+}

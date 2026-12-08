@@ -1532,15 +1532,21 @@ fun HomeCareRemindersCard(
     canScheduleExactAlarms: Boolean,
     strings: UiStrings,
     language: AppLanguage,
-    onDone: (String) -> Unit,
-    onSnooze: (String) -> Unit,
-    onDelete: (String) -> Unit,
-    onOpenScan: (String) -> Unit,
-    onRequestExactAlarmPermission: () -> Unit,
+    onDone: (String) -> Unit = {},
+    onSnooze: (String) -> Unit = {},
+    onDelete: (String) -> Unit = {},
+    onOpenScan: (String) -> Unit = {},
+    onRequestExactAlarmPermission: () -> Unit = {},
     onAddReminderClick: () -> Unit = {},
+    onOpenReminderHub: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val nowMs = remember(reminders) { System.currentTimeMillis() }
+    val activeUpcoming = remember(reminders) {
+        reminders
+            .filter { it.statusEnum() != ReminderStatus.DONE }
+            .sortedBy { it.triggerAtEpochMs }
+    }
     val mildColors = statusMildColors()
 
     Card(
@@ -1579,6 +1585,8 @@ fun HomeCareRemindersCard(
                     text = strings.homeRemindersTitle,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedButton(
@@ -1596,16 +1604,17 @@ fun HomeCareRemindersCard(
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = strings.homeRemindersAddBtn,
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }
 
-            if (!canScheduleExactAlarms && reminders.isNotEmpty()) {
+            if (!canScheduleExactAlarms && activeUpcoming.isNotEmpty()) {
                 Surface(
                     color = mildColors.container,
                     shape = RoundedCornerShape(14.dp),
@@ -1643,7 +1652,7 @@ fun HomeCareRemindersCard(
                 }
             }
 
-            if (reminders.isEmpty()) {
+            if (activeUpcoming.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1668,16 +1677,13 @@ fun HomeCareRemindersCard(
                     }
                 }
             } else {
-                reminders.take(5).forEach { reminder ->
+                activeUpcoming.forEach { reminder ->
                     HomeCareReminderRow(
                         reminder = reminder,
                         isDueNow = reminder.triggerAtEpochMs <= nowMs,
                         strings = strings,
                         language = language,
-                        onDone = { onDone(reminder.id) },
-                        onSnooze = { onSnooze(reminder.id) },
-                        onDelete = { onDelete(reminder.id) },
-                        onOpenScan = { onOpenScan(reminder.scanId) }
+                        onOpenReminderHub = onOpenReminderHub
                     )
                 }
             }
@@ -1692,10 +1698,7 @@ private fun HomeCareReminderRow(
     isDueNow: Boolean,
     strings: UiStrings,
     language: AppLanguage,
-    onDone: () -> Unit,
-    onSnooze: () -> Unit,
-    onDelete: () -> Unit,
-    onOpenScan: () -> Unit
+    onOpenReminderHub: () -> Unit
 ) {
     val thumbBitmap by produceState(
         initialValue = ScanImageCodec.getCachedBitmap(reminder.imageThumbBase64),
@@ -1709,8 +1712,8 @@ private fun HomeCareReminderRow(
 
     val isSnoozed = reminder.statusEnum() == ReminderStatus.SNOOZED
     val repeatRule = reminder.repeatEnum()
-    val timeText = remember(reminder.triggerAtEpochMs, language) {
-        formatTimestamp(Date(reminder.triggerAtEpochMs), language)
+    val timeText = remember(reminder.triggerAtEpochMs, strings, language) {
+        formatRelativeDateTime(reminder.triggerAtEpochMs, strings, language)
     }
 
     Surface(
@@ -1719,164 +1722,107 @@ private fun HomeCareReminderRow(
         border = appCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onOpenScan)
+            .clickable(onClick = onOpenReminderHub)
             .testTag("reminder_row_${reminder.id}")
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                val bmp = thumbBitmap
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = reminder.cropDisplayName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(14.dp))
+            val bmp = thumbBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = reminder.cropDisplayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Bell,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
                     )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Bell,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
                 }
+            }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "${reminder.cropDisplayName} • ${reminder.diseaseName}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "${reminder.cropDisplayName} • ${reminder.diseaseName}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = timeText,
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlusJakartaFontFamily),
+                        color = if (isDueNow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = timeText,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isDueNow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                    )
-                    if (!reminder.note.isNullOrBlank()) {
-                        Text(
-                            text = reminder.note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                }
+                if (repeatRule != RepeatRule.ONCE || isDueNow || isSnoozed) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (repeatRule != RepeatRule.ONCE) {
+                            ReminderBadgePill(
+                                text = repeatRule.label(strings, reminder.customIntervalDays?.toInt()),
+                                bg = MaterialTheme.colorScheme.primaryContainer,
+                                fg = MaterialTheme.colorScheme.onPrimaryContainer,
+                                icon = AppIcons.Repeat
+                            )
+                        }
+                        if (isDueNow) {
+                            val severeColors = statusSevereColors()
+                            ReminderBadgePill(
+                                text = strings.reminderDueNowBadge,
+                                bg = severeColors.container,
+                                fg = severeColors.content
+                            )
+                        } else if (isSnoozed) {
+                            val mildColors = statusMildColors()
+                            ReminderBadgePill(
+                                text = strings.reminderSnoozedBadge,
+                                bg = mildColors.container,
+                                fg = mildColors.content
+                            )
+                        }
                     }
                 }
-
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("reminder_delete_${reminder.id}")
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Trash,
-                        contentDescription = strings.delete,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (isDueNow) {
-                    val severeColors = statusSevereColors()
-                    ReminderBadgePill(
-                        text = strings.reminderDueNowBadge,
-                        bg = severeColors.container,
-                        fg = severeColors.content
-                    )
-                } else if (isSnoozed) {
-                    val mildColors = statusMildColors()
-                    ReminderBadgePill(
-                        text = strings.reminderSnoozedBadge,
-                        bg = mildColors.container,
-                        fg = mildColors.content
-                    )
-                }
-                if (repeatRule != RepeatRule.ONCE) {
-                    ReminderBadgePill(
-                        text = repeatRule.label(strings, reminder.customIntervalDays?.toInt()),
-                        bg = MaterialTheme.colorScheme.primaryContainer,
-                        fg = MaterialTheme.colorScheme.onPrimaryContainer,
-                        icon = AppIcons.Repeat
-                    )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Button(
-                    onClick = onDone,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = appPrimaryButtonColors(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("reminder_done_${reminder.id}")
-                ) {
-                    Icon(
-                        imageVector = AppIcons.CheckCircle,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = strings.reminderActionDone,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-                OutlinedButton(
-                    onClick = onSnooze,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = appOutlinedButtonColors(),
-                    border = appOutlinedButtonBorder(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("reminder_snooze_${reminder.id}")
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Snooze,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = strings.reminderActionSnooze,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
+            Icon(
+                imageVector = AppIcons.ArrowRight,
+                contentDescription = strings.reminderHubIconDesc,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

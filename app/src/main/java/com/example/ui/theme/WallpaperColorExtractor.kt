@@ -8,12 +8,12 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
+import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -26,162 +26,178 @@ data class ExtractedWallpaperPalette(
     val fromSystemWallpaper: Boolean
 )
 
-fun normalizeAccentForLightTheme(argb: Int): Int {
-    val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(argb, hsl)
-    if (hsl[1] > 0.05f) {
-        hsl[1] = hsl[1].coerceIn(0.28f, 0.72f)
-    }
-    hsl[2] = hsl[2].coerceIn(0.24f, 0.36f)
+private val NeutralDarkOnColor = InkDark
+private val NeutralLightOnColor = Color.White
+
+private fun contrastRatioBetween(foregroundArgb: Int, backgroundArgb: Int): Double {
+    val l1 = ColorUtils.calculateLuminance(foregroundArgb)
+    val l2 = ColorUtils.calculateLuminance(backgroundArgb)
+    val lighter = max(l1, l2)
+    val darker = min(l1, l2)
+    return (lighter + 0.05) / (darker + 0.05)
+}
+
+private fun bestOnColor(backgroundArgb: Int): Color {
+    val whiteContrast = contrastRatioBetween(android.graphics.Color.WHITE, backgroundArgb)
+    val darkContrast = contrastRatioBetween(NeutralDarkOnColor.toArgb(), backgroundArgb)
+    return if (whiteContrast >= darkContrast) NeutralLightOnColor else NeutralDarkOnColor
+}
+
+private fun enforceOnColorContrastLight(hsl: FloatArray): Pair<Int, Color> {
     var candidate = ColorUtils.HSLToColor(hsl)
     var steps = 0
-    while (ColorUtils.calculateLuminance(candidate) > 0.168 && hsl[2] > 0.16f && steps < 10) {
-        hsl[2] = (hsl[2] - 0.025f).coerceAtLeast(0.16f)
+    while (steps < 12) {
+        val onColor = bestOnColor(candidate)
+        if (contrastRatioBetween(onColor.toArgb(), candidate) >= 4.55) {
+            return candidate to onColor
+        }
+        hsl[2] = (hsl[2] - 0.025f).coerceAtLeast(0.14f)
         candidate = ColorUtils.HSLToColor(hsl)
         steps++
     }
-    return candidate
+    return candidate to bestOnColor(candidate)
+}
+
+private fun enforceOnColorContrastDark(hsl: FloatArray): Pair<Int, Color> {
+    var candidate = ColorUtils.HSLToColor(hsl)
+    var steps = 0
+    while (steps < 12) {
+        val onColor = bestOnColor(candidate)
+        if (contrastRatioBetween(onColor.toArgb(), candidate) >= 4.55) {
+            return candidate to onColor
+        }
+        hsl[2] = (hsl[2] + 0.025f).coerceAtMost(0.86f)
+        candidate = ColorUtils.HSLToColor(hsl)
+        steps++
+    }
+    return candidate to bestOnColor(candidate)
+}
+
+private fun ensureContainerContrast(containerArgb: Int, preferredLightContainer: Boolean): Color {
+    val whiteContrast = contrastRatioBetween(android.graphics.Color.WHITE, containerArgb)
+    val darkContrast = contrastRatioBetween(NeutralDarkOnColor.toArgb(), containerArgb)
+    val best = if (preferredLightContainer) {
+        if (darkContrast >= 4.55 || darkContrast >= whiteContrast) NeutralDarkOnColor else NeutralLightOnColor
+    } else {
+        val brightInk = Color(0xFFF1F7F3)
+        val brightContrast = contrastRatioBetween(brightInk.toArgb(), containerArgb)
+        if (brightContrast >= 4.55) brightInk else bestOnColor(containerArgb)
+    }
+    return best
+}
+
+fun normalizeAccentForLightTheme(argb: Int): Int {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(argb, hsl)
+    hsl[1] = hsl[1].coerceIn(0.30f, 0.70f)
+    hsl[2] = 0.29f
+    return enforceOnColorContrastLight(hsl).first
 }
 
 fun heroGradientColors(primary: Color): List<Color> {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(primary.toArgb(), hsl)
-    val startL = 0.29f
-    val endL = 0.21f
-    val sat = if (hsl[1] < 0.08f) hsl[1] else hsl[1].coerceIn(0.30f, 0.65f)
-    val start = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], sat, startL)))
-    val end = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], sat, endL)))
-    return listOf(start, end)
+    val sat = hsl[1].coerceIn(0.30f, 0.65f)
+    val startHsl = floatArrayOf(hsl[0], sat, 0.29f)
+    var startArgb = ColorUtils.HSLToColor(startHsl)
+    var guard = 0
+    while (contrastRatioBetween(android.graphics.Color.WHITE, startArgb) < 4.55 && startHsl[2] > 0.14f && guard < 10) {
+        startHsl[2] = (startHsl[2] - 0.025f).coerceAtLeast(0.14f)
+        startArgb = ColorUtils.HSLToColor(startHsl)
+        guard++
+    }
+    val endHsl = floatArrayOf(hsl[0], sat, (startHsl[2] - 0.08f).coerceAtLeast(0.12f))
+    val endArgb = ColorUtils.HSLToColor(endHsl)
+    return listOf(Color(startArgb), Color(endArgb))
 }
 
-fun readSystemWallpaperPalette(context: Context, isDark: Boolean = false): ExtractedWallpaperPalette? {
-    val collected = mutableListOf<Int>()
+/**
+ * Reads the system wallpaper seed without storage permissions or bitmap decoding.
+ * Primary source (API 27+): WallpaperManager.getWallpaperColors(FLAG_SYSTEM).primaryColor.
+ * Fallback (API 31+): dynamicLightColorScheme(context).primary.
+ */
+fun readSystemWallpaperSeedArgb(context: Context): Int? {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-        runCatching {
+        val managerSeed = runCatching {
             val wm = WallpaperManager.getInstance(context)
-            val wpColors = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-                ?: wm.getWallpaperColors(WallpaperManager.FLAG_LOCK)
-            if (wpColors != null) {
-                collected.add(normalizeAccentForLightTheme(wpColors.primaryColor.toArgb()))
-                wpColors.secondaryColor?.let {
-                    collected.add(normalizeAccentForLightTheme(it.toArgb()))
-                }
-                wpColors.tertiaryColor?.let {
-                    collected.add(normalizeAccentForLightTheme(it.toArgb()))
-                }
-            }
-        }
+            wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)?.primaryColor?.toArgb()
+        }.getOrNull()
+        if (managerSeed != null) return managerSeed
     }
-
-    if (collected.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        runCatching {
-            val dynamic = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            collected.add(normalizeAccentForLightTheme(dynamic.primary.toArgb()))
-            collected.add(normalizeAccentForLightTheme(dynamic.secondary.toArgb()))
-            collected.add(normalizeAccentForLightTheme(dynamic.tertiary.toArgb()))
-        }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val dynamicSeed = runCatching {
+            dynamicLightColorScheme(context).primary.toArgb()
+        }.getOrNull()
+        if (dynamicSeed != null) return dynamicSeed
     }
-
-    val distinct = deduplicateSwatches(collected)
-    if (distinct.isEmpty()) return null
-    return ExtractedWallpaperPalette(
-        primaryArgb = distinct.first(),
-        swatchesArgb = distinct,
-        fromSystemWallpaper = true
-    )
+    return null
 }
 
-suspend fun extractDominantPaletteFromUri(
+suspend fun extractSeedFromUri(
     context: Context,
     uri: Uri
-): ExtractedWallpaperPalette? = withContext(Dispatchers.IO) {
-    runCatching {
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, boundsOpts)
-        }
-        val maxSide = max(boundsOpts.outWidth, boundsOpts.outHeight)
-        var sampleSize = 1
-        if (maxSide > 160) {
-            while (maxSide / (sampleSize * 2) >= 120) {
-                sampleSize *= 2
+): Int? {
+    val bitmap = withContext(Dispatchers.IO) {
+        runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
             }
+            val maxSide = max(boundsOpts.outWidth, boundsOpts.outHeight)
+            var sampleSize = 1
+            if (maxSide > 160) {
+                while (maxSide / (sampleSize * 2) >= 120) {
+                    sampleSize *= 2
+                }
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        }.getOrNull()
+    } ?: return null
+
+    return try {
+        withContext(Dispatchers.Default) {
+            extractSeedFromBitmap(bitmap)
         }
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: return@runCatching null
-        try {
-            extractDominantPaletteFromBitmap(bitmap)
-        } finally {
-            bitmap.recycle()
-        }
-    }.getOrNull()
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+fun extractSeedFromBitmap(bitmap: Bitmap): Int? {
+    if (bitmap.width <= 0 || bitmap.height <= 0) return null
+    val palette = Palette.from(bitmap).generate()
+    return palette.vibrantSwatch?.rgb
+        ?: palette.dominantSwatch?.rgb
+        ?: palette.mutedSwatch?.rgb
+        ?: palette.swatches.maxByOrNull { it.population }?.rgb
 }
 
 fun extractDominantPaletteFromBitmap(bitmap: Bitmap): ExtractedWallpaperPalette {
-    val w = bitmap.width.coerceAtLeast(1)
-    val h = bitmap.height.coerceAtLeast(1)
-    val stepX = max(1, w / 48)
-    val stepY = max(1, h / 48)
-
-    val numHueBins = 24
-    val neutralBin = numHueBins
-    val totalBins = numHueBins + 1
-
-    val binWeights = DoubleArray(totalBins)
-    val binR = DoubleArray(totalBins)
-    val binG = DoubleArray(totalBins)
-    val binB = DoubleArray(totalBins)
-    val hsl = FloatArray(3)
-
-    for (y in 0 until h step stepY) {
-        for (x in 0 until w step stepX) {
-            val px = bitmap.getPixel(x, y)
-            if (android.graphics.Color.alpha(px) < 128) continue
-            ColorUtils.colorToHSL(px, hsl)
-            val sat = hsl[1]
-            val lum = hsl[2]
-            val lumWeight = when {
-                lum < 0.08f || lum > 0.93f -> 0.15
-                else -> 1.0
-            }
-            val weight = if (sat < 0.12f) {
-                0.20 * lumWeight
-            } else {
-                (0.45 + sat * 2.4) * lumWeight
-            }
-            val bin = if (sat < 0.12f) {
-                neutralBin
-            } else {
-                ((hsl[0] / 360f) * numHueBins).toInt().coerceIn(0, numHueBins - 1)
-            }
-            binWeights[bin] += weight
-            binR[bin] += android.graphics.Color.red(px) * weight
-            binG[bin] += android.graphics.Color.green(px) * weight
-            binB[bin] += android.graphics.Color.blue(px) * weight
-        }
+    if (bitmap.width <= 0 || bitmap.height <= 0) {
+        val fallback = ForestEmerald.toArgb()
+        return ExtractedWallpaperPalette(fallback, listOf(fallback), fromSystemWallpaper = false)
     }
+    val palette = Palette.from(bitmap).generate()
+    val candidates = buildList {
+        palette.vibrantSwatch?.rgb?.let(::add)
+        palette.dominantSwatch?.rgb?.let(::add)
+        palette.darkVibrantSwatch?.rgb?.let(::add)
+        palette.lightVibrantSwatch?.rgb?.let(::add)
+        palette.mutedSwatch?.rgb?.let(::add)
+        palette.swatches.sortedByDescending { it.population }.forEach { add(it.rgb) }
+    }.map(::normalizeAccentForLightTheme)
 
-    val rankedCandidates = (0 until totalBins)
-        .filter { binWeights[it] > 0.0 }
-        .sortedByDescending { binWeights[it] }
-        .map { bin ->
-            val wt = binWeights[bin]
-            val r = (binR[bin] / wt).toInt().coerceIn(0, 255)
-            val g = (binG[bin] / wt).toInt().coerceIn(0, 255)
-            val b = (binB[bin] / wt).toInt().coerceIn(0, 255)
-            normalizeAccentForLightTheme(android.graphics.Color.rgb(r, g, b))
-        }
-
-    val swatches = deduplicateSwatches(rankedCandidates, limit = 5)
-    val primary = swatches.firstOrNull() ?: ForestEmerald.toArgb()
+    val distinct = deduplicateSwatches(candidates, limit = 5)
+    val finalSwatches = if (distinct.isEmpty()) listOf(ForestEmerald.toArgb()) else distinct
     return ExtractedWallpaperPalette(
-        primaryArgb = primary,
-        swatchesArgb = if (swatches.isEmpty()) listOf(primary) else swatches,
+        primaryArgb = finalSwatches.first(),
+        swatchesArgb = finalSwatches,
         fromSystemWallpaper = false
     )
 }
@@ -208,53 +224,76 @@ private fun deduplicateSwatches(colors: List<Int>, limit: Int = 5): List<Int> {
 }
 
 fun buildLightColorSchemeFromSeed(seedArgb: Int): ColorScheme {
-    val primaryArgb = normalizeAccentForLightTheme(seedArgb)
+    val rawHsl = FloatArray(3)
+    ColorUtils.colorToHSL(seedArgb, rawHsl)
+    val hue = rawHsl[0]
+    val sat = rawHsl[1].coerceIn(0.30f, 0.70f)
+
+    val (primaryArgb, onPrimaryColor) = enforceOnColorContrastLight(floatArrayOf(hue, sat, 0.29f))
     val primaryColor = Color(primaryArgb)
-    val onPrimaryColor = if (ColorUtils.calculateLuminance(primaryArgb) > 0.25) InkDark else Color.White
 
-    val baseHsl = FloatArray(3)
-    ColorUtils.colorToHSL(primaryArgb, baseHsl)
+    val primaryContainerArgb = ColorUtils.HSLToColor(
+        floatArrayOf(hue, (sat * 0.48f).coerceIn(0.18f, 0.38f), 0.90f)
+    )
+    val primaryContainer = Color(primaryContainerArgb)
+    val onPrimaryContainer = ensureContainerContrast(primaryContainerArgb, preferredLightContainer = true)
 
-    val containerHsl = floatArrayOf(baseHsl[0], (baseHsl[1] * 0.50f).coerceIn(0.14f, 0.40f), 0.91f)
-    val primaryContainer = Color(ColorUtils.HSLToColor(containerHsl))
-    val onPrimaryContainer = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], (baseHsl[1] * 0.55f).coerceIn(0.12f, 0.45f), 0.10f)))
+    val secondaryHue = (hue + 30f) % 360f
+    val (secondaryArgb, onSecondaryColor) = enforceOnColorContrastLight(
+        floatArrayOf(secondaryHue, (sat * 0.75f).coerceIn(0.28f, 0.60f), 0.29f)
+    )
+    val secondaryContainerArgb = ColorUtils.HSLToColor(
+        floatArrayOf(secondaryHue, (sat * 0.44f).coerceIn(0.16f, 0.36f), 0.90f)
+    )
+    val onSecondaryContainer = ensureContainerContrast(secondaryContainerArgb, preferredLightContainer = true)
 
-    val tertiaryHue = (baseHsl[0] - 28f + 360f) % 360f
-    val tertiary = Color(ColorUtils.HSLToColor(floatArrayOf(tertiaryHue, (baseHsl[1] * 0.72f).coerceIn(0.18f, 0.50f), 0.31f)))
-    val tertiaryContainer = Color(ColorUtils.HSLToColor(floatArrayOf(tertiaryHue, (baseHsl[1] * 0.42f).coerceIn(0.12f, 0.36f), 0.91f)))
+    val tertiaryHue = (hue + 60f) % 360f
+    val (tertiaryArgb, onTertiaryColor) = enforceOnColorContrastLight(
+        floatArrayOf(tertiaryHue, (sat * 0.72f).coerceIn(0.24f, 0.58f), 0.29f)
+    )
+    val tertiaryContainerArgb = ColorUtils.HSLToColor(
+        floatArrayOf(tertiaryHue, (sat * 0.44f).coerceIn(0.16f, 0.36f), 0.90f)
+    )
+    val onTertiaryContainer = ensureContainerContrast(tertiaryContainerArgb, preferredLightContainer = true)
 
-    val warmCanvasBase = 0xFFF8FAF7.toInt()
-    val warmBorderBase = 0xFFC2D4C5.toInt()
     val whiteArgb = android.graphics.Color.WHITE
-    val background = Color(ColorUtils.blendARGB(warmCanvasBase, primaryArgb, 0.015f))
-    val surfaceLow = Color(ColorUtils.blendARGB(whiteArgb, primaryArgb, 0.055f))
-    val surfaceVariant = Color(ColorUtils.blendARGB(whiteArgb, primaryArgb, 0.088f))
-    val surfaceHigh = Color(ColorUtils.blendARGB(whiteArgb, primaryArgb, 0.125f))
-    val outline = Color(ColorUtils.blendARGB(warmBorderBase, primaryArgb, 0.22f))
+    val background = Color(ColorUtils.blendARGB(0xFFF8FAF7.toInt(), primaryArgb, 0.025f))
+    val surfaceLow = Color(ColorUtils.blendARGB(whiteArgb, primaryArgb, 0.045f))
+    val surfaceContainer = Color(ColorUtils.blendARGB(whiteArgb, primaryArgb, 0.075f))
+    val surfaceHigh = Color(ColorUtils.blendARGB(whiteArgb, primaryArgb, 0.105f))
+    val surfaceHighest = Color(ColorUtils.blendARGB(whiteArgb, primaryArgb, 0.135f))
+    val outline = Color(ColorUtils.blendARGB(0xFFC2D4C5.toInt(), primaryArgb, 0.24f))
+    val inverseSurface = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (sat * 0.18f).coerceIn(0.06f, 0.14f), 0.14f)))
+    val inversePrimary = Color(enforceOnColorContrastDark(floatArrayOf(hue, sat, 0.72f)).first)
 
     return lightColorScheme(
         primary = primaryColor,
         onPrimary = onPrimaryColor,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
-        secondary = HarvestAmber,
-        onSecondary = Color.White,
-        secondaryContainer = WarmGoldContainer,
-        onSecondaryContainer = DeepAmber,
-        tertiary = tertiary,
-        onTertiary = Color.White,
-        tertiaryContainer = tertiaryContainer,
-        onTertiaryContainer = onPrimaryContainer,
+        inversePrimary = inversePrimary,
+        secondary = Color(secondaryArgb),
+        onSecondary = onSecondaryColor,
+        secondaryContainer = Color(secondaryContainerArgb),
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = Color(tertiaryArgb),
+        onTertiary = onTertiaryColor,
+        tertiaryContainer = Color(tertiaryContainerArgb),
+        onTertiaryContainer = onTertiaryContainer,
         background = background,
         onBackground = InkDark,
         surface = PureCard,
         onSurface = InkDark,
-        surfaceVariant = surfaceVariant,
+        surfaceVariant = surfaceContainer,
         onSurfaceVariant = InkMuted,
+        surfaceTint = primaryColor,
+        inverseSurface = inverseSurface,
+        inverseOnSurface = Color(0xFFF5FAF6),
         surfaceContainerLowest = PureCard,
         surfaceContainerLow = surfaceLow,
-        surfaceContainer = surfaceVariant,
+        surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceHigh,
+        surfaceContainerHighest = surfaceHighest,
         outline = outline,
         outlineVariant = outline,
         error = StatusSevereFg,
@@ -265,49 +304,75 @@ fun buildLightColorSchemeFromSeed(seedArgb: Int): ColorScheme {
 }
 
 fun buildDarkColorSchemeFromSeed(seedArgb: Int): ColorScheme {
-    val baseHsl = FloatArray(3)
-    ColorUtils.colorToHSL(normalizeAccentForLightTheme(seedArgb), baseHsl)
+    val rawHsl = FloatArray(3)
+    ColorUtils.colorToHSL(seedArgb, rawHsl)
+    val hue = rawHsl[0]
+    val sat = rawHsl[1].coerceIn(0.30f, 0.70f)
 
-    val sat = baseHsl[1].coerceIn(0.32f, 0.68f)
-    val darkPrimary = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], sat, 0.68f)))
-    val darkOnPrimary = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], sat, 0.10f)))
-    val darkPrimaryContainer = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], (sat * 0.65f).coerceIn(0.18f, 0.45f), 0.14f)))
+    val (darkPrimaryArgb, darkOnPrimary) = enforceOnColorContrastDark(floatArrayOf(hue, sat, 0.72f))
+    val darkPrimary = Color(darkPrimaryArgb)
+    val darkPrimaryContainerArgb = ColorUtils.HSLToColor(
+        floatArrayOf(hue, (sat * 0.62f).coerceIn(0.24f, 0.44f), 0.16f)
+    )
+    val darkPrimaryContainer = Color(darkPrimaryContainerArgb)
+    val darkOnPrimaryContainer = ensureContainerContrast(darkPrimaryContainerArgb, preferredLightContainer = false)
 
-    val tertiaryHue = (baseHsl[0] - 28f + 360f) % 360f
-    val darkTertiary = Color(ColorUtils.HSLToColor(floatArrayOf(tertiaryHue, (sat * 0.62f).coerceIn(0.16f, 0.44f), 0.68f)))
-    val darkTertiaryContainer = Color(ColorUtils.HSLToColor(floatArrayOf(tertiaryHue, (sat * 0.45f).coerceIn(0.12f, 0.34f), 0.16f)))
+    val secondaryHue = (hue + 30f) % 360f
+    val (darkSecondaryArgb, darkOnSecondary) = enforceOnColorContrastDark(
+        floatArrayOf(secondaryHue, (sat * 0.72f).coerceIn(0.26f, 0.58f), 0.72f)
+    )
+    val darkSecondaryContainerArgb = ColorUtils.HSLToColor(
+        floatArrayOf(secondaryHue, (sat * 0.50f).coerceIn(0.20f, 0.36f), 0.17f)
+    )
+    val darkOnSecondaryContainer = ensureContainerContrast(darkSecondaryContainerArgb, preferredLightContainer = false)
+
+    val tertiaryHue = (hue + 60f) % 360f
+    val (darkTertiaryArgb, darkOnTertiary) = enforceOnColorContrastDark(
+        floatArrayOf(tertiaryHue, (sat * 0.68f).coerceIn(0.24f, 0.54f), 0.72f)
+    )
+    val darkTertiaryContainerArgb = ColorUtils.HSLToColor(
+        floatArrayOf(tertiaryHue, (sat * 0.46f).coerceIn(0.18f, 0.34f), 0.17f)
+    )
+    val darkOnTertiaryContainer = ensureContainerContrast(darkTertiaryContainerArgb, preferredLightContainer = false)
 
     val surfaceSat = (sat * 0.24f).coerceIn(0.08f, 0.18f)
-    val canvas = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], surfaceSat, 0.055f)))
-    val surface = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], surfaceSat, 0.098f)))
-    val surfaceLow = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], (surfaceSat * 1.05f), 0.128f)))
-    val surfaceVariant = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], surfaceSat, 0.158f)))
-    val surfaceHigh = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], surfaceSat, 0.195f)))
-    val outline = Color(ColorUtils.HSLToColor(floatArrayOf(baseHsl[0], (surfaceSat * 1.15f).coerceIn(0.10f, 0.22f), 0.26f)))
+    val canvas = Color(ColorUtils.HSLToColor(floatArrayOf(hue, surfaceSat, 0.055f)))
+    val surface = Color(ColorUtils.HSLToColor(floatArrayOf(hue, surfaceSat, 0.098f)))
+    val surfaceLow = Color(ColorUtils.HSLToColor(floatArrayOf(hue, surfaceSat, 0.125f)))
+    val surfaceContainer = Color(ColorUtils.HSLToColor(floatArrayOf(hue, surfaceSat, 0.155f)))
+    val surfaceHigh = Color(ColorUtils.HSLToColor(floatArrayOf(hue, surfaceSat, 0.185f)))
+    val surfaceHighest = Color(ColorUtils.HSLToColor(floatArrayOf(hue, surfaceSat, 0.215f)))
+    val outline = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (surfaceSat * 1.15f).coerceIn(0.12f, 0.22f), 0.265f)))
+    val inversePrimary = Color(enforceOnColorContrastLight(floatArrayOf(hue, sat, 0.29f)).first)
 
     return darkColorScheme(
         primary = darkPrimary,
         onPrimary = darkOnPrimary,
         primaryContainer = darkPrimaryContainer,
-        onPrimaryContainer = DarkOnPrimaryContainer,
-        secondary = DarkSecondary,
-        onSecondary = DarkOnSecondary,
-        secondaryContainer = DarkSecondaryContainer,
-        onSecondaryContainer = DarkOnSecondaryContainer,
-        tertiary = darkTertiary,
-        onTertiary = Color(0xFF061B16),
-        tertiaryContainer = darkTertiaryContainer,
-        onTertiaryContainer = Color(0xFFEAF7F2),
+        onPrimaryContainer = darkOnPrimaryContainer,
+        inversePrimary = inversePrimary,
+        secondary = Color(darkSecondaryArgb),
+        onSecondary = darkOnSecondary,
+        secondaryContainer = Color(darkSecondaryContainerArgb),
+        onSecondaryContainer = darkOnSecondaryContainer,
+        tertiary = Color(darkTertiaryArgb),
+        onTertiary = darkOnTertiary,
+        tertiaryContainer = Color(darkTertiaryContainerArgb),
+        onTertiaryContainer = darkOnTertiaryContainer,
         background = canvas,
         onBackground = DarkInk,
         surface = surface,
         onSurface = DarkInk,
-        surfaceVariant = surfaceVariant,
+        surfaceVariant = surfaceContainer,
         onSurfaceVariant = DarkInkMuted,
+        surfaceTint = darkPrimary,
+        inverseSurface = Color(0xFFE6EFE7),
+        inverseOnSurface = InkDark,
         surfaceContainerLowest = canvas,
         surfaceContainerLow = surfaceLow,
-        surfaceContainer = surfaceVariant,
+        surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceHigh,
+        surfaceContainerHighest = surfaceHighest,
         outline = outline,
         outlineVariant = outline,
         error = StatusSevereDarkFg,

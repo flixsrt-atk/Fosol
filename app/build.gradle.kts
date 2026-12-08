@@ -134,6 +134,7 @@ dependencies {
   // implementation(libs.play.services.maps)
   // implementation(libs.maps.compose)
   implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.androidx.palette.ktx)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

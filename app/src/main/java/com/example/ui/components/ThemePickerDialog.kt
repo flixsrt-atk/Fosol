@@ -1,14 +1,22 @@
 package com.example.ui.components
 
+import android.app.WallpaperManager
+import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -25,10 +35,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,60 +46,138 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.repository.AppThemePreference
+import com.example.data.repository.ColorSource
 import com.example.data.repository.ThemeBrightnessMode
-import com.example.data.repository.ThemeColorMode
+import com.example.data.repository.ThemePreset
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.LocalUseDarkTheme
+import com.example.ui.theme.ForestEmerald
 import com.example.ui.theme.appCardBorder
-import com.example.ui.theme.appOutlinedButtonBorder
-import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
-import com.example.ui.theme.extractDominantPaletteFromUri
-import com.example.ui.theme.readSystemWallpaperPalette
+import com.example.ui.theme.extractSeedFromUri
+import com.example.ui.theme.readSystemWallpaperSeedArgb
 import kotlinx.coroutines.launch
 
+private data class PaletteOptionItem(
+    val source: ColorSource,
+    val label: String,
+    val swatchColor: Color,
+    val tag: String
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThemePickerDialog(
     currentPreference: AppThemePreference,
     strings: UiStrings,
     onSelectPreference: (AppThemePreference) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    wallpaperSeedProvider: (Context) -> Int? = ::readSystemWallpaperSeedArgb
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val useDark = LocalUseDarkTheme.current
-    val systemPalette = remember(context, useDark) { readSystemWallpaperPalette(context, isDark = useDark) }
+    val providedWallpaperSeed = wallpaperSeedProvider(context)
+    var wallpaperSeed by remember(providedWallpaperSeed) {
+        mutableStateOf(providedWallpaperSeed)
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+        DisposableEffect(context, wallpaperSeedProvider) {
+            val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+            val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
+                if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+                    wallpaperSeed = colors?.primaryColor?.toArgb()
+                        ?: wallpaperSeedProvider(context)
+                }
+            }
+            if (wm != null) {
+                runCatching {
+                    wm.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+                }
+            }
+            onDispose {
+                if (wm != null) {
+                    runCatching { wm.removeOnColorsChangedListener(listener) }
+                }
+            }
+        }
+    }
+
     var isExtractingImage by remember { mutableStateOf(false) }
 
-    val pickWallpaperLauncher = rememberLauncherForActivityResult(
+    val pickPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             isExtractingImage = true
             scope.launch {
-                val palette = extractDominantPaletteFromUri(context, uri)
+                val seed = extractSeedFromUri(context, uri)
                 isExtractingImage = false
-                if (palette != null) {
+                if (seed != null) {
                     onSelectPreference(
-                        currentPreference.copy(
-                            mode = ThemeColorMode.CUSTOM_COLOR,
-                            customSeedArgb = palette.primaryArgb
-                        )
+                        currentPreference.copy(colorSource = ColorSource.Photo(seed))
                     )
                 }
             }
         }
     }
+
+    val paletteOptions = remember(strings) {
+        listOf(
+            PaletteOptionItem(
+                source = ColorSource.Botanical,
+                label = strings.themePresetBotanical,
+                swatchColor = ForestEmerald,
+                tag = "theme_swatch_botanical"
+            ),
+            PaletteOptionItem(
+                source = ColorSource.Preset(ThemePreset.OCEAN),
+                label = strings.themePresetOcean,
+                swatchColor = Color(ThemePreset.OCEAN.seedArgb),
+                tag = "theme_swatch_ocean"
+            ),
+            PaletteOptionItem(
+                source = ColorSource.Preset(ThemePreset.AMBER),
+                label = strings.themePresetAmber,
+                swatchColor = Color(ThemePreset.AMBER.seedArgb),
+                tag = "theme_swatch_amber"
+            ),
+            PaletteOptionItem(
+                source = ColorSource.Preset(ThemePreset.BERRY),
+                label = strings.themePresetBerry,
+                swatchColor = Color(ThemePreset.BERRY.seedArgb),
+                tag = "theme_swatch_berry"
+            ),
+            PaletteOptionItem(
+                source = ColorSource.Preset(ThemePreset.VIOLET),
+                label = strings.themePresetViolet,
+                swatchColor = Color(ThemePreset.VIOLET.seedArgb),
+                tag = "theme_swatch_violet"
+            ),
+            PaletteOptionItem(
+                source = ColorSource.Preset(ThemePreset.SLATE),
+                label = strings.themePresetSlate,
+                swatchColor = Color(ThemePreset.SLATE.seedArgb),
+                tag = "theme_swatch_slate"
+            )
+        )
+    }
+
+    val photoSeed = (currentPreference.colorSource as? ColorSource.Photo)?.seedArgb
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -136,7 +224,7 @@ fun ThemePickerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Appearance Brightness Selector: Auto / Light / Dark
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -195,76 +283,77 @@ fun ThemePickerDialog(
                     }
                 }
 
-                // Option 1: Botanical Sage (Default)
-                ThemeOptionRowCard(
-                    title = strings.themeModeSageTitle,
-                    subtitle = strings.themeModeSageDesc,
-                    icon = AppIcons.Sprout,
-                    selected = currentPreference.mode == ThemeColorMode.SAGE_DEFAULT,
-                    onClick = {
-                        onSelectPreference(
-                            currentPreference.copy(mode = ThemeColorMode.SAGE_DEFAULT, customSeedArgb = null)
-                        )
-                    },
-                    tag = "theme_mode_sage"
-                )
+                // 6-Swatch Botanical + Preset Color Palette
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.themeColorPaletteLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        paletteOptions.forEach { option ->
+                            val isSelected = currentPreference.colorSource == option.source
+                            PaletteSwatchOption(
+                                label = option.label,
+                                swatchColor = option.swatchColor,
+                                selected = isSelected,
+                                onClick = {
+                                    onSelectPreference(currentPreference.copy(colorSource = option.source))
+                                },
+                                tag = option.tag
+                            )
+                        }
+                    }
+                }
 
-                // Option 2: System / Device Wallpaper Auto Color
+                // Wallpaper colors (auto)
+                val wallpaperAvailable = wallpaperSeed != null
+                val wallpaperSelected = currentPreference.colorSource == ColorSource.SystemWallpaper
                 ThemeOptionRowCard(
                     title = strings.themeModeSystemWallpaperTitle,
-                    subtitle = if (systemPalette != null) {
+                    subtitle = if (wallpaperAvailable) {
                         strings.themeModeSystemWallpaperDesc
                     } else {
                         strings.themeModeSystemWallpaperEmpty
                     },
                     icon = AppIcons.Palette,
-                    selected = currentPreference.mode == ThemeColorMode.SYSTEM_WALLPAPER,
+                    selected = wallpaperSelected && wallpaperAvailable,
+                    enabled = wallpaperAvailable,
+                    colorDotArgb = wallpaperSeed,
+                    colorDotTag = "theme_mode_system_wallpaper_color_dot",
                     onClick = {
-                        onSelectPreference(
-                            currentPreference.copy(
-                                mode = ThemeColorMode.SYSTEM_WALLPAPER,
-                                customSeedArgb = systemPalette?.primaryArgb
+                        if (wallpaperAvailable) {
+                            onSelectPreference(
+                                currentPreference.copy(colorSource = ColorSource.SystemWallpaper)
                             )
-                        )
+                        }
                     },
                     tag = "theme_mode_system_wallpaper"
                 )
 
-                // Option 3: Pick Any Wallpaper or Photo via Zero-Permission Photo Picker
-                OutlinedButton(
+                // Take colors from a photo
+                val photoSelected = photoSeed != null
+                ThemeOptionRowCard(
+                    title = strings.themePickPhotoTitle,
+                    subtitle = strings.themePickPhotoDesc,
+                    icon = AppIcons.Gallery,
+                    selected = photoSelected,
+                    enabled = !isExtractingImage,
+                    isLoading = isExtractingImage,
+                    colorDotArgb = photoSeed,
+                    colorDotTag = "theme_photo_color_dot",
                     onClick = {
-                        pickWallpaperLauncher.launch(
+                        pickPhotoLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    enabled = !isExtractingImage,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = appOutlinedButtonColors(),
-                    border = appOutlinedButtonBorder(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .testTag("theme_pick_wallpaper_image")
-                ) {
-                    if (isExtractingImage) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = AppIcons.Gallery,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = strings.themePickWallpaperBtn,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                    tag = "theme_pick_wallpaper_image"
+                )
             }
         },
         confirmButton = {
@@ -287,6 +376,71 @@ fun ThemePickerDialog(
 }
 
 @Composable
+private fun PaletteSwatchOption(
+    label: String,
+    swatchColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    tag: String
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .width(74.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer
+                else Color.Transparent
+            )
+            .border(
+                width = if (selected) 1.4.dp else 0.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.RadioButton
+            )
+            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .testTag(tag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(swatchColor)
+                .border(
+                    width = if (selected) 2.2.dp else 1.2.dp,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline,
+                    shape = CircleShape
+                )
+        ) {
+            if (selected) {
+                val checkTint = if (swatchColor.luminance() > 0.45f) Color(0xFF111713) else Color.White
+                Icon(
+                    imageVector = AppIcons.Check,
+                    contentDescription = label,
+                    tint = checkTint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun BrightnessOptionChip(
     label: String,
     selected: Boolean,
@@ -297,16 +451,31 @@ private fun BrightnessOptionChip(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        border = if (selected) BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = modifier
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.RadioButton
+            )
             .testTag(tag)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
         ) {
+            if (selected) {
+                Icon(
+                    imageVector = AppIcons.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
@@ -325,6 +494,10 @@ private fun ThemeOptionRowCard(
     subtitle: String,
     icon: ImageVector,
     selected: Boolean,
+    enabled: Boolean = true,
+    isLoading: Boolean = false,
+    colorDotArgb: Int? = null,
+    colorDotTag: String = "",
     onClick: () -> Unit,
     tag: String
 ) {
@@ -335,11 +508,21 @@ private fun ThemeOptionRowCard(
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
-        border = appCardBorder(accent = selected),
+        border = if (selected) {
+            BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            appCardBorder()
+        },
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.56f)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                onClick = onClick,
+                role = Role.RadioButton
+            )
             .testTag(tag)
     ) {
         Row(
@@ -349,29 +532,36 @@ private fun ThemeOptionRowCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(11.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(
                         if (selected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surface
                     )
                     .border(
-                        width = 1.dp,
+                        width = 1.1.dp,
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                        shape = RoundedCornerShape(11.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = title,
@@ -385,13 +575,31 @@ private fun ThemeOptionRowCard(
                     color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (selected) {
-                Icon(
-                    imageVector = AppIcons.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp)
+            if (colorDotArgb != null) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color(colorDotArgb))
+                        .border(1.2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        .then(if (colorDotTag.isNotEmpty()) Modifier.testTag(colorDotTag) else Modifier)
                 )
+            }
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
     }

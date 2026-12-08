@@ -259,6 +259,9 @@ interface UiStrings {
     val beforeAfterOfflineCompareHint: String
     val beforeAfterNoOriginalHint: String
     val beforeAfterLoadError: String
+    val beforeAfterPickScanHint: String
+    val beforeAfterEmptyHint: String
+    val beforeAfterEmptyCta: String
     val takeFollowUpScanBtn: String
     val noFollowUpYetDesc: String
     val followUpBannerTitle: String
@@ -309,6 +312,11 @@ interface UiStrings {
     val reminderNotifChannelDesc: String
     val reminderNotifTitleFmt: String
     val reminderNotifDefaultBodyFmt: String
+    // Top Bar Overflow Menu
+    val topBarMoreOptionsDesc: String
+    val menuNearbyShops: String
+    val menuReminders: String
+    val menuThemeAndColors: String
     // Theme & Wallpaper Color Customizer
     val themeCustomizeContentDesc: String
     val themeDialogTitle: String
@@ -317,12 +325,21 @@ interface UiStrings {
     val themeBrightnessSystem: String
     val themeBrightnessLight: String
     val themeBrightnessDark: String
+    val themeColorPaletteLabel: String
+    val themePresetBotanical: String
+    val themePresetOcean: String
+    val themePresetAmber: String
+    val themePresetBerry: String
+    val themePresetViolet: String
+    val themePresetSlate: String
     val themeModeSageTitle: String
     val themeModeSageDesc: String
     val themeModeSystemWallpaperTitle: String
     val themeModeSystemWallpaperDesc: String
     val themeModeSystemWallpaperEmpty: String
     val themePickWallpaperBtn: String
+    val themePickPhotoTitle: String
+    val themePickPhotoDesc: String
     val themeExtractedSwatchesLabel: String
     val themeDoneBtn: String
     // Reminder Bar, Alarm Setter & Reminder Hub
@@ -629,6 +646,9 @@ private object BanglaUiStrings : UiStrings {
     override val beforeAfterOfflineCompareHint = "ছবি যোগ হয়েছে। তুলনা করতে অনলাইনে আসুন।"
     override val beforeAfterNoOriginalHint = "মূল ছবি না থাকায় তুলনা করা যায়নি।"
     override val beforeAfterLoadError = "ছবি পড়া যায়নি। আবার চেষ্টা করুন।"
+    override val beforeAfterPickScanHint = "একটি পরীক্ষা বেছে নিন, ফসল কতটা সেরে উঠেছে দেখুন।"
+    override val beforeAfterEmptyHint = "তুলনা করার মতো কোনো পরীক্ষা নেই। আগে ফসল পরীক্ষা করুন, তারপর এখানে ফলো-আপ ছবি যোগ করুন।"
+    override val beforeAfterEmptyCta = "ফসল পরীক্ষা করুন"
     override val takeFollowUpScanBtn = "ফলো-আপ পরীক্ষা"
     override val noFollowUpYetDesc = "পরবর্তী ছবি যোগ করুন।"
     override val followUpBannerTitle = "ফলো-আপ পরীক্ষা"
@@ -660,7 +680,7 @@ private object BanglaUiStrings : UiStrings {
     override val reminderSnoozedMsg = "১ ঘণ্টা স্নুজ করা হয়েছে।"
     override val reminderDeletedMsg = "রিমাইন্ডার মুছে ফেলা হয়েছে।"
     override val homeRemindersTitle = "আসন্ন রিমাইন্ডার"
-    override val homeRemindersAddBtn = "+ যোগ করুন"
+    override val homeRemindersAddBtn = "যোগ করুন"
     override val homeRemindersEmptyTitle = "কোনো রিমাইন্ডার নেই"
     override val homeRemindersEmptyDesc = "স্প্রে বা ফলো-আপ পরীক্ষার সময় সেট করুন।"
     override val reminderPickerDialogTitle = "রিমাইন্ডার বাছুন"
@@ -679,19 +699,32 @@ private object BanglaUiStrings : UiStrings {
     override val reminderNotifChannelDesc = "নির্ধারিত সময়ে ফসল যত্নের অ্যালার্ট পাঠায়।"
     override val reminderNotifTitleFmt = "যত্নের সময় • %s"
     override val reminderNotifDefaultBodyFmt = "%s — চিকিৎসা বা ফলো-আপের সময় হয়েছে।"
+    override val topBarMoreOptionsDesc = "আরও অপশন"
+    override val menuNearbyShops = "নিকটস্থ দোকান ও কৃষি অফিস"
+    override val menuReminders = "রিমাইন্ডার"
+    override val menuThemeAndColors = "থিম ও রঙ"
     override val themeCustomizeContentDesc = "থিম ও ডার্ক মোড"
-    override val themeDialogTitle = "থিম, ডার্ক মোড ও ওয়ালপেপার"
-    override val themeDialogSubtitle = "লাইট, ডার্ক অথবা ওয়ালপেপার অনুযায়ী রঙ বেছে নিন"
+    override val themeDialogTitle = "থিম, ডার্ক মোড ও রঙ"
+    override val themeDialogSubtitle = "লাইট, ডার্ক, প্যালেট বা ওয়ালপেপার অনুযায়ী রঙ বেছে নিন"
     override val themeBrightnessLabel = "থিম মোড"
     override val themeBrightnessSystem = "অটো"
     override val themeBrightnessLight = "লাইট"
     override val themeBrightnessDark = "ডার্ক"
+    override val themeColorPaletteLabel = "রঙের প্যালেট"
+    override val themePresetBotanical = "বোটানিক্যাল সেজ"
+    override val themePresetOcean = "ওশান ব্লু"
+    override val themePresetAmber = "হার্ভেস্ট অ্যাম্বার"
+    override val themePresetBerry = "বেরি রোজ"
+    override val themePresetViolet = "রয়্যাল ভায়োলেট"
+    override val themePresetSlate = "স্লেট গ্রে"
     override val themeModeSageTitle = "বোটানিক্যাল সেজ (ডিফল্ট)"
     override val themeModeSageDesc = "মূল ডিজাইনের হালকা বোটানিক্যাল সবুজ রঙ"
-    override val themeModeSystemWallpaperTitle = "সিস্টেম ওয়ালপেপার রঙ (স্বয়ংক্রিয়)"
-    override val themeModeSystemWallpaperDesc = "ডিভাইসের ওয়ালপেপার থেকে রঙ বাছাই করে"
-    override val themeModeSystemWallpaperEmpty = "সিস্টেম ওয়ালপেপার রঙ পাওয়া যায়নি — নিচে ছবি বাছুন"
-    override val themePickWallpaperBtn = "ওয়ালপেপার / ছবি থেকে রঙ নিন"
+    override val themeModeSystemWallpaperTitle = "ওয়ালপেপার রঙ (স্বয়ংক্রিয়)"
+    override val themeModeSystemWallpaperDesc = "ফোনের ওয়ালপেপার বদলালে অ্যাপের রঙও নিজে থেকে বদলে যায়।"
+    override val themeModeSystemWallpaperEmpty = "এই ফোন অ্যাপকে ওয়ালপেপারের রঙ দেয় না। এর বদলে একটি ছবি বেছে নিন।"
+    override val themePickWallpaperBtn = "ছবি থেকে রঙ নিন"
+    override val themePickPhotoTitle = "ছবি থেকে রঙ নিন"
+    override val themePickPhotoDesc = "গ্যালারি থেকে যেকোনো ছবি বেছে নিন।"
     override val themeExtractedSwatchesLabel = "ছবি থেকে নেওয়া রঙ"
     override val themeDoneBtn = "সম্পন্ন"
     override val reminderBarNoReminder = "কোনো রিমাইন্ডার নেই"
@@ -974,9 +1007,9 @@ private object EnglishUiStrings : UiStrings {
     override val actionMarkTreated = "Mark Treated"
     override val treatmentStartedBadgeFmt = "Treated: %s"
     override val treatmentStartedSuccessMsg = "Treatment started."
-    override val beforeAfterTitle = "Before & After"
-    override val beforeAfterModeActual = "Actual After"
-    override val beforeAfterModeExpected = "Expected (AI)"
+    override val beforeAfterTitle = "Before & after comparison"
+    override val beforeAfterModeActual = "Actual follow-up"
+    override val beforeAfterModeExpected = "Possible (AI)"
     override val recoveryProbabilityLabel = "Recovery"
     override val beforeLabel = "Before"
     override val afterFollowUpLabel = "After"
@@ -986,10 +1019,13 @@ private object EnglishUiStrings : UiStrings {
     override val beforeAfterChooseSourceTitle = "Add After Photo"
     override val beforeAfterComparingLabel = "Comparing photos..."
     override val beforeAfterDifferencesTitle = "Observed Changes"
-    override val beforeAfterExpectedUnavailableSpark = "AI image preview requires paid plan. Use \"Actual After\" to compare your photo."
+    override val beforeAfterExpectedUnavailableSpark = "AI image preview requires paid plan. Use \"Actual follow-up\" to compare your photo."
     override val beforeAfterOfflineCompareHint = "Photo added. Connect online to compute recovery score."
     override val beforeAfterNoOriginalHint = "Photo added, original missing for comparison."
     override val beforeAfterLoadError = "Failed to load photo. Try again."
+    override val beforeAfterPickScanHint = "Pick a scan to see how the crop has recovered."
+    override val beforeAfterEmptyHint = "No scans to compare yet. Scan a crop first, then add a follow-up photo here."
+    override val beforeAfterEmptyCta = "Scan a crop"
     override val takeFollowUpScanBtn = "Full Follow-Up Scan"
     override val noFollowUpYetDesc = "Add a follow-up photo."
     override val followUpBannerTitle = "Follow-Up Active"
@@ -1020,10 +1056,10 @@ private object EnglishUiStrings : UiStrings {
     override val reminderDoneMsg = "Marked done."
     override val reminderSnoozedMsg = "Snoozed for 1 hour."
     override val reminderDeletedMsg = "Reminder removed."
-    override val homeRemindersTitle = "Care Reminders"
-    override val homeRemindersAddBtn = "+ Add"
-    override val homeRemindersEmptyTitle = "No reminders"
-    override val homeRemindersEmptyDesc = "Schedule spray or follow-up check alerts."
+    override val homeRemindersTitle = "Upcoming reminders"
+    override val homeRemindersAddBtn = "Add"
+    override val homeRemindersEmptyTitle = "No reminders yet"
+    override val homeRemindersEmptyDesc = "Set a time for spraying or a follow-up scan."
     override val reminderPickerDialogTitle = "Select Scan"
     override val reminderPickerGeneralCare = "General Plot Care"
     override val reminderPickerGeneralCrop = "Farm Care"
@@ -1040,20 +1076,33 @@ private object EnglishUiStrings : UiStrings {
     override val reminderNotifChannelDesc = "Alerts you at scheduled crop spray and checkup times."
     override val reminderNotifTitleFmt = "Care Time • %s"
     override val reminderNotifDefaultBodyFmt = "%s — Scheduled care or checkup due."
+    override val topBarMoreOptionsDesc = "More options"
+    override val menuNearbyShops = "Nearby shops & Krishi offices"
+    override val menuReminders = "Reminders"
+    override val menuThemeAndColors = "Theme & colors"
     override val themeCustomizeContentDesc = "Theme & dark mode"
-    override val themeDialogTitle = "Theme, Dark Mode & Wallpaper"
-    override val themeDialogSubtitle = "Choose Light, Dark, or match your wallpaper color"
-    override val themeBrightnessLabel = "Appearance"
+    override val themeDialogTitle = "Theme, dark mode & colors"
+    override val themeDialogSubtitle = "Choose Light, Dark, a palette, or wallpaper colors"
+    override val themeBrightnessLabel = "Theme mode"
     override val themeBrightnessSystem = "Auto"
     override val themeBrightnessLight = "Light"
     override val themeBrightnessDark = "Dark"
+    override val themeColorPaletteLabel = "Color palette"
+    override val themePresetBotanical = "Botanical Sage"
+    override val themePresetOcean = "Ocean Blue"
+    override val themePresetAmber = "Harvest Amber"
+    override val themePresetBerry = "Berry Rose"
+    override val themePresetViolet = "Royal Violet"
+    override val themePresetSlate = "Slate Grey"
     override val themeModeSageTitle = "Botanical Sage (Default)"
     override val themeModeSageDesc = "Original light botanical sage palette"
-    override val themeModeSystemWallpaperTitle = "Wallpaper Color (Auto)"
-    override val themeModeSystemWallpaperDesc = "Matches your device or system wallpaper color"
-    override val themeModeSystemWallpaperEmpty = "No system wallpaper colors found — pick an image below"
-    override val themePickWallpaperBtn = "Pick Color from Wallpaper Image"
-    override val themeExtractedSwatchesLabel = "Extracted Wallpaper Colors"
+    override val themeModeSystemWallpaperTitle = "Wallpaper colors (auto)"
+    override val themeModeSystemWallpaperDesc = "Follows your phone's wallpaper and updates when you change it."
+    override val themeModeSystemWallpaperEmpty = "This phone doesn't share wallpaper colors with apps. Pick a photo instead."
+    override val themePickWallpaperBtn = "Take colors from a photo"
+    override val themePickPhotoTitle = "Take colors from a photo"
+    override val themePickPhotoDesc = "Choose any picture from your gallery."
+    override val themeExtractedSwatchesLabel = "Extracted photo color"
     override val themeDoneBtn = "Done"
     override val reminderBarNoReminder = "No reminder set"
     override val reminderBarNextFmt = "Next: %s"

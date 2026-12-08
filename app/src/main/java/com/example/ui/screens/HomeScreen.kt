@@ -98,7 +98,6 @@ fun HomeScreen(
     onOpenReminderScan: (String) -> Unit = {},
     onRequestExactAlarmPermission: () -> Unit = {},
     onAddReminderClick: () -> Unit = {},
-    onOpenNearby: () -> Unit = {},
     onOpenReminderHub: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -313,84 +312,9 @@ fun HomeScreen(
                     onDelete = onDeleteReminder,
                     onOpenScan = onOpenReminderScan,
                     onRequestExactAlarmPermission = onRequestExactAlarmPermission,
-                    onAddReminderClick = onAddReminderClick
+                    onAddReminderClick = onAddReminderClick,
+                    onOpenReminderHub = onOpenReminderHub
                 )
-            }
-
-            // Dedicated Nearby Agro Services Entry Card
-            item {
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = appCardBorder(accent = true),
-                    elevation = appCardElevation(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .clickable(onClick = onOpenNearby)
-                        .testTag("home_nearby_card")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.MapPin,
-                                contentDescription = strings.nearbyTopBarContentDesc,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = strings.nearbyHomeCardTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = strings.nearbyHomeCardSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Button(
-                            onClick = onOpenNearby,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = appPrimaryButtonColors(),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .testTag("home_nearby_button")
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Map,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.nearbyHomeCardCta,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
             }
 
             // Quick Crop Selector

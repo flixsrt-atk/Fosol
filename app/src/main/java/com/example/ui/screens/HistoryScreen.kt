@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +63,6 @@ import com.example.ui.theme.appCardElevation
 import com.example.ui.theme.appFilterChipBorder
 import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appPrimaryButtonColors
-import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
 
@@ -94,33 +91,16 @@ fun HistoryScreen(
     onStartScan: () -> Unit,
     onMarkTreatmentStarted: (ScanRecord) -> Unit = {},
     onScheduleReminder: (ScanRecord, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
-    onTakeFollowUpScan: (ScanRecord) -> Unit = {},
     activeRemindersByScanId: Map<String, CareReminder> = emptyMap(),
     allReminders: List<CareReminder> = emptyList(),
     onUpdateReminder: (String, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
     onOpenReminderHub: () -> Unit = {},
     onOpenNearby: () -> Unit = {},
-    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
-    onSyncBeforeAfter: (ScanRecord?, ScanRecord?) -> Unit = { _, _ -> },
-    onSelectAfterPhotoUri: (ScanRecord, Uri) -> Unit = { _, _ -> },
-    onRemoveAfterPhoto: (ScanRecord) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     var deleteCandidateId by remember { mutableStateOf<String?>(null) }
     var reminderTargetPair by remember { mutableStateOf<Pair<ScanRecord, CareReminder?>?>(null) }
-
-    val allScans = (scansState as? UiState.Success)?.data.orEmpty()
-    val resolvedFollowUpForSelected = selectedScan?.let { sel ->
-        sel.lastFollowUpScanId?.let { fId ->
-            allScans.firstOrNull { it.id == fId }
-        } ?: allScans.firstOrNull {
-            sel.id.isNotBlank() && it.parentScanId == sel.id
-        }
-    }
-    LaunchedEffect(selectedScan?.id, resolvedFollowUpForSelected?.id) {
-        onSyncBeforeAfter(selectedScan, resolvedFollowUpForSelected)
-    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -369,8 +349,6 @@ fun HistoryScreen(
                     }
                 }
 
-                val followUpScan = resolvedFollowUpForSelected
-
                 val selectedActiveReminder = activeRemindersByScanId[selectedScan.id]
                 DiagnosisDetailContent(
                     scan = selectedScan,
@@ -379,21 +357,10 @@ fun HistoryScreen(
                     isOnline = isOnline,
                     followUpState = followUpState,
                     onAskFollowUp = { q -> onAskFollowUp(selectedScan, q) },
-                    followUpScan = followUpScan,
-                    beforeAfterState = beforeAfterState,
-                    onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(selectedScan, uri) },
-                    onRemoveAfterPhoto = { onRemoveAfterPhoto(selectedScan) },
                     onSetReminderClick = {
                         reminderTargetPair = selectedScan to selectedActiveReminder
                     },
                     onMarkTreatmentStarted = { onMarkTreatmentStarted(selectedScan) },
-                    onTakeFollowUpScan = {
-                        onSelectScan(null)
-                        onTakeFollowUpScan(selectedScan)
-                    },
-                    onOpenFollowUpScan = { followUp ->
-                        onSelectScan(followUp)
-                    },
                     cachedNearbyAgro = cachedNearbyAgro,
                     isTranslating = isTranslating,
                     activeReminder = selectedActiveReminder,

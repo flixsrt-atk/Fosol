@@ -33,17 +33,30 @@ import com.example.data.model.ScanRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
 import com.example.notifications.ExactAlarmScheduler
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.example.data.repository.AppThemePreference
+import com.example.data.repository.ColorSource
+import com.example.data.repository.ThemeBrightnessMode
+import com.example.data.repository.ThemePreset
 import com.example.ui.components.DiagnosisDetailContent
 import com.example.ui.components.ReminderBar
 import com.example.ui.components.ReminderHubSheet
 import com.example.ui.components.SetCareReminderDialog
+import com.example.ui.components.ThemePickerDialog
 import com.example.ui.components.defaultZoomForRadiusKm
+import com.example.ui.components.formatRelativeDateTime
 import com.example.ui.components.latLonToWorldNorm
+import com.example.ui.components.localizeDigits
 import com.example.ui.components.worldNormToLatLon
+import com.example.ui.screens.FarmsAndGuideScreen
+import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NearbyScreen
 import com.example.ui.screens.NearbyViewMode
 import com.example.ui.theme.HealthyCroppingTheme
+import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.NearbyPlacesUiState
+import com.example.ui.viewmodel.UiState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -537,8 +550,228 @@ class FeatureUpgradeRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("reminder_bar_scan_map").performScrollTo().performClick()
+        composeRule.onNodeWithTag("before_after_recovery_card").assertDoesNotExist()
         composeRule.onNodeWithTag("diagnosis_view_all_map_button").performScrollTo().performClick()
         assertTrue(openedReminderBar)
         assertTrue(openedFullMap)
+    }
+
+    @Test
+    fun `top bar overflow menu shows 3 actions reminder badges and invokes callbacks`() {
+        val strings = stringsFor(AppLanguage.ENGLISH)
+        var openedNearby = false
+        var openedReminders = false
+        var openedTheme = false
+
+        composeRule.setContent {
+            HealthyCroppingTheme {
+                MainTopBarActions(
+                    isOnline = true,
+                    pendingCount = 0,
+                    isSyncingPending = false,
+                    upcomingReminderCount = 4,
+                    currentLanguage = AppLanguage.ENGLISH,
+                    strings = strings,
+                    compactStatus = false,
+                    onSyncClick = {},
+                    onSelectLanguage = {},
+                    onOpenNearby = { openedNearby = true },
+                    onOpenReminderHub = { openedReminders = true },
+                    onOpenThemePicker = { openedTheme = true },
+                    onSignOutClick = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("top_bar_nearby_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("top_bar_reminder_hub_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("theme_picker_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("top_bar_more_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_bar_more_badge", useUnmergedTree = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("top_bar_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_item_nearby").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_item_reminders").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_reminders_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_item_theme").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("menu_item_nearby").performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedNearby)
+
+        composeRule.onNodeWithTag("top_bar_more_button").performClick()
+        composeRule.onNodeWithTag("menu_item_reminders").performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedReminders)
+
+        composeRule.onNodeWithTag("top_bar_more_button").performClick()
+        composeRule.onNodeWithTag("menu_item_theme").performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedTheme)
+    }
+
+    @Test
+    fun `home screen hides nearby card renders all upcoming reminders soonest first and localizes bangla digits`() {
+        val baseMs = System.currentTimeMillis() + 3_600_000L
+        val reminders = (0 until 7).map { idx ->
+            CareReminder(
+                id = "rem_$idx",
+                scanId = "scan_$idx",
+                cropDisplayName = "Crop$idx",
+                diseaseName = "Disease$idx",
+                triggerAtEpochMs = baseMs + (6 - idx) * 600_000L,
+                repeatRule = if (idx == 6) RepeatRule.DAILY.wireName else RepeatRule.ONCE.wireName,
+                status = ReminderStatus.PENDING.wireName
+            )
+        }
+        val bnStrings = stringsFor(AppLanguage.BANGLA)
+        val enStrings = stringsFor(AppLanguage.ENGLISH)
+        var hubOpened = false
+
+        val bnLabel = formatRelativeDateTime(baseMs, bnStrings, AppLanguage.BANGLA)
+        assertTrue("Expected Bangla digits in $bnLabel", bnLabel.any { it in '০'..'৯' })
+        assertEquals("১২:৩০", localizeDigits("12:30", AppLanguage.BANGLA))
+
+        composeRule.setContent {
+            HealthyCroppingTheme {
+                HomeScreen(
+                    userName = "Rahim",
+                    strings = enStrings,
+                    language = AppLanguage.ENGLISH,
+                    farmsState = UiState.Success(emptyList()),
+                    scansState = UiState.Success(emptyList()),
+                    isOnline = true,
+                    pendingCount = 0,
+                    isSyncingPending = false,
+                    onSyncPending = {},
+                    onStartScan = {},
+                    onOpenHistory = {},
+                    onSelectScan = {},
+                    upcomingReminders = reminders,
+                    onOpenReminderHub = { hubOpened = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_nearby_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_care_reminders_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("home_add_reminder_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(enStrings.homeRemindersAddBtn).assertIsDisplayed()
+        composeRule.onNodeWithText("+ +").assertDoesNotExist()
+
+        (0 until 7).forEach { idx ->
+            composeRule.onNodeWithTag("reminder_row_rem_$idx").performScrollTo().assertIsDisplayed()
+        }
+
+        composeRule.onNodeWithTag("reminder_row_rem_6").performScrollTo().performClick()
+        assertTrue(hubOpened)
+    }
+
+    @Test
+    fun `farms and guide renders empty state then scan selector strip and before after card`() {
+        val strings = stringsFor(AppLanguage.ENGLISH)
+        var startScanClicks = 0
+        var lastSyncedScanId: String? = null
+        val scan1 = ScanRecord(
+            id = "scan_newest",
+            cropType = CropType.RICE.wireName,
+            cropDisplayName = "Rice",
+            diseaseName = "Leaf Blast",
+            healthStatus = HealthStatus.MILD.wireName,
+            summary = "Newest scan"
+        )
+        val scan2 = ScanRecord(
+            id = "scan_older",
+            cropType = CropType.POTATO.wireName,
+            cropDisplayName = "Potato",
+            diseaseName = "Early Blight",
+            healthStatus = HealthStatus.SEVERE.wireName,
+            summary = "Older scan"
+        )
+        var currentScans by mutableStateOf<List<ScanRecord>>(emptyList())
+
+        composeRule.setContent {
+            HealthyCroppingTheme {
+                FarmsAndGuideScreen(
+                    strings = strings,
+                    language = AppLanguage.ENGLISH,
+                    farmsState = UiState.Success(emptyList()),
+                    onSaveFarm = { _, _, _, _, _, _, onComplete -> onComplete() },
+                    onDeleteFarm = {},
+                    scansState = UiState.Success(currentScans),
+                    beforeAfterState = BeforeAfterUiState(),
+                    onSyncBeforeAfter = { s, _ -> lastSyncedScanId = s?.id },
+                    onStartNewScan = { startScanClicks += 1 }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("farms_before_after_empty").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("farms_before_after_scan_cta").performScrollTo().performClick()
+        assertEquals(1, startScanClicks)
+
+        currentScans = listOf(scan1, scan2)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("before_after_farms_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("farms_before_after_scan_strip").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("before_after_recovery_card").performScrollTo().assertIsDisplayed()
+        assertEquals("scan_newest", lastSyncedScanId)
+
+        composeRule.onNodeWithTag("farms_before_after_scan_scan_older").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("scan_older", lastSyncedScanId)
+    }
+
+    @Test
+    fun `theme picker dialog shows 6 palettes selected state and handles wallpaper availability`() {
+        val strings = stringsFor(AppLanguage.ENGLISH)
+        var pref by mutableStateOf(
+            AppThemePreference(
+                colorSource = ColorSource.Botanical,
+                brightnessMode = ThemeBrightnessMode.FOLLOW_SYSTEM
+            )
+        )
+        var fakeWallpaperSeed by mutableStateOf<Int?>(null)
+
+        composeRule.setContent {
+            HealthyCroppingTheme(themePreference = pref) {
+                ThemePickerDialog(
+                    currentPreference = pref,
+                    strings = strings,
+                    onSelectPreference = { pref = it },
+                    onDismiss = {},
+                    wallpaperSeedProvider = { fakeWallpaperSeed }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("theme_swatch_botanical").assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_ocean").assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_amber").assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_berry").assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_violet").assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_slate").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("theme_mode_system_wallpaper").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText(strings.themeModeSystemWallpaperEmpty).assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_mode_system_wallpaper_color_dot").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("theme_swatch_ocean").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(ColorSource.Preset(ThemePreset.OCEAN), pref.colorSource)
+
+        fakeWallpaperSeed = 0xFF1F6FB2.toInt()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_mode_system_wallpaper").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("theme_mode_system_wallpaper_color_dot", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_mode_system_wallpaper").performClick()
+        composeRule.waitForIdle()
+        assertEquals(ColorSource.SystemWallpaper, pref.colorSource)
     }
 }

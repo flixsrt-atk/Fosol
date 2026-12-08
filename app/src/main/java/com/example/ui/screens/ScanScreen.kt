@@ -89,7 +89,6 @@ import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appOutlinedButtonBorder
 import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
-import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.DiagnosisUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
@@ -125,15 +124,9 @@ fun ScanScreen(
     onClearFollowUpParent: () -> Unit = {},
     onMarkTreatmentStarted: (ScanRecord) -> Unit = {},
     onScheduleReminder: (ScanRecord, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
-    onTakeFollowUpScan: (ScanRecord) -> Unit = {},
-    onOpenHistoryScan: (ScanRecord) -> Unit = {},
     onAnswerOfflineQuestion: (OfflineSymptomAnswers) -> Unit = {},
     onApplyOfflineSuggestedCrop: (CropType) -> Unit = {},
     onScheduleOfflineReminder: (CropType, OfflinePreliminaryReport, String?, String?, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _, _, _, _ -> },
-    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
-    onSyncBeforeAfter: (ScanRecord?, ScanRecord?) -> Unit = { _, _ -> },
-    onSelectAfterPhotoUri: (ScanRecord, Uri) -> Unit = { _, _ -> },
-    onRemoveAfterPhoto: (ScanRecord) -> Unit = {},
     activeRemindersByScanId: Map<String, CareReminder> = emptyMap(),
     allReminders: List<CareReminder> = emptyList(),
     onUpdateReminder: (String, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
@@ -1011,14 +1004,6 @@ fun ScanScreen(
                                 locationLabel = diagnosisState.scan.locationLabel ?: remoteMatch.locationLabel
                             )
                         }
-                        val linkedFollowUp = liveScan.lastFollowUpScanId?.let { fId ->
-                            allScans.firstOrNull { it.id == fId }
-                        } ?: allScans.firstOrNull {
-                            liveScan.id.isNotBlank() && it.parentScanId == liveScan.id
-                        }
-                        LaunchedEffect(liveScan.id, linkedFollowUp?.id) {
-                            onSyncBeforeAfter(liveScan, linkedFollowUp)
-                        }
                         val liveActiveReminder = activeRemindersByScanId[liveScan.id]
                         DiagnosisDetailContent(
                             scan = liveScan,
@@ -1029,19 +1014,10 @@ fun ScanScreen(
                             agronomistNote = diagnosisState.agronomistNote,
                             followUpState = followUpState,
                             onAskFollowUp = { q -> onAskFollowUp(liveScan, q) },
-                            followUpScan = linkedFollowUp,
-                            beforeAfterState = beforeAfterState,
-                            onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(liveScan, uri) },
-                            onRemoveAfterPhoto = { onRemoveAfterPhoto(liveScan) },
                             onSetReminderClick = {
                                 reminderTargetPair = liveScan to liveActiveReminder
                             },
                             onMarkTreatmentStarted = { onMarkTreatmentStarted(liveScan) },
-                            onTakeFollowUpScan = {
-                                capturedBitmap = null
-                                onTakeFollowUpScan(liveScan)
-                            },
-                            onOpenFollowUpScan = onOpenHistoryScan,
                             cachedNearbyAgro = cachedNearbyAgro,
                             isTranslating = isTranslating,
                             activeReminder = liveActiveReminder,

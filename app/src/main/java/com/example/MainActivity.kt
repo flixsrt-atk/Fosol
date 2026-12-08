@@ -29,7 +29,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -85,10 +86,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.data.firebase.configureAppCheck
 import com.example.data.firebase.warmUpAppCheck
 import com.example.data.local.HealthyCroppingDatabase
@@ -144,6 +147,7 @@ private const val ROUTE_HOME = "home"
 private const val ROUTE_SCAN = "scan"
 private const val ROUTE_HISTORY = "history"
 private const val ROUTE_FARMS_GUIDE = "farms_guide"
+private const val ROUTE_FARMS_GUIDE_PATTERN = "$ROUTE_FARMS_GUIDE?scanId={scanId}"
 private const val ROUTE_NEARBY = "nearby"
 
 private data class NavTab(
@@ -559,87 +563,21 @@ private fun AuthenticatedShell(
                             }
                         },
                         actions = {
-                            NetworkStatusPill(
+                            MainTopBarActions(
                                 isOnline = isOnline,
                                 pendingCount = pendingScans.size,
-                                isSyncing = isSyncingPending,
-                                strings = strings,
-                                compact = isCompactTopBar,
-                                onClick = { viewModel.refreshNetworkAndSync(language) }
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            LanguageTogglePill(
+                                isSyncingPending = isSyncingPending,
+                                upcomingReminderCount = upcomingReminders.size,
                                 currentLanguage = language,
                                 strings = strings,
-                                onSelectLanguage = onLanguageChange
+                                compactStatus = isCompactTopBar,
+                                onSyncClick = { viewModel.refreshNetworkAndSync(language) },
+                                onSelectLanguage = onLanguageChange,
+                                onOpenNearby = { openNearbyScreen() },
+                                onOpenReminderHub = { showReminderHub = true },
+                                onOpenThemePicker = onOpenThemePicker,
+                                onSignOutClick = { showSignOutConfirm = true }
                             )
-                            IconButton(
-                                onClick = {
-                                    if (currentRoute == ROUTE_NEARBY) {
-                                        navController.popBackStack()
-                                    } else {
-                                        openNearbyScreen()
-                                    }
-                                },
-                                modifier = Modifier.testTag("top_bar_nearby_button")
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.MapPin,
-                                    contentDescription = strings.nearbyTopBarContentDesc,
-                                    tint = if (currentRoute == ROUTE_NEARBY) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
-                                )
-                            }
-                            IconButton(
-                                onClick = { showReminderHub = true },
-                                modifier = Modifier.testTag("top_bar_reminder_hub_button")
-                            ) {
-                                BadgedBox(
-                                    badge = {
-                                        if (upcomingReminders.isNotEmpty()) {
-                                            Badge(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.testTag("top_bar_reminder_badge")
-                                            ) {
-                                                Text(
-                                                    text = if (upcomingReminders.size > 99) "99+" else "${upcomingReminders.size}",
-                                                    style = MaterialTheme.typography.labelSmall
-                                                )
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Bell,
-                                        contentDescription = strings.reminderHubIconDesc,
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = onOpenThemePicker,
-                                modifier = Modifier.testTag("theme_customizer_button")
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Palette,
-                                    contentDescription = strings.themeCustomizeContentDesc,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            IconButton(
-                                onClick = { showSignOutConfirm = true },
-                                modifier = Modifier.testTag("sign_out_button")
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.LogOut,
-                                    contentDescription = strings.signOut,
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.surface
@@ -707,7 +645,8 @@ private fun AuthenticatedShell(
                             }
 
                             tabs.forEach { tab ->
-                                val selected = currentRoute == tab.route
+                                val selected = currentRoute == tab.route ||
+                                    (tab.route == ROUTE_FARMS_GUIDE && currentRoute.startsWith(ROUTE_FARMS_GUIDE))
                                 val longPressModifier = longPressModifierFor(tab.route)
                                 NavigationBarItem(
                                     selected = selected,
@@ -768,7 +707,8 @@ private fun AuthenticatedShell(
                         ) {
                             Spacer(modifier = Modifier.weight(1f))
                             tabs.forEach { tab ->
-                                val selected = currentRoute == tab.route
+                                val selected = currentRoute == tab.route ||
+                                    (tab.route == ROUTE_FARMS_GUIDE && currentRoute.startsWith(ROUTE_FARMS_GUIDE))
                                 val railLongPress = if (tab.route == ROUTE_HISTORY) {
                                     Modifier.pointerInput(tab.route) {
                                         val timeoutMs = viewConfiguration.longPressTimeoutMillis
@@ -888,7 +828,6 @@ private fun AuthenticatedShell(
                                     }
                                 },
                                 onAddReminderClick = { showHomeReminderPicker = true },
-                                onOpenNearby = { openNearbyScreen() },
                                 onOpenReminderHub = { showReminderHub = true }
                             )
                         }
@@ -934,13 +873,6 @@ private fun AuthenticatedShell(
                                         language = language
                                     )
                                 },
-                                onTakeFollowUpScan = { scan ->
-                                    viewModel.startFollowUpScan(scan)
-                                },
-                                onOpenHistoryScan = { followUp ->
-                                    viewModel.selectHistoryScan(followUp)
-                                    navigateTab(ROUTE_HISTORY)
-                                },
                                 onAnswerOfflineQuestion = viewModel::updateOfflineSymptomAnswers,
                                 onApplyOfflineSuggestedCrop = viewModel::applyOfflineSuggestedCrop,
                                 onScheduleOfflineReminder = { cropType, report, farmName, pendingItemId, triggerAtMs, repeatRule, customDays, note ->
@@ -956,12 +888,6 @@ private fun AuthenticatedShell(
                                         language = language
                                     )
                                 },
-                                beforeAfterState = beforeAfterState,
-                                onSyncBeforeAfter = viewModel::syncBeforeAfterForScan,
-                                onSelectAfterPhotoUri = { scan, uri ->
-                                    viewModel.uploadActualAfterPhotoFromUri(context, uri, scan, language)
-                                },
-                                onRemoveAfterPhoto = viewModel::removeActualAfterPhoto,
                                 activeRemindersByScanId = activeRemindersByScanId,
                                 allReminders = allReminders,
                                 onUpdateReminder = { reminderId, triggerAtMs, repeatRule, customDays, note ->
@@ -1011,10 +937,6 @@ private fun AuthenticatedShell(
                                         language = language
                                     )
                                 },
-                                onTakeFollowUpScan = { parentScan ->
-                                    viewModel.startFollowUpScan(parentScan)
-                                    navigateTab(ROUTE_SCAN)
-                                },
                                 activeRemindersByScanId = activeRemindersByScanId,
                                 allReminders = allReminders,
                                 onUpdateReminder = { reminderId, triggerAtMs, repeatRule, customDays, note ->
@@ -1028,16 +950,20 @@ private fun AuthenticatedShell(
                                     )
                                 },
                                 onOpenReminderHub = { showReminderHub = true },
-                                onOpenNearby = { openNearbyScreen() },
-                                beforeAfterState = beforeAfterState,
-                                onSyncBeforeAfter = viewModel::syncBeforeAfterForScan,
-                                onSelectAfterPhotoUri = { scan, uri ->
-                                    viewModel.uploadActualAfterPhotoFromUri(context, uri, scan, language)
-                                },
-                                onRemoveAfterPhoto = viewModel::removeActualAfterPhoto
+                                onOpenNearby = { openNearbyScreen() }
                             )
                         }
-                        composable(ROUTE_FARMS_GUIDE) {
+                        composable(
+                            route = ROUTE_FARMS_GUIDE_PATTERN,
+                            arguments = listOf(
+                                navArgument("scanId") {
+                                    type = NavType.StringType
+                                    nullable = true
+                                    defaultValue = null
+                                }
+                            )
+                        ) { backStack ->
+                            val preselectedScanId = backStack.arguments?.getString("scanId")
                             FarmsAndGuideScreen(
                                 strings = strings,
                                 language = language,
@@ -1052,7 +978,27 @@ private fun AuthenticatedShell(
                                     viewModel.selectCrop(crop)
                                     navigateTab(ROUTE_SCAN)
                                 },
-                                onOpenNearby = { openNearbyScreen() }
+                                onOpenNearby = { openNearbyScreen() },
+                                scansState = scansState,
+                                beforeAfterState = beforeAfterState,
+                                preselectedScanId = preselectedScanId,
+                                onSyncBeforeAfter = viewModel::syncBeforeAfterForScan,
+                                onSelectAfterPhotoUri = { scan, uri ->
+                                    viewModel.uploadActualAfterPhotoFromUri(context, uri, scan, language)
+                                },
+                                onRemoveAfterPhoto = viewModel::removeActualAfterPhoto,
+                                onTakeFollowUpScan = { parentScan ->
+                                    viewModel.startFollowUpScan(parentScan)
+                                    navigateTab(ROUTE_SCAN)
+                                },
+                                onOpenFollowUpScan = { followUp ->
+                                    viewModel.selectHistoryScan(followUp)
+                                    navigateTab(ROUTE_HISTORY)
+                                },
+                                onStartNewScan = {
+                                    viewModel.clearFollowUpParent()
+                                    navigateTab(ROUTE_SCAN)
+                                }
                             )
                         }
                         composable(ROUTE_NEARBY) {
@@ -1221,5 +1167,160 @@ private fun AuthenticatedShell(
                 }
             }
         )
+    }
+}
+
+@Composable
+internal fun MainTopBarActions(
+    isOnline: Boolean,
+    pendingCount: Int,
+    isSyncingPending: Boolean,
+    upcomingReminderCount: Int,
+    currentLanguage: AppLanguage,
+    strings: UiStrings,
+    compactStatus: Boolean,
+    onSyncClick: () -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onOpenNearby: () -> Unit,
+    onOpenReminderHub: () -> Unit,
+    onOpenThemePicker: () -> Unit,
+    onSignOutClick: () -> Unit
+) {
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        NetworkStatusPill(
+            isOnline = isOnline,
+            pendingCount = pendingCount,
+            isSyncing = isSyncingPending,
+            strings = strings,
+            compact = compactStatus,
+            onClick = onSyncClick
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        LanguageTogglePill(
+            currentLanguage = currentLanguage,
+            strings = strings,
+            onSelectLanguage = onSelectLanguage
+        )
+        Box {
+            IconButton(
+                onClick = { showOverflowMenu = true },
+                modifier = Modifier.testTag("top_bar_more_button")
+            ) {
+                Box(
+                    modifier = Modifier.size(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AppIcons.MoreVert,
+                        contentDescription = strings.topBarMoreOptionsDesc,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (upcomingReminderCount > 0) {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(9.dp)
+                                .testTag("top_bar_more_badge")
+                        )
+                    }
+                }
+            }
+            DropdownMenu(
+                expanded = showOverflowMenu,
+                onDismissRequest = { showOverflowMenu = false },
+                containerColor = MaterialTheme.colorScheme.surface
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = strings.menuNearbyShops,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.MapPin,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    onClick = {
+                        showOverflowMenu = false
+                        onOpenNearby()
+                    },
+                    modifier = Modifier.testTag("menu_item_nearby")
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = strings.menuReminders,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.Bell,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    trailingIcon = if (upcomingReminderCount > 0) {
+                        {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.testTag("menu_reminders_badge")
+                            ) {
+                                Text(
+                                    text = if (upcomingReminderCount > 99) "99+" else "$upcomingReminderCount",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    } else null,
+                    onClick = {
+                        showOverflowMenu = false
+                        onOpenReminderHub()
+                    },
+                    modifier = Modifier.testTag("menu_item_reminders")
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = strings.menuThemeAndColors,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.Palette,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    onClick = {
+                        showOverflowMenu = false
+                        onOpenThemePicker()
+                    },
+                    modifier = Modifier.testTag("menu_item_theme")
+                )
+            }
+        }
+        IconButton(
+            onClick = onSignOutClick,
+            modifier = Modifier.testTag("sign_out_button")
+        ) {
+            Icon(
+                imageVector = AppIcons.LogOut,
+                contentDescription = strings.signOut,
+                tint = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }

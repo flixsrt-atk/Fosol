@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,21 +25,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.ui.graphics.Color
-import com.example.ui.theme.AppIcons
-import com.example.ui.theme.appCardBorder
-import com.example.ui.theme.appCardElevation
-import com.example.ui.theme.appFilterChipBorder
-import com.example.ui.theme.appFilterChipColors
-import com.example.ui.theme.appOutlinedButtonBorder
-import com.example.ui.theme.appOutlinedButtonColors
-import com.example.ui.theme.appPrimaryButtonColors
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -52,27 +46,38 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.AgronomyGuideCatalog
 import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
+import com.example.data.model.ScanRecord
+import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
+import com.example.ui.components.BeforeAfterRecoveryCard
 import com.example.ui.components.DiseaseGuideCard
 import com.example.ui.components.NearbyPlaceRow
 import com.example.ui.components.VoiceOutlinedTextField
@@ -80,6 +85,15 @@ import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.openMapsCategorySearch
 import com.example.ui.components.openMapsPin
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.appCardBorder
+import com.example.ui.theme.appCardElevation
+import com.example.ui.theme.appFilterChipBorder
+import com.example.ui.theme.appFilterChipColors
+import com.example.ui.theme.appOutlinedButtonBorder
+import com.example.ui.theme.appOutlinedButtonColors
+import com.example.ui.theme.appPrimaryButtonColors
+import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.UiState
 import java.util.Date
 
@@ -103,13 +117,47 @@ fun FarmsAndGuideScreen(
     cachedNearbyAgro: NearbyAgroCacheEntity? = null,
     onScanCrop: (CropType) -> Unit = {},
     onOpenNearby: () -> Unit = {},
+    scansState: UiState<List<ScanRecord>> = UiState.Success(emptyList()),
+    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
+    preselectedScanId: String? = null,
+    onSyncBeforeAfter: (ScanRecord?, ScanRecord?) -> Unit = { _, _ -> },
+    onSelectAfterPhotoUri: (ScanRecord, Uri) -> Unit = { _, _ -> },
+    onRemoveAfterPhoto: (ScanRecord) -> Unit = {},
+    onTakeFollowUpScan: (ScanRecord) -> Unit = {},
+    onOpenFollowUpScan: (ScanRecord) -> Unit = {},
+    onStartNewScan: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedSegment by remember { mutableIntStateOf(0) } // 0 = Farms, 1 = Disease Guide
+    val allScans = (scansState as? UiState.Success)?.data.orEmpty()
+    var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0 = Farms, 1 = Disease Guide
+    var selectedBeforeAfterScanId by rememberSaveable {
+        mutableStateOf(preselectedScanId ?: allScans.firstOrNull()?.id)
+    }
     var showFarmDialog by remember { mutableStateOf(false) }
     var editingFarm by remember { mutableStateOf<FarmRecord?>(null) }
     var guideSearchQuery by remember { mutableStateOf("") }
     var guideCropFilter by remember { mutableStateOf<CropType?>(null) }
+
+    LaunchedEffect(preselectedScanId) {
+        if (!preselectedScanId.isNullOrBlank()) {
+            selectedSegment = 0
+            selectedBeforeAfterScanId = preselectedScanId
+        }
+    }
+
+    LaunchedEffect(allScans, selectedBeforeAfterScanId, preselectedScanId) {
+        if (allScans.isEmpty()) {
+            selectedBeforeAfterScanId = null
+        } else {
+            val currentExists = selectedBeforeAfterScanId != null &&
+                allScans.any { it.id == selectedBeforeAfterScanId }
+            if (!currentExists) {
+                selectedBeforeAfterScanId = preselectedScanId
+                    ?.takeIf { target -> allScans.any { it.id == target } }
+                    ?: allScans.firstOrNull()?.id
+            }
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -261,6 +309,23 @@ fun FarmsAndGuideScreen(
                             }
                         }
                     }
+                }
+
+                item {
+                    BeforeAfterComparisonSection(
+                        allScans = allScans,
+                        selectedScanId = selectedBeforeAfterScanId,
+                        beforeAfterState = beforeAfterState,
+                        strings = strings,
+                        language = language,
+                        onSelectScan = { scan -> selectedBeforeAfterScanId = scan.id },
+                        onSyncBeforeAfter = onSyncBeforeAfter,
+                        onSelectAfterPhotoUri = onSelectAfterPhotoUri,
+                        onRemoveAfterPhoto = onRemoveAfterPhoto,
+                        onTakeFollowUpScan = onTakeFollowUpScan,
+                        onOpenFollowUpScan = onOpenFollowUpScan,
+                        onStartNewScan = onStartNewScan
+                    )
                 }
 
                 item {
@@ -850,3 +915,260 @@ private fun CachedNearbyAgroCard(
         }
     }
 }
+
+@Composable
+private fun BeforeAfterComparisonSection(
+    allScans: List<ScanRecord>,
+    selectedScanId: String?,
+    beforeAfterState: BeforeAfterUiState,
+    strings: UiStrings,
+    language: AppLanguage,
+    onSelectScan: (ScanRecord) -> Unit,
+    onSyncBeforeAfter: (ScanRecord?, ScanRecord?) -> Unit,
+    onSelectAfterPhotoUri: (ScanRecord, Uri) -> Unit,
+    onRemoveAfterPhoto: (ScanRecord) -> Unit,
+    onTakeFollowUpScan: (ScanRecord) -> Unit,
+    onOpenFollowUpScan: (ScanRecord) -> Unit,
+    onStartNewScan: () -> Unit
+) {
+    if (allScans.isEmpty()) {
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = appCardBorder(),
+            elevation = appCardElevation(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("farms_before_after_empty")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Compare,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = strings.beforeAfterTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = strings.beforeAfterEmptyHint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onStartNewScan,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = appPrimaryButtonColors(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("farms_before_after_scan_cta")
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Camera,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.beforeAfterEmptyCta,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val selectedScan = allScans.firstOrNull { it.id == selectedScanId } ?: allScans.first()
+    val resolvedFollowUp = remember(selectedScan, allScans) {
+        selectedScan.lastFollowUpScanId?.let { fId ->
+            allScans.firstOrNull { it.id == fId }
+        } ?: allScans.firstOrNull {
+            selectedScan.id.isNotBlank() && it.parentScanId == selectedScan.id
+        }
+    }
+
+    LaunchedEffect(selectedScan.id, resolvedFollowUp?.id) {
+        onSyncBeforeAfter(selectedScan, resolvedFollowUp)
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("before_after_farms_section")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.Compare,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = strings.beforeAfterTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+            Text(
+                text = strings.beforeAfterPickScanHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("farms_before_after_scan_strip")
+        ) {
+            items(allScans, key = { it.id.ifBlank { it.hashCode().toString() } }) { scan ->
+                val isSelected = scan.id == selectedScan.id
+                BeforeAfterScanSelectorChip(
+                    scan = scan,
+                    selected = isSelected,
+                    language = language,
+                    onClick = { onSelectScan(scan) }
+                )
+            }
+        }
+
+        BeforeAfterRecoveryCard(
+            scan = selectedScan,
+            followUpScan = resolvedFollowUp,
+            beforeAfterState = beforeAfterState,
+            strings = strings,
+            onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(selectedScan, uri) },
+            onRemoveAfterPhoto = { onRemoveAfterPhoto(selectedScan) },
+            onTakeFollowUpScan = { onTakeFollowUpScan(selectedScan) },
+            onOpenFollowUpScan = onOpenFollowUpScan
+        )
+    }
+}
+
+@Composable
+private fun BeforeAfterScanSelectorChip(
+    scan: ScanRecord,
+    selected: Boolean,
+    language: AppLanguage,
+    onClick: () -> Unit
+) {
+    val thumbBitmap by produceState(
+        initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
+        key1 = scan.imageBase64
+    ) {
+        val raw = scan.imageBase64
+        if (value == null && !raw.isNullOrBlank()) {
+            value = ScanImageCodec.decodeFromBase64Async(raw)
+        }
+    }
+    val dateText = remember(scan.createdAt, language) {
+        formatTimestamp(scan.createdAt?.toDate(), language)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        border = if (selected) {
+            BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            appCardBorder()
+        },
+        modifier = Modifier
+            .widthIn(min = 176.dp, max = 236.dp)
+            .heightIn(min = 58.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.RadioButton
+            )
+            .testTag("farms_before_after_scan_${scan.id}")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val thumb = thumbBitmap
+            if (thumb != null) {
+                Image(
+                    bitmap = thumb.asImageBitmap(),
+                    contentDescription = scan.cropDisplayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.primaryContainer
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = cropIconFor(scan.cropEnum()),
+                        contentDescription = null,
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "${scan.cropDisplayName} • ${scan.diseaseName}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (dateText.isNotBlank()) {
+                    Text(
+                        text = dateText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+

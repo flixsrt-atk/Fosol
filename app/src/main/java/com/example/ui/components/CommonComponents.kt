@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -89,9 +88,9 @@ import com.example.ui.theme.offlineBannerColors
 import com.example.ui.theme.statusHealthyColors
 import com.example.ui.theme.statusMildColors
 import com.example.ui.theme.statusSevereColors
-import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -468,10 +467,48 @@ fun HealthStatusBadge(
     }
 }
 
+fun localizeDigits(text: String, language: AppLanguage): String {
+    if (language != AppLanguage.BANGLA) return text
+    val out = StringBuilder(text.length)
+    for (ch in text) {
+        out.append(
+            if (ch in '0'..'9') ('\u09E6'.code + (ch.code - '0'.code)).toChar() else ch
+        )
+    }
+    return out.toString()
+}
+
 fun formatTimestamp(date: Date?, language: AppLanguage): String {
     if (date == null) return ""
     val locale = if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
-    return SimpleDateFormat("dd MMM, hh:mm a", locale).format(date)
+    val raw = SimpleDateFormat("dd MMM, hh:mm a", locale).format(date)
+    return localizeDigits(raw, language)
+}
+
+fun formatRelativeDateTime(
+    epochMs: Long,
+    strings: UiStrings,
+    language: AppLanguage,
+    nowMs: Long = System.currentTimeMillis()
+): String {
+    val locale = if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.ENGLISH
+    val targetCal = Calendar.getInstance().apply { timeInMillis = epochMs }
+    val todayCal = Calendar.getInstance().apply { timeInMillis = nowMs }
+    val tomorrowCal = Calendar.getInstance().apply {
+        timeInMillis = nowMs
+        add(Calendar.DAY_OF_YEAR, 1)
+    }
+    val isSameDay: (Calendar, Calendar) -> Boolean = { a, b ->
+        a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+            a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+    }
+    val dayLabel = when {
+        isSameDay(targetCal, todayCal) -> strings.reminderDateToday
+        isSameDay(targetCal, tomorrowCal) -> strings.reminderDateTomorrow
+        else -> SimpleDateFormat("dd MMM", locale).format(Date(epochMs))
+    }
+    val timeLabel = SimpleDateFormat("hh:mm a", locale).format(Date(epochMs))
+    return localizeDigits("$dayLabel, $timeLabel", language)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1676,14 +1713,8 @@ fun DiagnosisDetailContent(
     agronomistNote: String = "",
     followUpState: FollowUpUiState = FollowUpUiState.Idle,
     onAskFollowUp: ((String) -> Unit)? = null,
-    followUpScan: ScanRecord? = null,
-    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
-    onSelectAfterPhotoUri: ((Uri) -> Unit)? = null,
-    onRemoveAfterPhoto: (() -> Unit)? = null,
     onSetReminderClick: (() -> Unit)? = null,
     onMarkTreatmentStarted: (() -> Unit)? = null,
-    onTakeFollowUpScan: (() -> Unit)? = null,
-    onOpenFollowUpScan: ((ScanRecord) -> Unit)? = null,
     cachedNearbyAgro: NearbyAgroCacheEntity? = null,
     isTranslating: Boolean = false,
     activeReminder: CareReminder? = null,
@@ -1953,24 +1984,6 @@ fun DiagnosisDetailContent(
                 language = language,
                 onSetReminderClick = onSetReminderClick,
                 onMarkTreatmentStarted = onMarkTreatmentStarted
-            )
-        }
-
-        if (scan.recoveryProbability != null ||
-            followUpScan != null ||
-            onSelectAfterPhotoUri != null ||
-            beforeAfterState.actualAfterImage != null ||
-            (onTakeFollowUpScan != null && scan.id.isNotBlank())
-        ) {
-            BeforeAfterRecoveryCard(
-                scan = scan,
-                followUpScan = followUpScan,
-                beforeAfterState = beforeAfterState,
-                strings = strings,
-                onSelectAfterPhotoUri = onSelectAfterPhotoUri,
-                onRemoveAfterPhoto = onRemoveAfterPhoto,
-                onTakeFollowUpScan = onTakeFollowUpScan,
-                onOpenFollowUpScan = onOpenFollowUpScan
             )
         }
 

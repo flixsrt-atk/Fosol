@@ -470,29 +470,46 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = com.example.data.repository.LanguageRepository(context)
         val initial = repo.themePreferenceFlow.first()
-        assertEquals(com.example.data.repository.ThemeColorMode.SAGE_DEFAULT, initial.mode)
+        assertEquals(com.example.data.repository.ColorSource.Botanical, initial.colorSource)
 
         val customBlue = Color.rgb(66, 126, 180)
         repo.setThemePreference(
             com.example.data.repository.AppThemePreference(
-                mode = com.example.data.repository.ThemeColorMode.CUSTOM_COLOR,
-                customSeedArgb = customBlue,
+                colorSource = com.example.data.repository.ColorSource.Photo(customBlue),
                 brightnessMode = com.example.data.repository.ThemeBrightnessMode.DARK
             )
         )
         val updated = repo.themePreferenceFlow.first()
-        assertEquals(com.example.data.repository.ThemeColorMode.CUSTOM_COLOR, updated.mode)
-        assertEquals(customBlue, updated.customSeedArgb)
+        assertEquals(
+            com.example.data.repository.ColorSource.Photo(customBlue),
+            updated.colorSource
+        )
         assertEquals(com.example.data.repository.ThemeBrightnessMode.DARK, updated.brightnessMode)
 
         repo.setThemePreference(
             com.example.data.repository.AppThemePreference(
-                mode = com.example.data.repository.ThemeColorMode.SYSTEM_WALLPAPER,
+                colorSource = com.example.data.repository.ColorSource.Preset(
+                    com.example.data.repository.ThemePreset.OCEAN
+                ),
+                brightnessMode = com.example.data.repository.ThemeBrightnessMode.FOLLOW_SYSTEM
+            )
+        )
+        val presetMode = repo.themePreferenceFlow.first()
+        assertEquals(
+            com.example.data.repository.ColorSource.Preset(
+                com.example.data.repository.ThemePreset.OCEAN
+            ),
+            presetMode.colorSource
+        )
+
+        repo.setThemePreference(
+            com.example.data.repository.AppThemePreference(
+                colorSource = com.example.data.repository.ColorSource.SystemWallpaper,
                 brightnessMode = com.example.data.repository.ThemeBrightnessMode.LIGHT
             )
         )
         val autoMode = repo.themePreferenceFlow.first()
-        assertEquals(com.example.data.repository.ThemeColorMode.SYSTEM_WALLPAPER, autoMode.mode)
+        assertEquals(com.example.data.repository.ColorSource.SystemWallpaper, autoMode.colorSource)
         assertEquals(com.example.data.repository.ThemeBrightnessMode.LIGHT, autoMode.brightnessMode)
     }
 
@@ -531,14 +548,15 @@ class ExampleRobolectricTest {
         assertTrue(com.example.ui.theme.ReferenceDarkColorScheme.background != com.example.ui.theme.ReferenceLightColorScheme.background)
         assertEquals(com.example.ui.theme.OutlineLeaf, com.example.ui.theme.ReferenceLightColorScheme.outline)
         assertEquals(com.example.ui.theme.DarkOutline, com.example.ui.theme.ReferenceDarkColorScheme.outline)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFD0DFD2), com.example.ui.theme.ReferenceLightColorScheme.surfaceContainerHighest)
+        assertEquals(com.example.ui.theme.ForestEmerald, com.example.ui.theme.ReferenceLightColorScheme.surfaceTint)
     }
 
     @Test
-    fun `login screen forces system dark light brightness while preserving selected color profile`() {
+    fun `login screen forces botanical light brightness regardless of saved theme`() {
         val customBlue = Color.rgb(66, 126, 180)
         val savedDarkCustom = com.example.data.repository.AppThemePreference(
-            mode = com.example.data.repository.ThemeColorMode.CUSTOM_COLOR,
-            customSeedArgb = customBlue,
+            colorSource = com.example.data.repository.ColorSource.Photo(customBlue),
             brightnessMode = com.example.data.repository.ThemeBrightnessMode.DARK
         )
 
@@ -546,17 +564,15 @@ class ExampleRobolectricTest {
             saved = savedDarkCustom,
             isLoginScreen = true
         )
-        assertEquals(com.example.data.repository.ThemeBrightnessMode.FOLLOW_SYSTEM, onLogin.brightnessMode)
-        assertEquals(com.example.data.repository.ThemeColorMode.CUSTOM_COLOR, onLogin.mode)
-        assertEquals(customBlue, onLogin.customSeedArgb)
+        assertEquals(com.example.data.repository.ThemeBrightnessMode.LIGHT, onLogin.brightnessMode)
+        assertEquals(com.example.data.repository.ColorSource.Botanical, onLogin.colorSource)
 
         val afterLogin = com.example.ui.theme.resolveEffectiveThemePreference(
             saved = savedDarkCustom,
             isLoginScreen = false
         )
         assertEquals(com.example.data.repository.ThemeBrightnessMode.DARK, afterLogin.brightnessMode)
-        assertEquals(com.example.data.repository.ThemeColorMode.CUSTOM_COLOR, afterLogin.mode)
-        assertEquals(customBlue, afterLogin.customSeedArgb)
+        assertEquals(com.example.data.repository.ColorSource.Photo(customBlue), afterLogin.colorSource)
     }
 
     @Test
@@ -626,5 +642,6 @@ class ExampleRobolectricTest {
         }
     }
 }
+
 
 

@@ -1,6 +1,10 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import android.app.WallpaperManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,26 +25,25 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.repository.AppThemePreference
+import com.example.data.repository.ColorSource
 import com.example.data.repository.ThemeBrightnessMode
-import com.example.data.repository.ThemeColorMode
 
 val ReferenceLightColorScheme: ColorScheme = lightColorScheme(
     primary = ForestEmerald,
     onPrimary = Color.White,
     primaryContainer = SoftSage,
     onPrimaryContainer = DeepPine,
+    inversePrimary = DarkPrimary,
     secondary = HarvestAmber,
     onSecondary = Color.White,
     secondaryContainer = WarmGoldContainer,
@@ -55,10 +58,14 @@ val ReferenceLightColorScheme: ColorScheme = lightColorScheme(
     onSurface = InkDark,
     surfaceVariant = SageSurfaceVariant,
     onSurfaceVariant = InkMuted,
+    surfaceTint = ForestEmerald,
+    inverseSurface = Color(0xFF1F2A22),
+    inverseOnSurface = DarkInk,
     surfaceContainerLowest = PureCard,
     surfaceContainerLow = SoftTintedSurface,
     surfaceContainer = SageSurfaceVariant,
-    surfaceContainerHigh = Color(0xFFDCE8DE),
+    surfaceContainerHigh = Color(0xFFDBE7DD),
+    surfaceContainerHighest = Color(0xFFD0DFD2),
     outline = OutlineLeaf,
     outlineVariant = OutlineLeaf,
     error = StatusSevereFg,
@@ -72,6 +79,7 @@ val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
     onPrimary = DarkOnPrimary,
     primaryContainer = DarkPrimaryContainer,
     onPrimaryContainer = DarkOnPrimaryContainer,
+    inversePrimary = ForestEmerald,
     secondary = DarkSecondary,
     onSecondary = DarkOnSecondary,
     secondaryContainer = DarkSecondaryContainer,
@@ -86,10 +94,14 @@ val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
     onSurface = DarkInk,
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkInkMuted,
+    surfaceTint = DarkPrimary,
+    inverseSurface = SageSurfaceVariant,
+    inverseOnSurface = InkDark,
     surfaceContainerLowest = DarkCanvas,
-    surfaceContainerLow = DarkSurfaceVariant,
+    surfaceContainerLow = Color(0xFF1A241D),
     surfaceContainer = DarkSurfaceVariant,
-    surfaceContainerHigh = Color(0xFF28372B),
+    surfaceContainerHigh = Color(0xFF26332A),
+    surfaceContainerHighest = Color(0xFF2D3C32),
     outline = DarkOutline,
     outlineVariant = DarkOutline,
     error = StatusSevereDarkFg,
@@ -166,7 +178,10 @@ fun resolveEffectiveThemePreference(
     saved: AppThemePreference,
     isLoginScreen: Boolean
 ): AppThemePreference = if (isLoginScreen) {
-    saved.copy(brightnessMode = ThemeBrightnessMode.FOLLOW_SYSTEM)
+    AppThemePreference(
+        colorSource = ColorSource.Botanical,
+        brightnessMode = ThemeBrightnessMode.LIGHT
+    )
 } else {
     saved
 }
@@ -184,30 +199,51 @@ fun HealthyCroppingTheme(
     }
 
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var wallpaperResumeTick by remember { mutableIntStateOf(0) }
+    var liveWallpaperSeed by remember(context, themePreference.colorSource) {
+        mutableStateOf(
+            if (themePreference.colorSource is ColorSource.SystemWallpaper) {
+                readSystemWallpaperSeedArgb(context)
+            } else {
+                null
+            }
+        )
+    }
 
-    DisposableEffect(lifecycleOwner, themePreference.mode) {
-        if (themePreference.mode == ThemeColorMode.SYSTEM_WALLPAPER) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    wallpaperResumeTick++
+    if (themePreference.colorSource is ColorSource.SystemWallpaper &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1
+    ) {
+        DisposableEffect(context) {
+            val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+            val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
+                if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+                    liveWallpaperSeed = colors?.primaryColor?.toArgb()
+                        ?: readSystemWallpaperSeedArgb(context)
                 }
             }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-        } else {
-            onDispose { }
+            if (wm != null) {
+                runCatching {
+                    wm.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+                }
+            }
+            onDispose {
+                if (wm != null) {
+                    runCatching { wm.removeOnColorsChangedListener(listener) }
+                }
+            }
         }
     }
 
-    val colorScheme = remember(themePreference, useDark, wallpaperResumeTick) {
-        when (themePreference.mode) {
-            ThemeColorMode.SAGE_DEFAULT -> {
+    val colorScheme = remember(themePreference, useDark, liveWallpaperSeed) {
+        when (val source = themePreference.colorSource) {
+            ColorSource.Botanical -> {
                 if (useDark) ReferenceDarkColorScheme else ReferenceLightColorScheme
             }
-            ThemeColorMode.SYSTEM_WALLPAPER -> {
-                val seed = readSystemWallpaperPalette(context, isDark = useDark)?.primaryArgb
+            is ColorSource.Preset -> {
+                if (useDark) buildDarkColorSchemeFromSeed(source.preset.seedArgb)
+                else buildLightColorSchemeFromSeed(source.preset.seedArgb)
+            }
+            ColorSource.SystemWallpaper -> {
+                val seed = liveWallpaperSeed
                 when {
                     seed != null && useDark -> buildDarkColorSchemeFromSeed(seed)
                     seed != null -> buildLightColorSchemeFromSeed(seed)
@@ -215,14 +251,9 @@ fun HealthyCroppingTheme(
                     else -> ReferenceLightColorScheme
                 }
             }
-            ThemeColorMode.CUSTOM_COLOR -> {
-                val seed = themePreference.customSeedArgb
-                when {
-                    seed != null && useDark -> buildDarkColorSchemeFromSeed(seed)
-                    seed != null -> buildLightColorSchemeFromSeed(seed)
-                    useDark -> ReferenceDarkColorScheme
-                    else -> ReferenceLightColorScheme
-                }
+            is ColorSource.Photo -> {
+                if (useDark) buildDarkColorSchemeFromSeed(source.seedArgb)
+                else buildLightColorSchemeFromSeed(source.seedArgb)
             }
         }
     }
