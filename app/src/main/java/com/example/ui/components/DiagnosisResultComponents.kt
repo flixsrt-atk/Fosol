@@ -1,6 +1,12 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,24 +21,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,12 +64,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.analytics.AnalyticsEvents
 import com.example.data.local.NearbyAgroCacheEntity
+import com.example.data.model.AgronomyGuideCatalog
 import com.example.data.model.CandidateDisease
 import com.example.data.model.CareReminder
 import com.example.data.model.FeedbackReason
@@ -67,13 +85,17 @@ import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.actionCardBorder
 import com.example.ui.theme.appAssistChipColors
+import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appFilterChipBorder
 import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appOutlinedButtonBorder
 import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
+import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.heroGradientColors
 import com.example.ui.theme.standardTonalSurfaceColor
@@ -82,7 +104,7 @@ import com.example.ui.theme.statusMildColors
 import com.example.ui.theme.statusSevereColors
 import com.example.ui.viewmodel.FollowUpUiState
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DiagnosisDetailContent(
     scan: ScanRecord,
@@ -103,9 +125,13 @@ fun DiagnosisDetailContent(
     onRetakePhotoClick: (() -> Unit)? = null,
     onReauthenticateClick: (() -> Unit)? = null,
     onShareReportClick: ((String) -> Unit)? = null,
-    onSubmitFeedback: ((Boolean, FeedbackReason?) -> Unit)? = null
+    onSubmitFeedback: ((Boolean, FeedbackReason?) -> Unit)? = null,
+    checkedActionSteps: Set<Int> = emptySet(),
+    onToggleActionStepDone: ((Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val reduceMotion = LocalReduceMotion.current
+    val ttsController = rememberTextToSpeechController(language)
     val status = scan.statusEnum()
     val issue = scan.imageIssueEnum()
     val trust = scan.trustLevelEnum()
@@ -115,6 +141,41 @@ fun DiagnosisDetailContent(
 
     var questionInput by remember { mutableStateOf("") }
     var showMoreDetails by remember { mutableStateOf(false) }
+    var showAgronomistSheet by remember(scan.id) { mutableStateOf(false) }
+    var localCheckedSteps by remember(scan.id) { mutableStateOf(emptySet<Int>()) }
+    val effectiveCheckedSteps = if (onToggleActionStepDone != null) checkedActionSteps else localCheckedSteps
+    val toggleActionStep: (Int) -> Unit = { idx ->
+        if (onToggleActionStepDone != null) {
+            onToggleActionStepDone(idx)
+        } else {
+            localCheckedSteps = if (idx in localCheckedSteps) localCheckedSteps - idx else localCheckedSteps + idx
+        }
+    }
+
+    val spokenSummary = remember(scan, strings) {
+        buildString {
+            append(scan.cropDisplayName).append(". ")
+            append(scan.diseaseName).append(". ")
+            if (scan.summary.isNotBlank()) append(scan.summary).append(" ")
+            val steps = scan.immediateActions.take(3)
+            if (steps.isNotEmpty()) {
+                append(strings.resultWhatToDoNowTitle).append(": ")
+                append(steps.joinToString(". "))
+            }
+        }
+    }
+
+    val derivedCause = remember(scan.diseaseName, scan.cropType, scan.summary, language) {
+        val matched = AgronomyGuideCatalog.entries.firstOrNull { entry ->
+            entry.cropType == scan.cropEnum() && (
+                scan.diseaseName.contains(entry.titleEn, ignoreCase = true) ||
+                    scan.diseaseName.contains(entry.titleBn, ignoreCase = true) ||
+                    entry.keywords.any { scan.diseaseName.contains(it, ignoreCase = true) }
+                )
+        }
+        matched?.resolvedPossibleCause(language)?.takeIf { it.isNotBlank() }
+            ?: scan.summary.takeIf { it.isNotBlank() }
+    }
 
     val savedPhotoBitmap by produceState(
         initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
@@ -131,7 +192,11 @@ fun DiagnosisDetailContent(
             .fillMaxWidth()
             .testTag("diagnosis_detail_content")
     ) {
-        AnimatedVisibility(visible = isTranslating) {
+        AnimatedVisibility(
+            visible = isTranslating,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+        ) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = RoundedCornerShape(14.dp),
@@ -400,6 +465,14 @@ fun DiagnosisDetailContent(
             language = language,
             onSetReminderClick = onSetReminderClick,
             onMarkTreatmentStarted = onMarkTreatmentStarted,
+            onReadAloudClick = {
+                if (ttsController.isSpeaking) {
+                    ttsController.stop()
+                } else {
+                    ttsController.speak(spokenSummary)
+                }
+            },
+            isReadingAloud = ttsController.isSpeaking,
             onShareClick = {
                 AnalyticsEvents.logShareClicked()
                 val reportText = buildShareDiagnosisText(
@@ -419,14 +492,13 @@ fun DiagnosisDetailContent(
             }
         )
 
-        // 3. Action-First Immediate Cultural / IPM Steps
+        // 3. Action-First "What to do now" (max 3 checkable steps with icons)
         if (scan.immediateActions.isNotEmpty()) {
-            GuidanceSectionCard(
-                title = strings.resultActionsTitle,
-                icon = AppIcons.MedicalBag,
-                containerColor = elevatedTonalSurfaceColor(),
-                items = scan.immediateActions,
-                numbered = true,
+            WhatToDoNowCard(
+                title = strings.resultWhatToDoNowTitle,
+                steps = scan.immediateActions.take(3),
+                checkedIndices = effectiveCheckedSteps,
+                onToggleStep = toggleActionStep,
                 modifier = Modifier.testTag("diagnosis_actions_card")
             )
         }
@@ -479,8 +551,9 @@ fun DiagnosisDetailContent(
             )
         }
 
-        // 6. Collapsible Secondary Details (Plant Overview + Symptoms + Prevention Tips)
+        // 6. Collapsible Secondary Details (Plant Overview + Cause + Symptoms + Prevention Tips)
         val hasSecondaryDetails = !scan.plantOverview.isNullOrBlank() ||
+            !derivedCause.isNullOrBlank() ||
             scan.symptoms.isNotEmpty() ||
             scan.preventionTips.isNotEmpty()
         if (hasSecondaryDetails) {
@@ -527,7 +600,11 @@ fun DiagnosisDetailContent(
                         )
                     }
 
-                    AnimatedVisibility(visible = showMoreDetails) {
+                    AnimatedVisibility(
+                        visible = showMoreDetails,
+                        enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                        exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                    ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                             modifier = Modifier.padding(bottom = 6.dp)
@@ -542,6 +619,24 @@ fun DiagnosisDetailContent(
                                     )
                                     Text(
                                         text = scan.plantOverview,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                            if (!derivedCause.isNullOrBlank()) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.testTag("diagnosis_cause_section")
+                                ) {
+                                    Text(
+                                        text = strings.resultCauseTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = derivedCause,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -630,147 +725,285 @@ fun DiagnosisDetailContent(
             )
         }
 
-        // 9. Interactive Follow-Up AI Advisor
+        // 9. Follow-up Q&A inside a bottom sheet behind "Ask the agronomist"
         if (onAskFollowUp != null) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = elevatedTonalSurfaceColor(),
+            FilledTonalButton(
+                onClick = { showAgronomistSheet = true },
+                shape = RoundedCornerShape(16.dp),
+                colors = appTonalButtonColors(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("diagnosis_followup_card")
+                    .heightIn(min = 52.dp)
+                    .testTag("diagnosis_ask_agronomist_button")
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Icon(
+                    imageVector = AppIcons.MessageCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.resultAskAgronomistBtn,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+
+    if (showAgronomistSheet && onAskFollowUp != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAgronomistSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .testTag("diagnosis_followup_card"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Icon(
+                        imageVector = AppIcons.AgroOffice,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = strings.resultAskFollowUpTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showAgronomistSheet = false },
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
-                            imageVector = AppIcons.AgroOffice,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = strings.resultAskFollowUpTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            imageVector = AppIcons.Close,
+                            contentDescription = strings.close,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AssistChip(
-                            onClick = { onAskFollowUp(strings.resultQuickQ1) },
-                            colors = appAssistChipColors(),
-                            border = appOutlinedButtonBorder(),
-                            label = { Text(strings.resultQuickQ1, style = MaterialTheme.typography.labelMedium) }
-                        )
-                        AssistChip(
-                            onClick = { onAskFollowUp(strings.resultQuickQ2) },
-                            colors = appAssistChipColors(),
-                            border = appOutlinedButtonBorder(),
-                            label = { Text(strings.resultQuickQ2, style = MaterialTheme.typography.labelMedium) }
-                        )
-                    }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AssistChip(
+                        onClick = { onAskFollowUp(strings.resultQuickQ1) },
+                        colors = appAssistChipColors(),
+                        border = appOutlinedButtonBorder(),
+                        label = { Text(strings.resultQuickQ1, style = MaterialTheme.typography.labelMedium) }
+                    )
+                    AssistChip(
+                        onClick = { onAskFollowUp(strings.resultQuickQ2) },
+                        colors = appAssistChipColors(),
+                        border = appOutlinedButtonBorder(),
+                        label = { Text(strings.resultQuickQ2, style = MaterialTheme.typography.labelMedium) }
+                    )
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        VoiceOutlinedTextField(
-                            value = questionInput,
-                            onValueChange = { questionInput = it },
-                            language = language,
-                            isOnline = isOnline,
-                            strings = strings,
-                            placeholderText = strings.resultAskPlaceholder,
-                            singleLine = true,
-                            maxLength = 240,
-                            shape = RoundedCornerShape(16.dp),
-                            testTagPrefix = "followup_input",
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("followup_input")
-                        )
-                        IconButton(
-                            onClick = {
-                                if (questionInput.isNotBlank()) {
-                                    onAskFollowUp(questionInput)
-                                    questionInput = ""
-                                }
-                            },
-                            enabled = questionInput.isNotBlank() && followUpState !is FollowUpUiState.Streaming,
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                                .testTag("followup_send_button")
-                        ) {
-                            if (followUpState is FollowUpUiState.Streaming) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = AppIcons.Send,
-                                    contentDescription = strings.resultSendQuestion,
-                                    tint = MaterialTheme.colorScheme.onPrimary
-                                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VoiceOutlinedTextField(
+                        value = questionInput,
+                        onValueChange = { questionInput = it },
+                        language = language,
+                        isOnline = isOnline,
+                        strings = strings,
+                        placeholderText = strings.resultAskPlaceholder,
+                        singleLine = true,
+                        maxLength = 240,
+                        shape = RoundedCornerShape(16.dp),
+                        testTagPrefix = "followup_input",
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("followup_input")
+                    )
+                    IconButton(
+                        onClick = {
+                            if (questionInput.isNotBlank()) {
+                                onAskFollowUp(questionInput)
+                                questionInput = ""
                             }
+                        },
+                        enabled = questionInput.isNotBlank() && followUpState !is FollowUpUiState.Streaming,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .testTag("followup_send_button")
+                    ) {
+                        if (followUpState is FollowUpUiState.Streaming) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AppIcons.Send,
+                                contentDescription = strings.resultSendQuestion,
+                                tint = MaterialTheme.colorScheme.onPrimary
+                            )
                         }
                     }
+                }
 
-                    AnimatedVisibility(visible = followUpState !is FollowUpUiState.Idle) {
-                        when (followUpState) {
-                            is FollowUpUiState.Streaming -> FollowUpAnswerBubble(
-                                question = followUpState.question,
-                                answer = followUpState.answer.ifBlank { strings.loading }
-                            )
-                            is FollowUpUiState.Done -> FollowUpAnswerBubble(
-                                question = followUpState.question,
-                                answer = followUpState.answer
-                            )
-                            is FollowUpUiState.Error -> Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
+                AnimatedVisibility(
+                    visible = followUpState !is FollowUpUiState.Idle,
+                    enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                    exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                ) {
+                    when (followUpState) {
+                        is FollowUpUiState.Streaming -> FollowUpAnswerBubble(
+                            question = followUpState.question,
+                            answer = followUpState.answer.ifBlank { strings.loading }
+                        )
+                        is FollowUpUiState.Done -> FollowUpAnswerBubble(
+                            question = followUpState.question,
+                            answer = followUpState.answer
+                        )
+                        is FollowUpUiState.Error -> Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = if (followUpState.requiresReauth) {
-                                            strings.authSessionExpiredDesc
-                                        } else {
-                                            followUpState.message
-                                        },
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    if (followUpState.requiresReauth && onReauthenticateClick != null) {
-                                        Button(
-                                            onClick = onReauthenticateClick,
-                                            colors = appPrimaryButtonColors(),
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .testTag("followup_reauth_button")
-                                        ) {
-                                            Text(strings.authReauthenticateBtn)
-                                        }
+                                Text(
+                                    text = if (followUpState.requiresReauth) {
+                                        strings.authSessionExpiredDesc
+                                    } else {
+                                        followUpState.message
+                                    },
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                if (followUpState.requiresReauth && onReauthenticateClick != null) {
+                                    Button(
+                                        onClick = onReauthenticateClick,
+                                        colors = appPrimaryButtonColors(),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("followup_reauth_button")
+                                    ) {
+                                        Text(strings.authReauthenticateBtn)
                                     }
                                 }
                             }
-                            FollowUpUiState.Idle -> Unit
                         }
+                        FollowUpUiState.Idle -> Unit
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WhatToDoNowCard(
+    title: String,
+    steps: List<String>,
+    checkedIndices: Set<Int>,
+    onToggleStep: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val stepIcons = listOf(AppIcons.Leaf, AppIcons.ShieldCheck, AppIcons.Clock)
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = elevatedTonalSurfaceColor(),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.MedicalBag,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            steps.forEachIndexed { index, item ->
+                val isChecked = index in checkedIndices
+                val stepIcon = stepIcons.getOrElse(index) { AppIcons.CheckCircle }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isChecked) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = if (isChecked) appCardBorder(accent = true) else actionCardBorder(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 54.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .toggleable(
+                            value = isChecked,
+                            role = Role.Checkbox,
+                            onValueChange = { onToggleStep(index) }
+                        )
+                        .testTag("diagnosis_action_step_$index")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = stepIcon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = item,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None
+                            ),
+                            color = if (isChecked) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Checkbox(
+                            checked = isChecked,
+                            onCheckedChange = null
+                        )
                     }
                 }
             }
@@ -1101,10 +1334,10 @@ private fun NearbySolutionsCard(
                 }
 
                 if (onViewAllNearbyMapClick != null) {
-                    Button(
+                    FilledTonalButton(
                         onClick = onViewAllNearbyMapClick,
                         shape = RoundedCornerShape(16.dp),
-                        colors = appPrimaryButtonColors(),
+                        colors = appTonalButtonColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -1348,7 +1581,12 @@ fun CandidateDiseasesCard(
                 )
             }
 
-            AnimatedVisibility(visible = expanded) {
+            val reduceMotion = LocalReduceMotion.current
+            AnimatedVisibility(
+                visible = expanded,
+                enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = strings.candidateDiseasesSubtitle,

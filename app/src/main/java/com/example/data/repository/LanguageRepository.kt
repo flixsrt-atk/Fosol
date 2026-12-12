@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.i18n.AppLanguage
 import kotlinx.coroutines.flow.Flow
@@ -94,6 +95,11 @@ data class AppThemePreference(
 class LanguageRepository(private val context: Context) {
     private val languageKey = stringPreferencesKey("app_language")
     private val initialPermissionsPromptedKey = booleanPreferencesKey("initial_permissions_prompted_v1")
+    private val onboardingCompletedKey = booleanPreferencesKey("onboarding_completed_v1")
+    private val userDistrictUpazilaKey = stringPreferencesKey("user_district_upazila_v1")
+    private val userPreferredCropsKey = stringSetPreferencesKey("user_preferred_crops_v1")
+    private val cameraRationaleShownKey = booleanPreferencesKey("camera_rationale_shown_v1")
+    private val notificationRationaleShownKey = booleanPreferencesKey("notification_rationale_shown_v1")
     private val themeColorSourceKey = stringPreferencesKey("theme_color_source_v2")
     private val legacyThemeModeKey = stringPreferencesKey("theme_color_mode_v1")
     private val legacyThemeCustomSeedKey = intPreferencesKey("theme_custom_seed_argb_v1")
@@ -101,6 +107,7 @@ class LanguageRepository(private val context: Context) {
     private val appTextScaleKey = stringPreferencesKey("app_text_scale_v1")
     private val dailyScanDayKey = intPreferencesKey("daily_scan_day_v1")
     private val dailyScanCountKey = intPreferencesKey("daily_scan_count_v1")
+    private val cachedWeatherJsonKey = stringPreferencesKey("cached_weather_json_v1")
 
     val languageFlow: Flow<AppLanguage> = context.languageDataStore.data.map { prefs ->
         AppLanguage.fromCode(prefs[languageKey])
@@ -108,6 +115,33 @@ class LanguageRepository(private val context: Context) {
 
     val initialPermissionsPromptedFlow: Flow<Boolean> = context.languageDataStore.data.map { prefs ->
         prefs[initialPermissionsPromptedKey] ?: false
+    }
+
+    val onboardingCompletedFlow: Flow<Boolean> = context.languageDataStore.data.map { prefs ->
+        prefs[onboardingCompletedKey] ?: false
+    }
+
+    val userDistrictUpazilaFlow: Flow<String> = context.languageDataStore.data.map { prefs ->
+        prefs[userDistrictUpazilaKey].orEmpty()
+    }
+
+    val userPreferredCropsFlow: Flow<Set<String>> = context.languageDataStore.data.map { prefs ->
+        prefs[userPreferredCropsKey].orEmpty()
+    }
+
+    val cameraRationaleShownFlow: Flow<Boolean> = context.languageDataStore.data.map { prefs ->
+        prefs[cameraRationaleShownKey] ?: false
+    }
+
+    val notificationRationaleShownFlow: Flow<Boolean> = context.languageDataStore.data.map { prefs ->
+        prefs[notificationRationaleShownKey] ?: false
+    }
+
+    fun checkedActionsForScanFlow(scanId: String): Flow<Set<Int>> {
+        val key = stringSetPreferencesKey("scan_checked_steps_v1_$scanId")
+        return context.languageDataStore.data.map { prefs ->
+            prefs[key].orEmpty().mapNotNull { it.toIntOrNull() }.toSet()
+        }
     }
 
     val themePreferenceFlow: Flow<AppThemePreference> = context.languageDataStore.data.map { prefs ->
@@ -126,6 +160,10 @@ class LanguageRepository(private val context: Context) {
         if (storedDay == today) (prefs[dailyScanCountKey] ?: 0).coerceAtLeast(0) else 0
     }
 
+    val cachedWeatherJsonFlow: Flow<String?> = context.languageDataStore.data.map { prefs ->
+        prefs[cachedWeatherJsonKey]
+    }
+
     suspend fun setLanguage(language: AppLanguage) {
         context.languageDataStore.edit { prefs ->
             prefs[languageKey] = language.code
@@ -135,6 +173,44 @@ class LanguageRepository(private val context: Context) {
     suspend fun markInitialPermissionsPrompted() {
         context.languageDataStore.edit { prefs ->
             prefs[initialPermissionsPromptedKey] = true
+        }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.languageDataStore.edit { prefs ->
+            prefs[onboardingCompletedKey] = completed
+        }
+    }
+
+    suspend fun saveUserPreferences(districtUpazila: String, cropWireNames: Set<String>) {
+        context.languageDataStore.edit { prefs ->
+            prefs[userDistrictUpazilaKey] = districtUpazila.trim().take(100)
+            prefs[userPreferredCropsKey] = cropWireNames
+        }
+    }
+
+    suspend fun markCameraRationaleShown() {
+        context.languageDataStore.edit { prefs ->
+            prefs[cameraRationaleShownKey] = true
+        }
+    }
+
+    suspend fun markNotificationRationaleShown() {
+        context.languageDataStore.edit { prefs ->
+            prefs[notificationRationaleShownKey] = true
+        }
+    }
+
+    suspend fun toggleActionStepDone(scanId: String, stepIndex: Int) {
+        if (scanId.isBlank()) return
+        val key = stringSetPreferencesKey("scan_checked_steps_v1_$scanId")
+        val idxStr = stepIndex.toString()
+        context.languageDataStore.edit { prefs ->
+            val current = prefs[key].orEmpty().toMutableSet()
+            if (!current.add(idxStr)) {
+                current.remove(idxStr)
+            }
+            prefs[key] = current
         }
     }
 
@@ -162,6 +238,13 @@ class LanguageRepository(private val context: Context) {
             prefs[dailyScanCountKey] = updatedCount
         }
         return updatedCount
+    }
+
+    suspend fun saveCachedWeatherJson(json: String) {
+        if (json.isBlank()) return
+        context.languageDataStore.edit { prefs ->
+            prefs[cachedWeatherJsonKey] = json
+        }
     }
 
     private fun currentCalendarDayKey(): Int {

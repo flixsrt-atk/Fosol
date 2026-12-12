@@ -83,6 +83,11 @@ import kotlin.math.sinh
 private const val OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"
 private const val OSM_REPORT_ISSUE_URL = "https://www.openstreetmap.org/fixthemap"
 
+private val FALLBACK_TILE_URL_TEMPLATES = listOf(
+    "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
+    "https://tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png"
+)
+
 internal fun buildOsmTileUrl(template: String, z: Int, x: Int, y: Int): String {
     val safeTemplate = template.takeIf {
         it.startsWith("https://") &&
@@ -96,9 +101,19 @@ internal fun buildOsmTileUrl(template: String, z: Int, x: Int, y: Int): String {
         .replace("{y}", y.toString())
 }
 
+internal fun buildTileUrlCandidates(primaryTemplate: String, z: Int, x: Int, y: Int): List<String> {
+    val templates = buildList {
+        add(primaryTemplate)
+        add(RemoteConfigRepository.DEFAULT_TILE_URL_TEMPLATE)
+        addAll(FALLBACK_TILE_URL_TEMPLATES)
+    }
+    return templates.map { buildOsmTileUrl(it, z, x, y) }.distinct()
+}
+
 private object OsmTileCache {
     val memory = LruCache<String, ImageBitmap>(64)
     val inFlight: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+    val failed: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
     val concurrencyLimiter = Semaphore(4)
 }
 
@@ -135,7 +150,8 @@ fun FreeInteractiveMap(
     radiusKm: Int,
     strings: UiStrings,
     onSelectPlace: (NearbyPlace?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    refreshToken: Int = 0
 ) {
     val context = LocalContext.current
     val anchorLat = userLatitude ?: places.firstOrNull()?.latitude ?: 23.8103
@@ -200,45 +216,75 @@ fun FreeInteractiveMap(
 
         val tileUrlTemplate = RemoteConfigRepository.shared().current().tileUrlTemplate
 
-        LaunchedEffect(visibleKeys, tileUrlTemplate) {
+        LaunchedEffect(refreshToken) {
+            if (refreshToken > 0) {
+                OsmTileCache.failed.clear()
+                tilesUnavailable = false
+                tileRevision++
+            }
+        }
+
+        LaunchedEffect(visibleKeys, tileUrlTemplate, refreshToken) {
+            val visibleKeyStrings = visibleKeys.map { (z, x, y) -> "$z/$x/$y" }
             visibleKeys.forEach { (z, x, y) ->
                 val key = "$z/$x/$y"
                 if (OsmTileCache.memory.get(key) == null && OsmTileCache.inFlight.add(key)) {
                     launch(Dispatchers.IO) {
+                        var loadedBitmap: ImageBitmap? = null
                         try {
                             OsmTileCache.concurrencyLimiter.withPermit {
-                                val tileUrl = buildOsmTileUrl(tileUrlTemplate, z, x, y)
-                                val req = Request.Builder()
-                                    .url(tileUrl)
-                                    .header("User-Agent", OsmHttpClientProvider.buildUserAgent())
-                                    .header("Referer", OsmHttpClientProvider.buildReferer())
-                                    .build()
-                                OsmHttpClientProvider.sharedClient(context).newCall(req).execute().use { resp ->
-                                    if (resp.isSuccessful) {
-                                        val bytes = resp.body?.bytes()
-                                        val decodeOpts = BitmapFactory.Options().apply {
-                                            inPreferredConfig = Bitmap.Config.RGB_565
+                                val candidateUrls = buildTileUrlCandidates(tileUrlTemplate, z, x, y)
+                                val decodeOpts = BitmapFactory.Options().apply {
+                                    inPreferredConfig = Bitmap.Config.RGB_565
+                                }
+                                for (tileUrl in candidateUrls) {
+                                    val req = Request.Builder()
+                                        .url(tileUrl)
+                                        .header("User-Agent", OsmHttpClientProvider.buildUserAgent())
+                                        .header("Referer", OsmHttpClientProvider.buildReferer())
+                                        .header("Accept", "image/png,image/*;q=0.9")
+                                        .build()
+                                    val bmp = runCatching {
+                                        OsmHttpClientProvider.sharedClient(context).newCall(req).execute().use { resp ->
+                                            if (!resp.isSuccessful) return@use null
+                                            val bytes = resp.body?.bytes() ?: return@use null
+                                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
                                         }
-                                        val bmp = bytes?.let {
-                                            BitmapFactory.decodeByteArray(it, 0, it.size, decodeOpts)
-                                        }
-                                        if (bmp != null) {
-                                            OsmTileCache.memory.put(key, bmp.asImageBitmap())
-                                            withContext(Dispatchers.Main) {
-                                                tilesUnavailable = false
-                                                tileRevision++
-                                            }
-                                        }
-                                    } else {
-                                        withContext(Dispatchers.Main) {
-                                            tilesUnavailable = true
-                                        }
+                                    }.getOrNull()
+                                    if (bmp != null) {
+                                        loadedBitmap = bmp.asImageBitmap()
+                                        break
                                     }
                                 }
                             }
-                        } catch (_: Exception) {
+                            if (loadedBitmap != null) {
+                                OsmTileCache.failed.remove(key)
+                                OsmTileCache.memory.put(key, loadedBitmap)
+                            } else {
+                                OsmTileCache.failed.add(key)
+                            }
+                            val anyLoaded = visibleKeyStrings.any { OsmTileCache.memory.get(it) != null }
+                            val allFailed = visibleKeyStrings.isNotEmpty() &&
+                                visibleKeyStrings.all { OsmTileCache.memory.get(it) == null && OsmTileCache.failed.contains(it) }
                             withContext(Dispatchers.Main) {
-                                tilesUnavailable = true
+                                if (loadedBitmap != null || anyLoaded) {
+                                    tilesUnavailable = false
+                                } else if (allFailed) {
+                                    tilesUnavailable = true
+                                }
+                                if (loadedBitmap != null) {
+                                    tileRevision++
+                                }
+                            }
+                        } catch (_: Exception) {
+                            OsmTileCache.failed.add(key)
+                            val anyLoaded = visibleKeyStrings.any { OsmTileCache.memory.get(it) != null }
+                            val allFailed = visibleKeyStrings.isNotEmpty() &&
+                                visibleKeyStrings.all { OsmTileCache.memory.get(it) == null && OsmTileCache.failed.contains(it) }
+                            withContext(Dispatchers.Main) {
+                                if (!anyLoaded && allFailed) {
+                                    tilesUnavailable = true
+                                }
                             }
                         } finally {
                             OsmTileCache.inFlight.remove(key)

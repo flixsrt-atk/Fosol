@@ -1,6 +1,12 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,12 +54,14 @@ import com.example.data.offline.SymptomAnswer
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.appFilterChipBorder
 import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appOutlinedButtonBorder
 import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
+import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.standardTonalSurfaceColor
 import com.example.ui.theme.statusHealthyColors
@@ -292,7 +301,12 @@ fun OfflinePreliminaryCard(
                         )
                     }
 
-                    AnimatedVisibility(visible = showSignalsGrid) {
+                    val reduceMotion = LocalReduceMotion.current
+                    AnimatedVisibility(
+                        visible = showSignalsGrid,
+                        enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                        exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                    ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.testTag("offline_metrics_grid")
@@ -649,12 +663,9 @@ fun OfflinePreliminaryCard(
         }
 
         if (onSetCareReminder != null) {
-            Button(
+            FilledTonalButton(
                 onClick = onSetCareReminder,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ),
+                colors = appTonalButtonColors(),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()

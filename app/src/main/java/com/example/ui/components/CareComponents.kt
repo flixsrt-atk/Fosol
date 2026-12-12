@@ -40,10 +40,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -79,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -104,6 +108,8 @@ import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appOutlinedButtonBorder
 import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
+import com.example.ui.theme.appTonalButtonColors
+import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.standardTonalSurfaceColor
 import com.example.ui.theme.statusHealthyColors
 import com.example.ui.theme.statusMildColors
@@ -128,127 +134,186 @@ fun DiagnosisQuickActionsRow(
     onSetReminderClick: (() -> Unit)?,
     onMarkTreatmentStarted: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    onShareClick: (() -> Unit)? = null
+    onShareClick: (() -> Unit)? = null,
+    onReadAloudClick: (() -> Unit)? = null,
+    isReadingAloud: Boolean = false
 ) {
     val markTreatment = onMarkTreatmentStarted.takeIf { scan.treatmentStartedAt == null && scan.id.isNotBlank() }
     val showMarkTreated = markTreatment != null
-    if (onSetReminderClick == null && !showMarkTreated && scan.treatmentStartedAt == null && onShareClick == null) {
+    if (onSetReminderClick == null &&
+        !showMarkTreated &&
+        scan.treatmentStartedAt == null &&
+        onShareClick == null &&
+        onReadAloudClick == null
+    ) {
         return
     }
+    val largeFont = LocalDensity.current.fontScale >= 1.45f
+
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        val hasTwoPrimaryActions = onSetReminderClick != null && showMarkTreated
-        if (onSetReminderClick != null || showMarkTreated || (onShareClick != null && !hasTwoPrimaryActions)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (onSetReminderClick != null) {
-                    Button(
-                        onClick = onSetReminderClick,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = appPrimaryButtonColors(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 50.dp)
-                            .testTag("set_care_reminder_button")
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Bell,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.actionSetCareReminder,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+        if (markTreatment != null || onSetReminderClick != null) {
+            if (largeFont && markTreatment != null && onSetReminderClick != null) {
+                // Vertical stack keeps large Bangla CTAs readable without ellipsis at 2.0x font scale
+                Button(
+                    onClick = markTreatment,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = appPrimaryButtonColors(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("mark_treated_button")
+                ) {
+                    Icon(
+                        imageVector = AppIcons.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.actionMarkTreated,
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
-
-                if (markTreatment != null) {
-                    OutlinedButton(
-                        onClick = markTreatment,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = appOutlinedButtonColors(),
-                        border = appOutlinedButtonBorder(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 50.dp)
-                            .testTag("mark_treated_button")
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.CheckCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.actionMarkTreated,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                FilledTonalButton(
+                    onClick = onSetReminderClick,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = appTonalButtonColors(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("set_care_reminder_button")
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Bell,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.actionSetCareReminder,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (markTreatment != null) {
+                        Button(
+                            onClick = markTreatment,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = appPrimaryButtonColors(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .heightIn(min = 52.dp)
+                                .testTag("mark_treated_button")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.CheckCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.actionMarkTreated,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                } else if (onShareClick != null) {
-                    OutlinedButton(
-                        onClick = onShareClick,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = appOutlinedButtonColors(),
-                        border = appOutlinedButtonBorder(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 50.dp)
-                            .testTag("diagnosis_share_button")
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Share,
-                            contentDescription = strings.actionShareDiagnosis,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = strings.actionShareDiagnosis,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+
+                    if (onSetReminderClick != null) {
+                        FilledTonalButton(
+                            onClick = onSetReminderClick,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = appTonalButtonColors(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 52.dp)
+                                .testTag("set_care_reminder_button")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Bell,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.actionSetCareReminder,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
         }
 
-        if (hasTwoPrimaryActions && onShareClick != null) {
-            OutlinedButton(
-                onClick = onShareClick,
-                shape = RoundedCornerShape(16.dp),
-                colors = appOutlinedButtonColors(),
-                border = appOutlinedButtonBorder(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("diagnosis_share_button")
+        if (onReadAloudClick != null || onShareClick != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = AppIcons.Share,
-                    contentDescription = strings.actionShareDiagnosis,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = strings.actionShareDiagnosis,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (onReadAloudClick != null) {
+                    FilledTonalIconButton(
+                        onClick = onReadAloudClick,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = if (isReadingAloud) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            contentColor = if (isReadingAloud) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        ),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("diagnosis_read_aloud_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isReadingAloud) AppIcons.VolumeOff else AppIcons.Volume2,
+                            contentDescription = if (isReadingAloud) {
+                                strings.actionStopReading
+                            } else {
+                                strings.actionReadAloud
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (onShareClick != null) {
+                    FilledTonalIconButton(
+                        onClick = onShareClick,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("diagnosis_share_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Share,
+                            contentDescription = strings.actionShareDiagnosis,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -258,7 +323,6 @@ fun DiagnosisQuickActionsRow(
             Surface(
                 color = treatedColors.container,
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, treatedColors.content.copy(alpha = 0.28f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("treatment_started_badge")
@@ -303,7 +367,10 @@ fun BeforeAfterRecoveryCard(
     onRemoveAfterPhoto: (() -> Unit)? = null,
     onTakeFollowUpScan: (() -> Unit)? = null,
     onOpenFollowUpScan: ((ScanRecord) -> Unit)? = null,
-    onReauthenticateClick: (() -> Unit)? = null
+    onReauthenticateClick: (() -> Unit)? = null,
+    timelineScans: List<ScanRecord> = emptyList(),
+    onOpenTimelineScan: ((ScanRecord) -> Unit)? = null,
+    language: AppLanguage = AppLanguage.ENGLISH
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -378,11 +445,9 @@ fun BeforeAfterRecoveryCard(
         else -> (followUpScan?.recoveryProbability ?: scan.recoveryProbability)?.toInt()?.coerceIn(0, 100)
     }
 
-    Card(
+    Surface(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = appCardBorder(accent = true),
-        elevation = appCardElevation(),
+        color = elevatedTonalSurfaceColor(),
         modifier = modifier
             .fillMaxWidth()
             .testTag("before_after_recovery_card")
@@ -771,7 +836,9 @@ fun BeforeAfterRecoveryCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
-                                modifier = Modifier.size(54.dp),
+                                modifier = Modifier
+                                    .size(58.dp)
+                                    .testTag("recovery_percentage_ring"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 CircularProgressIndicator(
@@ -782,32 +849,19 @@ fun BeforeAfterRecoveryCard(
                                     modifier = Modifier.fillMaxSize()
                                 )
                                 Text(
-                                    text = "$resolvedRecoveryPct%",
+                                    text = localizeDigits("$resolvedRecoveryPct%", language),
                                     style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlusJakartaFontFamily),
                                     fontWeight = FontWeight.Bold,
                                     color = barColor
                                 )
                             }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "${strings.recoveryProbabilityLabel}: $resolvedRecoveryPct%",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                LinearProgressIndicator(
-                                    progress = { resolvedRecoveryPct / 100f },
-                                    color = barColor,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(50))
-                                )
-                            }
+                            Text(
+                                text = strings.recoveryProbabilityLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
 
                         if (!beforeAfterState.comparisonSummary.isNullOrBlank()) {
@@ -830,6 +884,78 @@ fun BeforeAfterRecoveryCard(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (timelineScans.size >= 2) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("recovery_timeline_strip")
+                ) {
+                    Text(
+                        text = strings.recoveryTimelineTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(timelineScans, key = { it.id }) { item ->
+                            val isActive = item.id == scan.id || item.id == followUpScan?.id
+                            val locale = remember(language) {
+                                if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.US
+                            }
+                            val shortDate = remember(item.createdAt, locale) {
+                                item.createdAt?.toDate()?.let { date ->
+                                    localizeDigits(SimpleDateFormat("dd MMM", locale).format(date), language)
+                                } ?: "—"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isActive) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    standardTonalSurfaceColor()
+                                },
+                                border = if (onOpenTimelineScan != null) {
+                                    appCardBorder(accent = isActive)
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .then(
+                                        if (onOpenTimelineScan != null) {
+                                            Modifier.clickable { onOpenTimelineScan(item) }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .testTag("timeline_node_${item.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = shortDate,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isActive) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                    HealthStatusBadge(status = item.statusEnum(), strings = strings)
+                                }
                             }
                         }
                     }

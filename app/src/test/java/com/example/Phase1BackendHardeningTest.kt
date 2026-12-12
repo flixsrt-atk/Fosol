@@ -448,6 +448,8 @@ class Phase1BackendHardeningTest {
                 }
             }
         }
+        composeRule.onNodeWithTag("diagnosis_ask_agronomist_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("followup_reauth_button").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(followUpReauthClicked)
     }

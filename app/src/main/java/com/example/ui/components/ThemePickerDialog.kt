@@ -450,11 +450,11 @@ private fun PaletteSwatchOption(
             .clip(RoundedCornerShape(14.dp))
             .background(
                 if (selected) MaterialTheme.colorScheme.primaryContainer
-                else Color.Transparent
+                else MaterialTheme.colorScheme.surfaceContainerLow
             )
             .border(
-                width = if (selected) 1.4.dp else 0.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 shape = RoundedCornerShape(14.dp)
             )
             .selectable(
@@ -472,7 +472,7 @@ private fun PaletteSwatchOption(
                 .clip(CircleShape)
                 .background(swatchColor)
                 .border(
-                    width = if (selected) 2.2.dp else 1.2.dp,
+                    width = if (selected) 2.5.dp else 1.2.dp,
                     color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.outline,
                     shape = CircleShape
                 )
@@ -509,8 +509,12 @@ private fun BrightnessOptionChip(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        border = if (selected) BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary) else null,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        border = if (selected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        },
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
@@ -524,23 +528,24 @@ private fun BrightnessOptionChip(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
         ) {
             if (selected) {
                 Icon(
                     imageVector = AppIcons.Check,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

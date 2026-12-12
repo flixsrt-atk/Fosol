@@ -219,6 +219,7 @@ internal fun isRetryManagerBackoffOrRejection(errorText: String?): Boolean {
     if (msg.isBlank()) return false
     return msg.contains("too many attempts") ||
         msg.contains("app attestation failed") ||
+        msg.contains("package name not allowed") ||
         msg.contains("permission_denied") ||
         msg.contains("error returned from api") ||
         msg.contains(" 400") ||

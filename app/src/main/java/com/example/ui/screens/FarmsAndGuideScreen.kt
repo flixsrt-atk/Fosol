@@ -79,17 +79,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.AgronomyGuideCatalog
+import com.example.data.model.CareReminder
 import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
+import com.example.data.model.HealthStatus
+import com.example.data.model.ReminderStatus
 import com.example.data.model.ScanRecord
 import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
+import com.example.ui.components.AppEmptyOrErrorStateCard
 import com.example.ui.components.BeforeAfterRecoveryCard
 import com.example.ui.components.DiseaseGuideCard
 import com.example.ui.components.HealthStatusBadge
 import com.example.ui.components.NearbyPlaceRow
+import com.example.ui.components.SkeletonScanList
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
@@ -107,6 +112,9 @@ import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.standardTonalSurfaceColor
+import com.example.ui.theme.statusHealthyColors
+import com.example.ui.theme.statusMildColors
+import com.example.ui.theme.statusSevereColors
 import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.UiState
 import java.util.Date
@@ -141,7 +149,9 @@ fun FarmsAndGuideScreen(
     onTakeFollowUpScan: (ScanRecord) -> Unit = {},
     onOpenFollowUpScan: (ScanRecord) -> Unit = {},
     onStartNewScan: () -> Unit = {},
-    onReauthenticateClick: () -> Unit = {}
+    onReauthenticateClick: () -> Unit = {},
+    allReminders: List<CareReminder> = emptyList(),
+    onRetry: () -> Unit = {}
 ) {
     val allScans = (scansState as? UiState.Success)?.data.orEmpty()
     var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0 = Farms, 1 = Disease Guide
@@ -264,28 +274,21 @@ fun FarmsAndGuideScreen(
 
                             when (farmsState) {
                                 UiState.Loading -> item {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(32.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator()
-                                    }
+                                    SkeletonScanList(
+                                        count = 3,
+                                        modifier = Modifier.testTag("farms_loading_skeleton")
+                                    )
                                 }
                                 is UiState.Error -> item {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.errorContainer,
-                                        shape = RoundedCornerShape(18.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = farmsState.message,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.padding(16.dp)
-                                        )
-                                    }
+                                    AppEmptyOrErrorStateCard(
+                                        icon = AppIcons.AlertTriangle,
+                                        message = farmsState.message,
+                                        actionLabel = strings.retryButton,
+                                        actionTag = "farms_retry_button",
+                                        isError = true,
+                                        onAction = onRetry,
+                                        modifier = Modifier.testTag("farms_error_card")
+                                    )
                                 }
                                 is UiState.Success -> {
                                     if (farmsState.data.isEmpty()) {
@@ -343,9 +346,17 @@ fun FarmsAndGuideScreen(
                                                             scan.farmName.equals(farm.name, ignoreCase = true))
                                                 }
                                             }
+                                            val openPlansCount = remember(allReminders, matchingScans) {
+                                                val scanIds = matchingScans.mapNotNull { it.id.takeIf(String::isNotBlank) }.toSet()
+                                                allReminders.count { rem ->
+                                                    rem.statusEnum() != ReminderStatus.DONE &&
+                                                        rem.scanId in scanIds
+                                                }
+                                            }
                                             FarmCard(
                                                 farm = farm,
                                                 matchingScans = matchingScans,
+                                                openPlansCount = openPlansCount,
                                                 strings = strings,
                                                 language = language,
                                                 onEdit = {
@@ -839,16 +850,24 @@ private fun SegmentTabButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FarmCard(
     farm: FarmRecord,
     matchingScans: List<ScanRecord>,
+    openPlansCount: Int,
     strings: UiStrings,
     language: AppLanguage,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val latestScan = matchingScans.firstOrNull()
+    val severeCount = remember(matchingScans) {
+        matchingScans.count { it.statusEnum() == HealthStatus.SEVERE }
+    }
+    val mildCount = remember(matchingScans) {
+        matchingScans.count { it.statusEnum() == HealthStatus.MILD }
+    }
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = elevatedTonalSurfaceColor(),
@@ -961,40 +980,126 @@ private fun FarmCard(
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = standardTonalSurfaceColor(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {}
-                    .testTag("farm_scans_badge_${farm.id}")
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = if (matchingScans.isEmpty()) {
-                            strings.farmNoScansYet
-                        } else {
-                            localizeDigits(
-                                String.format(strings.farmScanCountFmt, matchingScans.size),
-                                language
-                            )
-                        },
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = PlusJakartaFontFamily
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (latestScan != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        HealthStatusBadge(
-                            status = latestScan.statusEnum(),
-                            strings = strings
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {}
+                            .testTag("farm_scans_badge_${farm.id}"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (matchingScans.isEmpty()) {
+                                strings.farmNoScansYet
+                            } else {
+                                localizeDigits(
+                                    String.format(strings.farmScanCountFmt, matchingScans.size),
+                                    language
+                                )
+                            },
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = PlusJakartaFontFamily
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
                         )
+                        if (latestScan != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            HealthStatusBadge(
+                                status = latestScan.statusEnum(),
+                                strings = strings
+                            )
+                        }
+                    }
+
+                    if (matchingScans.isNotEmpty() || openPlansCount > 0) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (openPlansCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier
+                                        .semantics(mergeDescendants = true) {}
+                                        .testTag("farm_open_plans_${farm.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Bell,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = localizeDigits(
+                                                String.format(strings.farmOpenPlansFmt, openPlansCount),
+                                                language
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = PlusJakartaFontFamily
+                                            ),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (matchingScans.isNotEmpty()) {
+                                val healthyColors = statusHealthyColors()
+                                val mildColors = statusMildColors()
+                                val severeColors = statusSevereColors()
+                                val (riskLabel, riskIcon, riskPalette) = when {
+                                    severeCount > 0 || latestScan?.statusEnum() == HealthStatus.SEVERE ->
+                                        Triple(strings.farmRiskHigh, AppIcons.AlertTriangle, severeColors)
+                                    mildCount > 0 || openPlansCount > 0 || latestScan?.statusEnum() == HealthStatus.MILD ->
+                                        Triple(strings.farmRiskMedium, AppIcons.Info, mildColors)
+                                    else ->
+                                        Triple(strings.farmRiskLow, AppIcons.ShieldCheck, healthyColors)
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = riskPalette.container,
+                                    modifier = Modifier
+                                        .semantics(mergeDescendants = true) {}
+                                        .testTag("farm_risk_chip_${farm.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = riskIcon,
+                                            contentDescription = riskLabel,
+                                            tint = riskPalette.content,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = riskLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = riskPalette.content
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1303,10 +1408,10 @@ private fun CachedNearbyAgroCard(
                 }
             }
 
-            Button(
+            FilledTonalButton(
                 onClick = onOpenNearby,
                 shape = RoundedCornerShape(14.dp),
-                colors = appPrimaryButtonColors(),
+                colors = appTonalButtonColors(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -1380,10 +1485,10 @@ private fun BeforeAfterComparisonSection(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Button(
+                FilledTonalButton(
                     onClick = onStartNewScan,
                     shape = RoundedCornerShape(14.dp),
-                    colors = appPrimaryButtonColors(),
+                    colors = appTonalButtonColors(),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("farms_before_after_scan_cta")
@@ -1411,6 +1516,17 @@ private fun BeforeAfterComparisonSection(
             allScans.firstOrNull { it.id == fId }
         } ?: allScans.firstOrNull {
             selectedScan.id.isNotBlank() && it.parentScanId == selectedScan.id
+        }
+    }
+    val timelineScans = remember(selectedScan, allScans) {
+        val rootId = selectedScan.parentScanId?.takeIf { it.isNotBlank() } ?: selectedScan.id
+        if (rootId.isBlank()) {
+            listOf(selectedScan)
+        } else {
+            allScans
+                .filter { it.id == rootId || it.parentScanId == rootId }
+                .distinctBy { it.id }
+                .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
         }
     }
 
@@ -1475,7 +1591,10 @@ private fun BeforeAfterComparisonSection(
             onRemoveAfterPhoto = { onRemoveAfterPhoto(selectedScan) },
             onTakeFollowUpScan = { onTakeFollowUpScan(selectedScan) },
             onOpenFollowUpScan = onOpenFollowUpScan,
-            onReauthenticateClick = onReauthenticateClick
+            onReauthenticateClick = onReauthenticateClick,
+            timelineScans = timelineScans,
+            onOpenTimelineScan = onOpenFollowUpScan,
+            language = language
         )
     }
 }

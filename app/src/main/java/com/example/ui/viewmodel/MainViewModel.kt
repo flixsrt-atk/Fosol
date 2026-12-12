@@ -44,6 +44,8 @@ import com.example.data.repository.FarmAndScanRepository
 import com.example.data.repository.LanguageRepository
 import com.example.data.repository.ReminderRepository
 import com.example.data.repository.RemoteConfigRepository
+import com.example.data.weather.WeatherReport
+import com.example.data.weather.WeatherRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
 import com.example.notifications.ScanNotificationHelper
@@ -56,11 +58,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -147,6 +151,12 @@ data class NearbyPlacesUiState(
         }
 }
 
+data class WeatherUiState(
+    val isLoading: Boolean = false,
+    val report: WeatherReport? = null,
+    val errorMessage: String? = null
+)
+
 class MainViewModel(
     private val repository: FarmAndScanRepository,
     private val aiRepository: CropAiRepository,
@@ -160,7 +170,8 @@ class MainViewModel(
     private val diseaseGuideDao: DiseaseGuideDao? = null,
     private val appContext: Context? = null,
     private val languageRepository: LanguageRepository? = null,
-    private val remoteConfigRepository: RemoteConfigRepository = RemoteConfigRepository.shared()
+    private val remoteConfigRepository: RemoteConfigRepository = RemoteConfigRepository.shared(),
+    private val weatherRepository: WeatherRepository? = WeatherRepository()
 ) : ViewModel() {
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
@@ -173,6 +184,58 @@ class MainViewModel(
                 started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
                 initialValue = 0
             )
+
+    private val fallbackOnboardingCompleted = MutableStateFlow(true)
+    val onboardingCompleted: StateFlow<Boolean?> =
+        (languageRepository?.onboardingCompletedFlow?.map<Boolean, Boolean?> { it } ?: fallbackOnboardingCompleted)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = if (languageRepository == null) true else null
+            )
+
+    private val fallbackDistrictUpazila = MutableStateFlow("")
+    val userDistrictUpazila: StateFlow<String> =
+        (languageRepository?.userDistrictUpazilaFlow ?: fallbackDistrictUpazila)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = ""
+            )
+
+    private val fallbackPreferredCrops = MutableStateFlow<Set<String>>(emptySet())
+    val userPreferredCrops: StateFlow<Set<String>> =
+        (languageRepository?.userPreferredCropsFlow ?: fallbackPreferredCrops)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptySet()
+            )
+
+    private val fallbackCameraRationaleShown = MutableStateFlow(false)
+    val cameraRationaleShown: StateFlow<Boolean> =
+        (languageRepository?.cameraRationaleShownFlow ?: fallbackCameraRationaleShown)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = false
+            )
+
+    private val fallbackNotificationRationaleShown = MutableStateFlow(false)
+    val notificationRationaleShown: StateFlow<Boolean> =
+        (languageRepository?.notificationRationaleShownFlow ?: fallbackNotificationRationaleShown)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = false
+            )
+
+    private val checkedStepsFlows = ConcurrentHashMap<String, StateFlow<Set<Int>>>()
+    private val fallbackCheckedStepsByScan = ConcurrentHashMap<String, MutableStateFlow<Set<Int>>>()
+    private val retryTrigger = MutableStateFlow(0)
+
+    @Volatile
+    private var isUserOnScanScreen: Boolean = true
 
     val pendingScans: StateFlow<List<PendingScanItem>> = pendingQueue.observePending(currentUserId)
         .stateIn(
@@ -231,16 +294,20 @@ class MainViewModel(
                 initialValue = emptyList()
             )
 
-    val farmsState: StateFlow<UiState<List<FarmRecord>>> = repository.observeFarms(currentUserId)
-        .map<List<FarmRecord>, UiState<List<FarmRecord>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing farms", root)
-            emit(UiState.Error(root.message ?: "Failed to load farms"))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val farmsState: StateFlow<UiState<List<FarmRecord>>> = retryTrigger
+        .flatMapLatest {
+            repository.observeFarms(currentUserId)
+                .map<List<FarmRecord>, UiState<List<FarmRecord>>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val root = firestoreError ?: error
+                    Log.w(TAG, "Error observing farms", root)
+                    emit(UiState.Error(root.message ?: "Failed to load farms"))
+                }
         }
         .stateIn(
             scope = viewModelScope,
@@ -248,16 +315,20 @@ class MainViewModel(
             initialValue = UiState.Loading
         )
 
-    val scansState: StateFlow<UiState<List<ScanRecord>>> = repository.observeScans(currentUserId)
-        .map<List<ScanRecord>, UiState<List<ScanRecord>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val root = firestoreError ?: error
-            Log.w(TAG, "Error observing scans", root)
-            emit(UiState.Error(root.message ?: "Failed to load scan history"))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val scansState: StateFlow<UiState<List<ScanRecord>>> = retryTrigger
+        .flatMapLatest {
+            repository.observeScans(currentUserId)
+                .map<List<ScanRecord>, UiState<List<ScanRecord>>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val root = firestoreError ?: error
+                    Log.w(TAG, "Error observing scans", root)
+                    emit(UiState.Error(root.message ?: "Failed to load scan history"))
+                }
         }
         .stateIn(
             scope = viewModelScope,
@@ -313,6 +384,9 @@ class MainViewModel(
     )
     val nearbyUiState: StateFlow<NearbyPlacesUiState> = _nearbyUiState.asStateFlow()
 
+    private val _weatherUiState = MutableStateFlow(WeatherUiState())
+    val weatherUiState: StateFlow<WeatherUiState> = _weatherUiState.asStateFlow()
+
     private val originalScanByKey = ConcurrentHashMap<String, Pair<ScanRecord, String>>()
     private val originalComparisonByKey = ConcurrentHashMap<String, Pair<String?, List<String>>>()
     private val translationCache = ConcurrentHashMap<String, TranslatedScanContent>()
@@ -331,6 +405,7 @@ class MainViewModel(
     private var translateHistoryJob: Job? = null
     private var preloadNearbyJob: Job? = null
     private var nearbySearchJob: Job? = null
+    private var weatherJob: Job? = null
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -339,6 +414,18 @@ class MainViewModel(
                 val entries = DiseaseKnowledgeCatalog.loadEntries(appContext)
                 if (entries.isNotEmpty()) {
                     diseaseGuideDao?.upsertAll(entries.map { it.toEntity() })
+                }
+            }
+        }
+        languageRepository?.let { langRepo ->
+            viewModelScope.launch {
+                langRepo.cachedWeatherJsonFlow.collect { cachedJson ->
+                    if (_weatherUiState.value.report == null && !cachedJson.isNullOrBlank()) {
+                        val decoded = WeatherRepository.decodeReportJson(cachedJson, asCache = true)
+                        if (decoded != null) {
+                            _weatherUiState.value = _weatherUiState.value.copy(report = decoded)
+                        }
+                    }
                 }
             }
         }
@@ -359,6 +446,7 @@ class MainViewModel(
             var wasOnline = isOnline.value
             if (wasOnline) {
                 preloadNearbyIfNeeded(_currentLanguage.value)
+                refreshWeather(_currentLanguage.value, forceRefresh = false)
                 syncSignal.trySend(0L)
             }
             isOnline.collect { online ->
@@ -371,6 +459,7 @@ class MainViewModel(
                         runCatching { aiRepository.warmUpAppCheckIfReady() }
                     }
                     preloadNearbyIfNeeded(_currentLanguage.value)
+                    refreshWeather(_currentLanguage.value, forceRefresh = false)
                     val delayMs = if (!wasOnline) 900L else 0L
                     syncSignal.trySend(delayMs)
                 } else {
@@ -403,9 +492,89 @@ class MainViewModel(
         translateHistoryJob?.cancel()
         preloadNearbyJob?.cancel()
         nearbySearchJob?.cancel()
+        weatherJob?.cancel()
         syncSignal.close()
         networkMonitor.unregister()
     }
+
+    fun refreshWeather(
+        language: AppLanguage = _currentLanguage.value,
+        forceRefresh: Boolean = true
+    ) {
+        val repo = weatherRepository ?: return
+        if (!remoteConfigRepository.snapshot.value.weatherAlertsEnabled) return
+        if (!forceRefresh) {
+            val existing = _weatherUiState.value.report
+            if (existing != null && !existing.fromCache &&
+                (System.currentTimeMillis() - existing.fetchedAtEpochMs) < WeatherRepository.CACHE_STALE_MS
+            ) {
+                return
+            }
+            if (weatherJob?.isActive == true) return
+        }
+        if (!networkMonitor.refresh()) {
+            _weatherUiState.value = _weatherUiState.value.copy(
+                isLoading = false,
+                errorMessage = if (_weatherUiState.value.report == null) {
+                    stringsFor(language).weatherFetchFailedHint
+                } else {
+                    null
+                }
+            )
+            return
+        }
+        weatherJob?.cancel()
+        weatherJob = viewModelScope.launch {
+            _weatherUiState.value = _weatherUiState.value.copy(isLoading = true, errorMessage = null)
+            try {
+                val farmHint = resolvedLocationHint()
+                val resolved = runCatching {
+                    nearbyLocator?.resolveCoordinatesForWeather(farmHint, language)
+                }.getOrNull()
+                val cachedLoc = cachedNearbyAgro.value
+                val lat = resolved?.latitude ?: cachedLoc?.latitude ?: WeatherRepository.DEFAULT_LAT
+                val lon = resolved?.longitude ?: cachedLoc?.longitude ?: WeatherRepository.DEFAULT_LON
+                val defaultLabel = if (language == AppLanguage.BANGLA) "ঢাকা, বাংলাদেশ" else "Dhaka, Bangladesh"
+                val label = resolved?.locationLabel?.takeIf { it.isNotBlank() }
+                    ?: cachedLoc?.locationLabel?.takeIf { it.isNotBlank() }
+                    ?: farmHint
+                    ?: defaultLabel
+
+                val result = repo.fetchLiveWeather(lat, lon, label)
+                result.fold(
+                    onSuccess = { report ->
+                        _weatherUiState.value = WeatherUiState(
+                            isLoading = false,
+                            report = report,
+                            errorMessage = null
+                        )
+                        runCatching {
+                            languageRepository?.saveCachedWeatherJson(
+                                WeatherRepository.encodeReportJson(report)
+                            )
+                        }
+                    },
+                    onFailure = {
+                        _weatherUiState.value = _weatherUiState.value.copy(
+                            isLoading = false,
+                            errorMessage = stringsFor(language).weatherFetchFailedHint
+                        )
+                    }
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                _weatherUiState.value = _weatherUiState.value.copy(
+                    isLoading = false,
+                    errorMessage = stringsFor(language).weatherFetchFailedHint
+                )
+            }
+        }
+    }
+
+    private fun resolvedLocationHint(): String? =
+        (farmsState.value as? UiState.Success)?.data?.firstOrNull()?.location?.takeIf { it.isNotBlank() }
+            ?: userDistrictUpazila.value.takeIf { it.isNotBlank() }
 
     fun preloadNearbyIfNeeded(language: AppLanguage = _currentLanguage.value) {
         val locator = nearbyLocator ?: return
@@ -413,7 +582,7 @@ class MainViewModel(
         if (cachedNearbyAgro.value != null || preloadNearbyJob?.isActive == true) return
         preloadNearbyJob = viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val farmHint = (farmsState.value as? UiState.Success)?.data?.firstOrNull()?.location
+                val farmHint = resolvedLocationHint()
                 locator.resolveNearbyContext(
                     snapshot = null,
                     farmLocationHint = farmHint,
@@ -439,7 +608,14 @@ class MainViewModel(
     ) {
         val locator = nearbyLocator ?: return
         refreshLocationPermissionFlag()
-        if (!forceRefresh && _nearbyUiState.value.places.isNotEmpty()) return
+        val curNearby = _nearbyUiState.value
+        if (!forceRefresh &&
+            curNearby.places.isNotEmpty() &&
+            !curNearby.fromOfflineCache &&
+            !curNearby.usingFallbackOffices
+        ) {
+            return
+        }
         nearbySearchJob?.cancel()
         val radiusMeters = (_nearbyUiState.value.radiusKm * 1000).coerceIn(1_000, 25_000)
         val selectedCategories = _nearbyUiState.value.selectedTypeFilter?.let { setOf(it) }
@@ -462,7 +638,7 @@ class MainViewModel(
                 if (debounceMs > 0L) {
                     delay(debounceMs)
                 }
-                val farmHint = (farmsState.value as? UiState.Success)?.data?.firstOrNull()?.location
+                val farmHint = resolvedLocationHint()
                 val result = locator.searchNearbyPlaces(
                     radiusMeters = radiusMeters,
                     farmLocationHint = farmHint,
@@ -877,6 +1053,7 @@ class MainViewModel(
     fun refreshNetworkAndSync(language: AppLanguage = _currentLanguage.value) {
         _currentLanguage.value = language
         if (networkMonitor.refresh()) {
+            refreshWeather(language, forceRefresh = false)
             syncSignal.trySend(0L)
         }
     }
@@ -1583,6 +1760,12 @@ class MainViewModel(
                             savedToHistory = saveResult.isSuccess,
                             agronomistNote = diagnosis.agronomistNote
                         )
+                        if (!isUserOnScanScreen) {
+                            notificationHelper?.notifyBackgroundScanCompleted(
+                                scan = savedScan,
+                                language = _currentLanguage.value
+                            )
+                        }
                         AnalyticsEvents.logScanCompleted(
                             trustLevel = diagnosis.trustLevel.wireName,
                             online = true
@@ -1988,7 +2171,12 @@ class MainViewModel(
                 repository.updateFarm(currentUserId, record)
             }
             result.fold(
-                onSuccess = { onComplete() },
+                onSuccess = {
+                    if (networkMonitor.refresh()) {
+                        refreshWeather(_currentLanguage.value, forceRefresh = true)
+                    }
+                    onComplete()
+                },
                 onFailure = { e -> _actionError.value = e.localizedMessage }
             )
         }
@@ -2008,6 +2196,93 @@ class MainViewModel(
                 onSuccess = { onDeleted() },
                 onFailure = { e -> _actionError.value = e.localizedMessage }
             )
+        }
+    }
+
+    fun retryLoadData() {
+        retryTrigger.value += 1
+    }
+
+    fun setUserOnScanScreen(onScan: Boolean) {
+        isUserOnScanScreen = onScan
+    }
+
+    fun completeOnboarding(districtUpazila: String, preferredCrops: Set<String>) {
+        val cleanDistrict = districtUpazila.trim()
+        val cleanCrops = preferredCrops.filter { it.isNotBlank() }.toSet()
+        viewModelScope.launch {
+            if (languageRepository != null) {
+                languageRepository.saveUserPreferences(cleanDistrict, cleanCrops)
+                languageRepository.setOnboardingCompleted(true)
+            } else {
+                fallbackDistrictUpazila.value = cleanDistrict
+                fallbackPreferredCrops.value = cleanCrops
+                fallbackOnboardingCompleted.value = true
+            }
+            if (cleanDistrict.isNotBlank() && networkMonitor.refresh()) {
+                refreshWeather(_currentLanguage.value, forceRefresh = true)
+            }
+        }
+    }
+
+    fun skipOnboarding() {
+        viewModelScope.launch {
+            if (languageRepository != null) {
+                languageRepository.setOnboardingCompleted(true)
+            } else {
+                fallbackOnboardingCompleted.value = true
+            }
+        }
+    }
+
+    fun markCameraRationaleShown() {
+        viewModelScope.launch {
+            if (languageRepository != null) {
+                languageRepository.markCameraRationaleShown()
+            } else {
+                fallbackCameraRationaleShown.value = true
+            }
+        }
+    }
+
+    fun markNotificationRationaleShown() {
+        viewModelScope.launch {
+            if (languageRepository != null) {
+                languageRepository.markNotificationRationaleShown()
+            } else {
+                fallbackNotificationRationaleShown.value = true
+            }
+        }
+    }
+
+    fun observeCheckedActionSteps(scanId: String): StateFlow<Set<Int>> {
+        val key = scanId.ifBlank { "_transient" }
+        return checkedStepsFlows.getOrPut(key) {
+            val repo = languageRepository
+            if (repo != null) {
+                repo.checkedActionsForScanFlow(key).stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                    initialValue = emptySet()
+                )
+            } else {
+                fallbackCheckedStepsByScan.getOrPut(key) { MutableStateFlow(emptySet()) }.asStateFlow()
+            }
+        }
+    }
+
+    fun toggleActionStepDone(scanId: String, stepIndex: Int) {
+        val key = scanId.ifBlank { "_transient" }
+        viewModelScope.launch {
+            val repo = languageRepository
+            if (repo != null) {
+                repo.toggleActionStepDone(key, stepIndex)
+            } else {
+                val flow = fallbackCheckedStepsByScan.getOrPut(key) { MutableStateFlow(emptySet()) }
+                val cur = flow.value.toMutableSet()
+                if (!cur.add(stepIndex)) cur.remove(stepIndex)
+                flow.value = cur
+            }
         }
     }
 

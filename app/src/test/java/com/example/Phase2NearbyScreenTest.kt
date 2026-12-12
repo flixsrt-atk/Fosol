@@ -97,17 +97,14 @@ class Phase2NearbyScreenTest {
 
         composeRule.onNodeWithTag("nearby_close_button").assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nearby_refresh_button").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithTag("nearby_view_map_tab").assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithTag("nearby_view_list_tab").assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("nearby_bottom_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("nearby_zoom_in_button").assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nearby_zoom_out_button").assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nearby_recenter_button").assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nearby_osm_attribution").assertIsDisplayed()
         composeRule.onNodeWithTag("nearby_osm_report_issue").assertIsDisplayed()
 
-        // Switch to List and select a category with no places to trigger empty filter reset
-        composeRule.onNodeWithTag("nearby_view_list_tab").performClick()
-        composeRule.waitForIdle()
+        // Bottom sheet displays list card directly and filters reset cleanly
         composeRule.onNodeWithTag("nearby_place_card_p1").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nearby_filter_market").performClick()
@@ -124,7 +121,7 @@ class Phase2NearbyScreenTest {
     }
 
     @Test
-    fun `bangla dark extra large renders permission card localized digits and 48dp selected sheet actions`() {
+    fun `bangla dark extra large renders permission card rationale localized digits and 48dp selected sheet actions`() {
         val strings = stringsFor(AppLanguage.BANGLA)
         val places = samplePlaces()
         var state by mutableStateOf(
@@ -175,6 +172,16 @@ class Phase2NearbyScreenTest {
         composeRule.onNodeWithTag("nearby_marker_navigate_button").assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nearby_marker_view_maps_button").assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nearby_marker_call_button").assertHeightIsAtLeast(48.dp)
+
+        // Tapping Allow Location shows contextual rationale dialog before launching OS prompt
+        composeRule.onNodeWithTag("nearby_allow_location_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nearby_location_rationale_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("location_rationale_dismiss_button")
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nearby_location_rationale_dialog").assertDoesNotExist()
     }
 
     @Test

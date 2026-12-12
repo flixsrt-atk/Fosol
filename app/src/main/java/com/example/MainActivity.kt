@@ -10,6 +10,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -28,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
@@ -124,10 +132,14 @@ import com.example.ui.screens.FarmsAndGuideScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NearbyScreen
+import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ScanScreen
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.HealthyCroppingTheme
+import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.resolveEffectiveThemePreference
+import com.example.ui.viewmodel.DiagnosisUiState
 import com.example.ui.viewmodel.MainViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -138,6 +150,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -394,6 +407,7 @@ private fun AuthenticatedShell(
     val allReminders by viewModel.allReminders.collectAsStateWithLifecycle()
     val activeRemindersByScanId by viewModel.activeRemindersByScanId.collectAsStateWithLifecycle()
     val nearbyUiState by viewModel.nearbyUiState.collectAsStateWithLifecycle()
+    val weatherUiState by viewModel.weatherUiState.collectAsStateWithLifecycle()
     val cachedNearbyAgro by viewModel.cachedNearbyAgro.collectAsStateWithLifecycle()
     val diseaseGuides by viewModel.diseaseGuides.collectAsStateWithLifecycle()
     val isSyncingPending by viewModel.isSyncingPending.collectAsStateWithLifecycle()
@@ -413,35 +427,67 @@ private fun AuthenticatedShell(
     val isTranslatingResult by viewModel.isTranslatingResult.collectAsStateWithLifecycle()
     val dailyScanCount by viewModel.dailyScanCount.collectAsStateWithLifecycle()
     val remoteConfigSnapshot by RemoteConfigRepository.shared().snapshot.collectAsStateWithLifecycle()
+    val onboardingCompleted by viewModel.onboardingCompleted.collectAsStateWithLifecycle()
+    val userDistrictUpazila by viewModel.userDistrictUpazila.collectAsStateWithLifecycle()
+    val userPreferredCrops by viewModel.userPreferredCrops.collectAsStateWithLifecycle()
+    val cameraRationaleShown by viewModel.cameraRationaleShown.collectAsStateWithLifecycle()
+    val notificationRationaleShown by viewModel.notificationRationaleShown.collectAsStateWithLifecycle()
 
-    // Request ONLY notification permission on initial login; location permission is requested when opening Nearby.
-    val initialPermissionsPrompted by languageRepo.initialPermissionsPromptedFlow
-        .collectAsStateWithLifecycle(initialValue = null)
-    val initialNotificationLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        AnalyticsEvents.logOnboardingCompleted()
-        scope.launch {
-            languageRepo.markInitialPermissionsPrompted()
-        }
+    if (onboardingCompleted == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        )
+        return
     }
 
-    LaunchedEffect(initialPermissionsPrompted) {
-        if (initialPermissionsPrompted == false) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val hasNotif = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-                if (!hasNotif) {
-                    initialNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    AnalyticsEvents.logOnboardingCompleted()
-                    languageRepo.markInitialPermissionsPrompted()
+    if (onboardingCompleted == false) {
+        OnboardingScreen(
+            language = language,
+            strings = strings,
+            initialDistrict = userDistrictUpazila,
+            initialCrops = userPreferredCrops,
+            onLanguageChange = onLanguageChange,
+            onComplete = { district, selectedCrops, optionalFarmName ->
+                if (optionalFarmName.isNotBlank()) {
+                    val firstCrop = selectedCrops.firstOrNull()?.let { CropType.fromWire(it) } ?: CropType.RICE
+                    viewModel.saveFarm(
+                        existingId = null,
+                        name = optionalFarmName,
+                        location = district,
+                        primaryCrop = firstCrop,
+                        plotCount = 1,
+                        notes = "",
+                        onComplete = {}
+                    )
                 }
-            } else {
                 AnalyticsEvents.logOnboardingCompleted()
-                languageRepo.markInitialPermissionsPrompted()
+                viewModel.completeOnboarding(district, selectedCrops)
+            },
+            onSkip = {
+                AnalyticsEvents.logOnboardingCompleted()
+                viewModel.skipOnboarding()
+            }
+        )
+        return
+    }
+
+    var showNotificationRationaleDialog by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        viewModel.markNotificationRationaleShown()
+    }
+
+    fun maybePromptNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasNotif = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasNotif && !notificationRationaleShown) {
+                showNotificationRationaleDialog = true
             }
         }
     }
@@ -449,6 +495,11 @@ private fun AuthenticatedShell(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_HOME
+    val reduceMotion = LocalReduceMotion.current
+
+    LaunchedEffect(currentRoute) {
+        viewModel.setUserOnScanScreen(currentRoute == ROUTE_SCAN)
+    }
 
     val allScans = (scansState as? com.example.ui.viewmodel.UiState.Success)?.data.orEmpty()
     val liveHistorySelectedScan = historySelectedScan?.let { selected ->
@@ -638,7 +689,19 @@ private fun AuthenticatedShell(
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     NavHost(
                         navController = navController,
-                        startDestination = ROUTE_HOME
+                        startDestination = ROUTE_HOME,
+                        enterTransition = {
+                            if (reduceMotion) EnterTransition.None else fadeIn(animationSpec = tween(220))
+                        },
+                        exitTransition = {
+                            if (reduceMotion) ExitTransition.None else fadeOut(animationSpec = tween(180))
+                        },
+                        popEnterTransition = {
+                            if (reduceMotion) EnterTransition.None else fadeIn(animationSpec = tween(220))
+                        },
+                        popExitTransition = {
+                            if (reduceMotion) ExitTransition.None else fadeOut(animationSpec = tween(180))
+                        }
                     ) {
                         composable(ROUTE_HOME) {
                             HomeScreen(
@@ -682,10 +745,24 @@ private fun AuthenticatedShell(
                                 onAddReminderClick = { showHomeReminderPicker = true },
                                 onOpenReminderHub = { showReminderHub = true },
                                 onOpenFarms = { navigateTab(ROUTE_FARMS_GUIDE) },
-                                weatherAlertsEnabled = remoteConfigSnapshot.weatherAlertsEnabled
+                                onRetry = { viewModel.retryLoadData() },
+                                weatherAlertsEnabled = remoteConfigSnapshot.weatherAlertsEnabled,
+                                weatherReport = weatherUiState.report,
+                                isWeatherLoading = weatherUiState.isLoading,
+                                weatherError = weatherUiState.errorMessage,
+                                onRefreshWeather = { viewModel.refreshWeather(language, forceRefresh = true) }
                             )
                         }
                         composable(ROUTE_SCAN) {
+                            val activeScanId = (diagnosisState as? DiagnosisUiState.Success)?.scan?.id.orEmpty()
+                            val checkedSteps by remember(activeScanId) {
+                                if (activeScanId.isNotBlank()) {
+                                    viewModel.observeCheckedActionSteps(activeScanId)
+                                } else {
+                                    flowOf(emptySet())
+                                }
+                            }.collectAsStateWithLifecycle(initialValue = emptySet())
+
                             ScanScreen(
                                 strings = strings,
                                 language = language,
@@ -726,6 +803,7 @@ private fun AuthenticatedShell(
                                         note = note,
                                         language = language
                                     )
+                                    maybePromptNotificationPermission()
                                 },
                                 onAnswerOfflineQuestion = viewModel::updateOfflineSymptomAnswers,
                                 onApplyOfflineSuggestedCrop = viewModel::applyOfflineSuggestedCrop,
@@ -741,6 +819,7 @@ private fun AuthenticatedShell(
                                         note = note,
                                         language = language
                                     )
+                                    maybePromptNotificationPermission()
                                 },
                                 activeRemindersByScanId = activeRemindersByScanId,
                                 allReminders = allReminders,
@@ -753,6 +832,7 @@ private fun AuthenticatedShell(
                                         note = note,
                                         language = language
                                     )
+                                    maybePromptNotificationPermission()
                                 },
                                 onOpenNearby = { openNearbyScreen() },
                                 onReauthenticateClick = triggerInPlaceReauth,
@@ -761,10 +841,27 @@ private fun AuthenticatedShell(
                                 },
                                 blurMin = remoteConfigSnapshot.blurMin,
                                 dailyScanCount = dailyScanCount,
-                                dailyScanSoftCap = remoteConfigSnapshot.dailyScanSoftCap
+                                dailyScanSoftCap = remoteConfigSnapshot.dailyScanSoftCap,
+                                cameraRationaleShown = cameraRationaleShown,
+                                onMarkCameraRationaleShown = viewModel::markCameraRationaleShown,
+                                checkedActionStepsForScan = { targetId ->
+                                    if (targetId == activeScanId) checkedSteps else emptySet()
+                                },
+                                onToggleActionStepDone = { scan, stepIdx ->
+                                    viewModel.toggleActionStepDone(scan.id, stepIdx)
+                                }
                             )
                         }
                         composable(ROUTE_HISTORY) {
+                            val historyScanId = liveHistorySelectedScan?.id.orEmpty()
+                            val historyCheckedSteps by remember(historyScanId) {
+                                if (historyScanId.isNotBlank()) {
+                                    viewModel.observeCheckedActionSteps(historyScanId)
+                                } else {
+                                    flowOf(emptySet())
+                                }
+                            }.collectAsStateWithLifecycle(initialValue = emptySet())
+
                             HistoryScreen(
                                 strings = strings,
                                 language = language,
@@ -797,6 +894,7 @@ private fun AuthenticatedShell(
                                         note = note,
                                         language = language
                                     )
+                                    maybePromptNotificationPermission()
                                 },
                                 activeRemindersByScanId = activeRemindersByScanId,
                                 allReminders = allReminders,
@@ -809,12 +907,20 @@ private fun AuthenticatedShell(
                                         note = note,
                                         language = language
                                     )
+                                    maybePromptNotificationPermission()
                                 },
                                 onOpenReminderHub = { showReminderHub = true },
                                 onOpenNearby = { openNearbyScreen() },
                                 onReauthenticateClick = triggerInPlaceReauth,
                                 onSubmitFeedback = { scan, helpful, reason ->
                                     viewModel.submitScanFeedback(scan, helpful, reason, language)
+                                },
+                                onRetry = { viewModel.retryLoadData() },
+                                checkedActionStepsForScan = { targetId ->
+                                    if (targetId == historyScanId) historyCheckedSteps else emptySet()
+                                },
+                                onToggleActionStepDone = { scan, stepIdx ->
+                                    viewModel.toggleActionStepDone(scan.id, stepIdx)
                                 }
                             )
                         }
@@ -864,7 +970,9 @@ private fun AuthenticatedShell(
                                     viewModel.clearFollowUpParent()
                                     navigateTab(ROUTE_SCAN)
                                 },
-                                onReauthenticateClick = triggerInPlaceReauth
+                                onReauthenticateClick = triggerInPlaceReauth,
+                                allReminders = allReminders,
+                                onRetry = { viewModel.retryLoadData() }
                             )
                         }
                         composable(ROUTE_NEARBY) {
@@ -994,6 +1102,74 @@ private fun AuthenticatedShell(
                     )
                 }
                 homeReminderTargetScan = null
+                maybePromptNotificationPermission()
+            }
+        )
+    }
+
+    if (showNotificationRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showNotificationRationaleDialog = false
+                viewModel.markNotificationRationaleShown()
+            },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("notification_rationale_dialog"),
+            icon = {
+                Icon(
+                    imageVector = AppIcons.Bell,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = strings.permNotifTitle,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = strings.permNotifDesc,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showNotificationRationaleDialog = false
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            runCatching {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        } else {
+                            viewModel.markNotificationRationaleShown()
+                        }
+                    },
+                    colors = appPrimaryButtonColors(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("notification_rationale_confirm_button")
+                ) {
+                    Text(strings.permAllowBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showNotificationRationaleDialog = false
+                        viewModel.markNotificationRationaleShown()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("notification_rationale_dismiss_button")
+                ) {
+                    Text(strings.permNotNowBtn)
+                }
             }
         )
     }

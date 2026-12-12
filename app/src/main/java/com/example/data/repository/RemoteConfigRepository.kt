@@ -187,10 +187,11 @@ class RemoteConfigRepository(
         const val DEFAULT_DAILY_SCAN_SOFT_CAP = 20
         const val DEFAULT_TILE_URL_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         const val DEFAULT_OVERPASS_ENDPOINTS_JSON =
-            "[\"https://overpass-api.de/api/interpreter\",\"https://overpass.kumi.systems/api/interpreter\"]"
+            "[\"https://overpass-api.de/api/interpreter\",\"https://overpass.kumi.systems/api/interpreter\",\"https://overpass.private.coffee/api/interpreter\"]"
         val DEFAULT_OVERPASS_ENDPOINTS = listOf(
             "https://overpass-api.de/api/interpreter",
-            "https://overpass.kumi.systems/api/interpreter"
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter"
         )
         const val DEFAULT_WEATHER_ALERTS_ENABLED = true
 

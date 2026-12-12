@@ -29,9 +29,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -40,12 +46,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +64,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.analytics.AnalyticsEvents
@@ -65,7 +72,9 @@ import com.example.data.model.NearbyPlace
 import com.example.data.model.PlaceType
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
+import com.example.ui.components.AppEmptyOrErrorStateCard
 import com.example.ui.components.FreeInteractiveMap
+import com.example.ui.components.SkeletonScanList
 import com.example.ui.components.localizeDigits
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.PlusJakartaFontFamily
@@ -88,7 +97,8 @@ enum class NearbyViewMode {
     LIST
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Suppress("UNUSED_PARAMETER")
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun NearbyScreen(
     uiState: NearbyPlacesUiState,
@@ -102,11 +112,19 @@ fun NearbyScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     initialViewMode: NearbyViewMode = NearbyViewMode.MAP,
-    autoRequestPermissionOnOpen: Boolean = true
+    autoRequestPermissionOnOpen: Boolean = false
 ) {
     val context = LocalContext.current
-    var viewMode by rememberSaveable { mutableStateOf(initialViewMode) }
-    var hasAutoPromptedPermission by rememberSaveable { mutableStateOf(false) }
+    var showLocationRationaleDialog by remember { mutableStateOf(false) }
+    var mapRefreshTrigger by remember { mutableIntStateOf(0) }
+    var wasLoading by remember { mutableStateOf(uiState.isLoading) }
+
+    LaunchedEffect(uiState.isLoading) {
+        if (wasLoading && !uiState.isLoading && !uiState.fromOfflineCache) {
+            mapRefreshTrigger++
+        }
+        wasLoading = uiState.isLoading
+    }
 
     BackHandler(onBack = onClose)
 
@@ -116,17 +134,14 @@ fun NearbyScreen(
         onPermissionResult()
     }
 
-    LaunchedEffect(uiState.hasLocationPermission, autoRequestPermissionOnOpen) {
-        if (autoRequestPermissionOnOpen && !uiState.hasLocationPermission && !hasAutoPromptedPermission) {
-            hasAutoPromptedPermission = true
-            runCatching {
-                permissionLauncher.launch(
-                    arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                    )
+    fun launchOsLocationPermission() {
+        runCatching {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
                 )
-            }
+            )
         }
     }
 
@@ -142,6 +157,67 @@ fun NearbyScreen(
         onSelectRadiusKm(15)
     }
 
+    val openGoogleMapsClick = {
+        val query = externalMapsQueryForFilter(uiState.selectedTypeFilter, uiState.locationLabel)
+        val (primary, fallback) = NearbyLocatorService.buildMapsQueryIntent(
+            query = query,
+            lat = uiState.userLatitude,
+            lon = uiState.userLongitude
+        )
+        NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+    }
+
+    if (showLocationRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = { showLocationRationaleDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("nearby_location_rationale_dialog"),
+            icon = {
+                Icon(
+                    imageVector = AppIcons.MapPin,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = strings.permLocationTitle,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(strings.permLocationDesc)
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLocationRationaleDialog = false
+                        launchOsLocationPermission()
+                    },
+                    colors = appPrimaryButtonColors(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("location_rationale_confirm_button")
+                ) {
+                    Text(strings.permAllowBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showLocationRationaleDialog = false },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("location_rationale_dismiss_button")
+                ) {
+                    Text(strings.permNotNowBtn)
+                }
+            }
+        )
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -149,17 +225,20 @@ fun NearbyScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         val isExpanded = maxWidth >= 840.dp
+        val availableHeight = maxHeight
 
         Column(
             modifier = Modifier
                 .widthIn(max = if (isExpanded) 1240.dp else 820.dp)
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = if (isExpanded) 16.dp else 0.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Top Header Row: Close + Title + Map/List Toggle (compact) + Refresh
+            // Top Header Row: Close + Title + Refresh
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isExpanded) 0.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -198,36 +277,11 @@ fun NearbyScreen(
                     )
                 }
 
-                // [Map] / [List] Toggle on compact/medium screens; expanded shows both side-by-side
-                if (!isExpanded) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = standardTonalSurfaceColor()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            ViewModeChip(
-                                label = strings.nearbyViewMapTab,
-                                icon = AppIcons.Map,
-                                selected = viewMode == NearbyViewMode.MAP,
-                                onClick = { viewMode = NearbyViewMode.MAP },
-                                tag = "nearby_view_map_tab"
-                            )
-                            ViewModeChip(
-                                label = strings.nearbyViewListTab,
-                                icon = AppIcons.ListView,
-                                selected = viewMode == NearbyViewMode.LIST,
-                                onClick = { viewMode = NearbyViewMode.LIST },
-                                tag = "nearby_view_list_tab"
-                            )
-                        }
-                    }
-                }
-
                 IconButton(
-                    onClick = onRefresh,
+                    onClick = {
+                        mapRefreshTrigger++
+                        onRefresh()
+                    },
                     enabled = !uiState.isLoading,
                     modifier = Modifier
                         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -248,13 +302,14 @@ fun NearbyScreen(
                 }
             }
 
-            // Location Permission Card (borderless tonal container; filled CTA)
+            // Location Permission Card (borderless tonal container; rationale shown on click)
             if (!uiState.hasLocationPermission) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = if (isExpanded) 0.dp else 14.dp)
                         .testTag("nearby_permission_card")
                 ) {
                     Row(
@@ -284,16 +339,7 @@ fun NearbyScreen(
                             )
                         }
                         Button(
-                            onClick = {
-                                runCatching {
-                                    permissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION
-                                        )
-                                    )
-                                }
-                            },
+                            onClick = { showLocationRationaleDialog = true },
                             shape = RoundedCornerShape(12.dp),
                             colors = appPrimaryButtonColors(),
                             modifier = Modifier
@@ -309,122 +355,17 @@ fun NearbyScreen(
                 }
             }
 
-            // Compact borderless status banners
-            if (uiState.isApproximateLocation) {
-                NearbyStatusBanner(
-                    icon = AppIcons.AlertTriangle,
-                    text = strings.nearbyApproxLocationBanner,
-                    containerColor = statusMildColors().container,
-                    contentColor = statusMildColors().content,
-                    tag = "nearby_approximate_banner"
-                )
-            }
-
-            if (uiState.fromOfflineCache) {
-                NearbyStatusBanner(
-                    icon = AppIcons.CloudOff,
-                    text = strings.nearbyOfflineCacheNotice,
-                    containerColor = standardTonalSurfaceColor(),
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    iconTint = MaterialTheme.colorScheme.primary,
-                    tag = "nearby_offline_cache_banner"
-                )
-            }
-
-            if (uiState.usingFallbackOffices) {
-                NearbyStatusBanner(
-                    icon = AppIcons.AlertTriangle,
-                    text = strings.nearbyFallbackDirectoryBanner,
-                    containerColor = statusMildColors().container,
-                    contentColor = statusMildColors().content,
-                    tag = "nearby_fallback_directory_banner"
-                )
-            }
-
-            if (!uiState.errorMessage.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = uiState.errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-            }
-
-            // Category Filter Chips (minimum 48dp touch height)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    val allSel = uiState.selectedTypeFilter == null
-                    FilterChip(
-                        selected = allSel,
-                        onClick = { onSelectTypeFilter(null) },
-                        colors = appFilterChipColors(),
-                        border = appFilterChipBorder(allSel),
-                        label = { Text(strings.nearbyFilterAll) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("nearby_filter_all")
-                    )
-                }
-                items(PlaceType.entries) { placeType ->
-                    val sel = uiState.selectedTypeFilter == placeType
-                    FilterChip(
-                        selected = sel,
-                        onClick = { onSelectTypeFilter(placeType) },
-                        colors = appFilterChipColors(),
-                        border = appFilterChipBorder(sel),
-                        label = { Text(placeTypeLabel(placeType, strings)) },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("nearby_filter_${placeType.name.lowercase()}")
-                    )
-                }
-            }
-
-            // Distance Radius Selector (localized digits + PlusJakartaFontFamily)
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                item {
-                    Text(
-                        text = strings.nearbyDistanceRadiusLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                items(listOf(3, 5, 10, 15)) { km ->
-                    val sel = uiState.radiusKm == km
-                    val kmText = localizeDigits(
-                        String.format(strings.nearbyDistanceKmFmt, km),
-                        language
-                    )
-                    FilterChip(
-                        selected = sel,
-                        onClick = { onSelectRadiusKm(km) },
-                        colors = appFilterChipColors(),
-                        border = appFilterChipBorder(sel),
-                        label = {
-                            Text(
-                                text = kmText,
-                                fontFamily = PlusJakartaFontFamily
-                            )
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("nearby_radius_$km")
-                    )
-                }
-            }
-
-            // Main Content: Expanded Side-by-Side Map + List OR Compact Switched View
             if (isExpanded) {
+                NearbyStatusBanners(uiState = uiState, strings = strings)
+
+                NearbyFilterAndRadiusRows(
+                    uiState = uiState,
+                    strings = strings,
+                    language = language,
+                    onSelectTypeFilter = onSelectTypeFilter,
+                    onSelectRadiusKm = onSelectRadiusKm
+                )
+
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -435,6 +376,7 @@ fun NearbyScreen(
                         uiState = uiState,
                         strings = strings,
                         language = language,
+                        refreshToken = mapRefreshTrigger,
                         onSelectPlace = onSelectPlace,
                         modifier = Modifier
                             .weight(1.2f)
@@ -501,6 +443,7 @@ fun NearbyScreen(
                                     dialPhone(context, phone)
                                 },
                                 onResetFilters = resetFiltersAndWiden,
+                                onRetry = onRefresh,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
@@ -508,84 +451,7 @@ fun NearbyScreen(
                         }
                     }
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    if (viewMode == NearbyViewMode.MAP) {
-                        NearbyMapContent(
-                            uiState = uiState,
-                            strings = strings,
-                            language = language,
-                            onSelectPlace = onSelectPlace,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        NearbyListContent(
-                            uiState = uiState,
-                            strings = strings,
-                            language = language,
-                            onSelectPlace = { place ->
-                                onSelectPlace(place)
-                                viewMode = NearbyViewMode.MAP
-                            },
-                            onViewOnMaps = { place ->
-                                val (primary, fallback) = NearbyLocatorService.buildMapsPlaceIntent(place)
-                                NearbyLocatorService.launchMapsIntent(context, primary, fallback)
-                            },
-                            onNavigatePlace = { place ->
-                                val (primary, fallback) = NearbyLocatorService.buildMapsNavigateIntent(place)
-                                NearbyLocatorService.launchMapsIntent(context, primary, fallback)
-                            },
-                            onCallPhone = { place, phone ->
-                                if (place.type == PlaceType.KRISHI_OFFICE) {
-                                    AnalyticsEvents.logCallOfficerClicked()
-                                }
-                                dialPhone(context, phone)
-                            },
-                            onResetFilters = resetFiltersAndWiden,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
 
-            // Persistent External Google Maps Fallback / Launch CTA
-            val openGoogleMapsClick = {
-                val query = externalMapsQueryForFilter(uiState.selectedTypeFilter, uiState.locationLabel)
-                val (primary, fallback) = NearbyLocatorService.buildMapsQueryIntent(
-                    query = query,
-                    lat = uiState.userLatitude,
-                    lon = uiState.userLongitude
-                )
-                NearbyLocatorService.launchMapsIntent(context, primary, fallback)
-            }
-            val useFilledBottomCta = !isExpanded && viewMode == NearbyViewMode.MAP && uiState.selectedPlace == null
-            if (useFilledBottomCta) {
-                Button(
-                    onClick = openGoogleMapsClick,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = appPrimaryButtonColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("nearby_open_google_maps_button")
-                ) {
-                    Icon(
-                        imageVector = AppIcons.ExternalLink,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = strings.nearbyOpenGoogleMapsBtn,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            } else {
                 FilledTonalButton(
                     onClick = openGoogleMapsClick,
                     shape = RoundedCornerShape(16.dp),
@@ -607,7 +473,302 @@ fun NearbyScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            } else {
+                // 2.7 Compact Phone Layout: Interactive Map behind BottomSheetScaffold list + pinned bottom CTA
+                val scaffoldState = rememberBottomSheetScaffoldState()
+                val sheetPeek = (availableHeight * 0.48f).coerceIn(200.dp, 450.dp)
+
+                BottomSheetScaffold(
+                    scaffoldState = scaffoldState,
+                    sheetPeekHeight = sheetPeek,
+                    sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    sheetContainerColor = MaterialTheme.colorScheme.surface,
+                    sheetShadowElevation = 6.dp,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    sheetDragHandle = { BottomSheetDefaults.DragHandle() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    sheetContent = {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 14.dp)
+                                .testTag("nearby_bottom_sheet"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = strings.nearbyBottomSheetPlacesTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = standardTonalSurfaceColor()
+                                ) {
+                                    Text(
+                                        text = localizedPlacesCount,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontFamily = PlusJakartaFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            NearbyStatusBanners(uiState = uiState, strings = strings)
+
+                            NearbyFilterAndRadiusRows(
+                                uiState = uiState,
+                                strings = strings,
+                                language = language,
+                                onSelectTypeFilter = onSelectTypeFilter,
+                                onSelectRadiusKm = onSelectRadiusKm
+                            )
+
+                            val selectedPlace = uiState.selectedPlace
+                            if (selectedPlace != null) {
+                                SelectedPlaceDetailCard(
+                                    place = selectedPlace,
+                                    strings = strings,
+                                    language = language,
+                                    onDismiss = { onSelectPlace(null) },
+                                    onViewOnMaps = {
+                                        val (primary, fallback) = NearbyLocatorService.buildMapsPlaceIntent(selectedPlace)
+                                        NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                    },
+                                    onNavigate = {
+                                        val (primary, fallback) = NearbyLocatorService.buildMapsNavigateIntent(selectedPlace)
+                                        NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                    },
+                                    onCall = { phone ->
+                                        if (selectedPlace.type == PlaceType.KRISHI_OFFICE) {
+                                            AnalyticsEvents.logCallOfficerClicked()
+                                        }
+                                        dialPhone(context, phone)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                NearbyListContent(
+                                    uiState = uiState,
+                                    strings = strings,
+                                    language = language,
+                                    onSelectPlace = { place -> onSelectPlace(place) },
+                                    onViewOnMaps = { place ->
+                                        val (primary, fallback) = NearbyLocatorService.buildMapsPlaceIntent(place)
+                                        NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                    },
+                                    onNavigatePlace = { place ->
+                                        val (primary, fallback) = NearbyLocatorService.buildMapsNavigateIntent(place)
+                                        NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                    },
+                                    onCallPhone = { place, phone ->
+                                        if (place.type == PlaceType.KRISHI_OFFICE) {
+                                            AnalyticsEvents.logCallOfficerClicked()
+                                        }
+                                        dialPhone(context, phone)
+                                    },
+                                    onResetFilters = resetFiltersAndWiden,
+                                    onRetry = onRefresh,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 120.dp, max = 360.dp)
+                                )
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        NearbyMapContent(
+                            uiState = uiState,
+                            strings = strings,
+                            language = language,
+                            refreshToken = mapRefreshTrigger,
+                            onSelectPlace = onSelectPlace,
+                            showSelectedPlaceOverlay = false,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                ) {
+                    if (uiState.selectedPlace == null) {
+                        Button(
+                            onClick = openGoogleMapsClick,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = appPrimaryButtonColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .testTag("nearby_open_google_maps_button")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.ExternalLink,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.nearbyOpenGoogleMapsBtn,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = openGoogleMapsClick,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = appTonalButtonColors(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .testTag("nearby_open_google_maps_button")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.ExternalLink,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.nearbyOpenGoogleMapsBtn,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun NearbyStatusBanners(
+    uiState: NearbyPlacesUiState,
+    strings: UiStrings
+) {
+    if (uiState.isApproximateLocation) {
+        NearbyStatusBanner(
+            icon = AppIcons.AlertTriangle,
+            text = strings.nearbyApproxLocationBanner,
+            containerColor = statusMildColors().container,
+            contentColor = statusMildColors().content,
+            tag = "nearby_approximate_banner"
+        )
+    }
+
+    if (uiState.fromOfflineCache) {
+        NearbyStatusBanner(
+            icon = AppIcons.CloudOff,
+            text = strings.nearbyOfflineCacheNotice,
+            containerColor = standardTonalSurfaceColor(),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            iconTint = MaterialTheme.colorScheme.primary,
+            tag = "nearby_offline_cache_banner"
+        )
+    }
+
+    if (uiState.usingFallbackOffices) {
+        NearbyStatusBanner(
+            icon = AppIcons.AlertTriangle,
+            text = strings.nearbyFallbackDirectoryBanner,
+            containerColor = statusMildColors().container,
+            contentColor = statusMildColors().content,
+            tag = "nearby_fallback_directory_banner"
+        )
+    }
+}
+
+@Composable
+private fun NearbyFilterAndRadiusRows(
+    uiState: NearbyPlacesUiState,
+    strings: UiStrings,
+    language: AppLanguage,
+    onSelectTypeFilter: (PlaceType?) -> Unit,
+    onSelectRadiusKm: (Int) -> Unit
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            val allSel = uiState.selectedTypeFilter == null
+            FilterChip(
+                selected = allSel,
+                onClick = { onSelectTypeFilter(null) },
+                colors = appFilterChipColors(),
+                border = appFilterChipBorder(allSel),
+                label = { Text(strings.nearbyFilterAll) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("nearby_filter_all")
+            )
+        }
+        items(PlaceType.entries) { placeType ->
+            val sel = uiState.selectedTypeFilter == placeType
+            FilterChip(
+                selected = sel,
+                onClick = { onSelectTypeFilter(placeType) },
+                colors = appFilterChipColors(),
+                border = appFilterChipBorder(sel),
+                label = { Text(placeTypeLabel(placeType, strings)) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("nearby_filter_${placeType.name.lowercase()}")
+            )
+        }
+    }
+
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        item {
+            Text(
+                text = strings.nearbyDistanceRadiusLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        items(listOf(3, 5, 10, 15)) { km ->
+            val sel = uiState.radiusKm == km
+            val kmText = localizeDigits(
+                String.format(strings.nearbyDistanceKmFmt, km),
+                language
+            )
+            FilterChip(
+                selected = sel,
+                onClick = { onSelectRadiusKm(km) },
+                colors = appFilterChipColors(),
+                border = appFilterChipBorder(sel),
+                label = {
+                    Text(
+                        text = kmText,
+                        fontFamily = PlusJakartaFontFamily
+                    )
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("nearby_radius_$km")
+            )
         }
     }
 }
@@ -655,8 +816,10 @@ private fun NearbyMapContent(
     uiState: NearbyPlacesUiState,
     strings: UiStrings,
     language: AppLanguage,
+    refreshToken: Int,
     onSelectPlace: (NearbyPlace?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showSelectedPlaceOverlay: Boolean = true
 ) {
     val context = LocalContext.current
 
@@ -669,11 +832,12 @@ private fun NearbyMapContent(
             radiusKm = uiState.radiusKm,
             strings = strings,
             onSelectPlace = onSelectPlace,
+            refreshToken = refreshToken,
             modifier = Modifier.fillMaxSize()
         )
 
         val selectedPlace = uiState.selectedPlace
-        if (selectedPlace != null) {
+        if (showSelectedPlaceOverlay && selectedPlace != null) {
             SelectedPlaceDetailCard(
                 place = selectedPlace,
                 strings = strings,
@@ -711,78 +875,55 @@ private fun NearbyListContent(
     onNavigatePlace: (NearbyPlace) -> Unit,
     onCallPhone: (NearbyPlace, String) -> Unit,
     onResetFilters: () -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (uiState.filteredPlaces.isEmpty() && !uiState.isLoading) {
-        Box(
-            modifier = modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = elevatedTonalSurfaceColor(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("nearby_empty_filter_state")
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = AppIcons.MapPin,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(34.dp)
-                    )
-                    Text(
-                        text = strings.nearbyEmptyFilterTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = strings.nearbyEmptyFilterDesc,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    FilledTonalButton(
-                        onClick = onResetFilters,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = appTonalButtonColors(),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("nearby_clear_filters_button")
-                    ) {
-                        Text(
-                            text = localizeDigits(strings.nearbyResetFiltersBtn, language),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontFamily = PlusJakartaFontFamily
-                        )
-                    }
-                }
-            }
+    when {
+        uiState.isLoading && uiState.filteredPlaces.isEmpty() -> {
+            SkeletonScanList(
+                count = 3,
+                modifier = modifier.testTag("nearby_loading_skeleton")
+            )
         }
-    } else {
-        LazyColumn(
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(uiState.filteredPlaces, key = { it.id }) { place ->
-                NearbyPlaceCard(
-                    place = place,
-                    isSelected = uiState.selectedPlace?.id == place.id,
-                    strings = strings,
-                    language = language,
-                    onClick = { onSelectPlace(place) },
-                    onViewOnMaps = { onViewOnMaps(place) },
-                    onNavigate = { onNavigatePlace(place) },
-                    onCall = { phone -> onCallPhone(place, phone) }
-                )
+        !uiState.errorMessage.isNullOrBlank() && uiState.filteredPlaces.isEmpty() -> {
+            AppEmptyOrErrorStateCard(
+                icon = AppIcons.AlertTriangle,
+                message = uiState.errorMessage,
+                actionLabel = strings.retryButton,
+                actionTag = "nearby_retry_button",
+                isError = true,
+                onAction = onRetry,
+                modifier = modifier.testTag("nearby_error_card")
+            )
+        }
+        uiState.filteredPlaces.isEmpty() -> {
+            AppEmptyOrErrorStateCard(
+                icon = AppIcons.MapPin,
+                message = "${strings.nearbyEmptyFilterTitle} — ${strings.nearbyEmptyFilterDesc}",
+                actionLabel = localizeDigits(strings.nearbyResetFiltersBtn, language),
+                actionTag = "nearby_clear_filters_button",
+                onAction = onResetFilters,
+                modifier = modifier.testTag("nearby_empty_filter_state")
+            )
+        }
+        else -> {
+            LazyColumn(
+                modifier = modifier,
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(uiState.filteredPlaces, key = { it.id }) { place ->
+                    NearbyPlaceCard(
+                        place = place,
+                        isSelected = uiState.selectedPlace?.id == place.id,
+                        strings = strings,
+                        language = language,
+                        onClick = { onSelectPlace(place) },
+                        onViewOnMaps = { onViewOnMaps(place) },
+                        onNavigate = { onNavigatePlace(place) },
+                        onCall = { phone -> onCallPhone(place, phone) }
+                    )
+                }
             }
         }
     }
@@ -897,10 +1038,10 @@ private fun NearbyPlaceCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Button(
+                FilledTonalButton(
                     onClick = onNavigate,
                     shape = RoundedCornerShape(12.dp),
-                    colors = appPrimaryButtonColors(),
+                    colors = appTonalButtonColors(),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("nearby_place_navigate_${place.id}")

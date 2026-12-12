@@ -62,8 +62,10 @@ import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
+import com.example.ui.components.AppEmptyOrErrorStateCard
 import com.example.ui.components.DiagnosisDetailContent
 import com.example.ui.components.SetCareReminderDialog
+import com.example.ui.components.SkeletonScanList
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.localizeDigits
 import com.example.ui.theme.AppIcons
@@ -109,7 +111,10 @@ fun HistoryScreen(
     onOpenReminderHub: () -> Unit = {},
     onOpenNearby: () -> Unit = {},
     onReauthenticateClick: () -> Unit = {},
-    onSubmitFeedback: (ScanRecord, Boolean, FeedbackReason?) -> Unit = { _, _, _ -> }
+    onSubmitFeedback: (ScanRecord, Boolean, FeedbackReason?) -> Unit = { _, _, _ -> },
+    onRetry: () -> Unit = {},
+    checkedActionStepsForScan: (String) -> Set<Int> = { emptySet() },
+    onToggleActionStepDone: ((ScanRecord, Int) -> Unit)? = null
 ) {
     var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
@@ -130,7 +135,7 @@ fun HistoryScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
 
-        if (isExpanded && selectedScan != null) {
+        if (selectedScan != null) {
             BackHandler { onSelectScan(null) }
         }
 
@@ -303,30 +308,21 @@ fun HistoryScreen(
 
                     when (scansState) {
                         UiState.Loading -> item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(36.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator()
-                            }
+                            SkeletonScanList(
+                                count = 4,
+                                modifier = Modifier.testTag("history_loading_skeleton")
+                            )
                         }
                         is UiState.Error -> item {
-                            Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("history_error_card")
-                            ) {
-                                Text(
-                                    text = scansState.message,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
+                            AppEmptyOrErrorStateCard(
+                                icon = AppIcons.AlertTriangle,
+                                message = scansState.message,
+                                actionLabel = strings.retryButton,
+                                actionTag = "history_retry_button",
+                                isError = true,
+                                onAction = onRetry,
+                                modifier = Modifier.testTag("history_error_card")
+                            )
                         }
                         is UiState.Success -> {
                             val filtered = filterScans(
@@ -335,6 +331,13 @@ fun HistoryScreen(
                                 query = searchQuery,
                                 activeRemindersByScanId = activeRemindersByScanId
                             )
+                            val weekCutoffMs = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+                            val thisWeekScans = filtered.filter {
+                                (it.createdAt?.toDate()?.time ?: 0L) >= weekCutoffMs
+                            }
+                            val earlierScans = filtered.filter {
+                                (it.createdAt?.toDate()?.time ?: 0L) < weekCutoffMs
+                            }
                             if (scansState.data.isEmpty()) {
                                 item {
                                     Surface(
@@ -404,83 +407,78 @@ fun HistoryScreen(
                                 }
                             } else if (filtered.isEmpty()) {
                                 item {
-                                    Surface(
-                                        shape = RoundedCornerShape(22.dp),
-                                        color = standardTonalSurfaceColor(),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("history_filter_empty_card")
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(22.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(56.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = AppIcons.Search,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.size(26.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = strings.historyFilterEmptyTitle,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                textAlign = TextAlign.Center
-                                            )
-                                            Text(
-                                                text = strings.historyFilterEmptySubtitle,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                textAlign = TextAlign.Center
-                                            )
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    selectedFilter = HistoryFilter.ALL
-                                                    searchQuery = ""
-                                                },
-                                                shape = RoundedCornerShape(14.dp),
-                                                colors = appTonalButtonColors(),
-                                                modifier = Modifier
-                                                    .heightIn(min = 48.dp)
-                                                    .testTag("history_clear_filters_button")
-                                            ) {
-                                                Text(
-                                                    text = strings.historyClearFiltersBtn,
-                                                    style = MaterialTheme.typography.labelLarge
-                                                )
-                                            }
-                                        }
-                                    }
+                                    AppEmptyOrErrorStateCard(
+                                        icon = AppIcons.Search,
+                                        message = "${strings.historyFilterEmptyTitle} — ${strings.historyFilterEmptySubtitle}",
+                                        actionLabel = strings.historyClearFiltersBtn,
+                                        actionTag = "history_clear_filters_button",
+                                        onAction = {
+                                            selectedFilter = HistoryFilter.ALL
+                                            searchQuery = ""
+                                        },
+                                        modifier = Modifier.testTag("history_filter_empty_card")
+                                    )
                                 }
                             } else {
-                                items(
-                                    items = filtered,
-                                    key = { it.id.ifBlank { it.hashCode().toString() } }
-                                ) { scan ->
-                                    val scanActiveReminder = activeRemindersByScanId[scan.id]
-                                    RecentScanCard(
-                                        scan = scan,
-                                        strings = strings,
-                                        language = language,
-                                        activeReminder = scanActiveReminder,
-                                        showReminderBar = true,
-                                        onReminderBarClick = {
-                                            reminderTargetPair = scan to scanActiveReminder
-                                        },
-                                        onClick = { onSelectScan(scan) }
-                                    )
+                                if (thisWeekScans.isNotEmpty()) {
+                                    item(key = "header_this_week") {
+                                        Text(
+                                            text = strings.historyGroupThisWeek,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .padding(top = 4.dp)
+                                                .testTag("history_group_this_week")
+                                        )
+                                    }
+                                    items(
+                                        items = thisWeekScans,
+                                        key = { it.id.ifBlank { it.hashCode().toString() } }
+                                    ) { scan ->
+                                        val scanActiveReminder = activeRemindersByScanId[scan.id]
+                                        RecentScanCard(
+                                            scan = scan,
+                                            strings = strings,
+                                            language = language,
+                                            activeReminder = scanActiveReminder,
+                                            showReminderBar = true,
+                                            onReminderBarClick = {
+                                                reminderTargetPair = scan to scanActiveReminder
+                                            },
+                                            onClick = { onSelectScan(scan) }
+                                        )
+                                    }
+                                }
+                                if (earlierScans.isNotEmpty()) {
+                                    item(key = "header_earlier") {
+                                        Text(
+                                            text = strings.historyGroupEarlier,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .padding(top = 6.dp)
+                                                .testTag("history_group_earlier")
+                                        )
+                                    }
+                                    items(
+                                        items = earlierScans,
+                                        key = { it.id.ifBlank { it.hashCode().toString() } }
+                                    ) { scan ->
+                                        val scanActiveReminder = activeRemindersByScanId[scan.id]
+                                        RecentScanCard(
+                                            scan = scan,
+                                            strings = strings,
+                                            language = language,
+                                            activeReminder = scanActiveReminder,
+                                            showReminderBar = true,
+                                            onReminderBarClick = {
+                                                reminderTargetPair = scan to scanActiveReminder
+                                            },
+                                            onClick = { onSelectScan(scan) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -559,6 +557,10 @@ fun HistoryScreen(
                             cachedNearbyAgro = cachedNearbyAgro,
                             isTranslating = isTranslating,
                             activeReminder = activeRemindersByScanId[selectedScan.id],
+                            checkedActionSteps = checkedActionStepsForScan(selectedScan.id),
+                            onToggleActionStepDone = onToggleActionStepDone?.let { cb ->
+                                { stepIdx -> cb(selectedScan, stepIdx) }
+                            },
                             onClose = { onSelectScan(null) },
                             onDeleteRequest = { deleteCandidateId = selectedScan.id },
                             onAskFollowUp = onAskFollowUp,
@@ -596,6 +598,10 @@ fun HistoryScreen(
                     cachedNearbyAgro = cachedNearbyAgro,
                     isTranslating = isTranslating,
                     activeReminder = activeRemindersByScanId[selectedScan.id],
+                    checkedActionSteps = checkedActionStepsForScan(selectedScan.id),
+                    onToggleActionStepDone = onToggleActionStepDone?.let { cb ->
+                        { stepIdx -> cb(selectedScan, stepIdx) }
+                    },
                     onClose = { onSelectScan(null) },
                     onDeleteRequest = { deleteCandidateId = selectedScan.id },
                     onAskFollowUp = onAskFollowUp,
@@ -692,6 +698,8 @@ private fun HistoryScanDetailBody(
     cachedNearbyAgro: NearbyAgroCacheEntity?,
     isTranslating: Boolean,
     activeReminder: CareReminder?,
+    checkedActionSteps: Set<Int>,
+    onToggleActionStepDone: ((Int) -> Unit)?,
     onClose: () -> Unit,
     onDeleteRequest: () -> Unit,
     onAskFollowUp: (ScanRecord, String) -> Unit,
@@ -755,7 +763,9 @@ private fun HistoryScanDetailBody(
             onReauthenticateClick = onReauthenticateClick,
             onSubmitFeedback = { helpful, reason ->
                 onSubmitFeedback(selectedScan, helpful, reason)
-            }
+            },
+            checkedActionSteps = checkedActionSteps,
+            onToggleActionStepDone = onToggleActionStepDone
         )
 
             Spacer(modifier = Modifier.height(24.dp))

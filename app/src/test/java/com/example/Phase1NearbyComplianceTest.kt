@@ -421,6 +421,7 @@ class Phase1NearbyComplianceTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h915dp-420dpi")
     fun `nearby screen shows always visible attribution and fallback office notice`() {
         val strings = stringsFor(AppLanguage.ENGLISH)
         val fallbackPlace = NearbyPlace(
@@ -469,18 +470,16 @@ class Phase1NearbyComplianceTest {
         // OSM attribution is visible before selecting a pin
         composeRule.onNodeWithTag("nearby_osm_attribution").assertIsDisplayed()
 
-        // Selecting a fallback place keeps OSM attribution visible (repositioned cleanly above detail sheet)
+        // Verify bottom-sheet list card fallback badge before selecting a pin
+        composeRule.onNodeWithTag("nearby_place_card_dae_ref_dhaka").assertIsDisplayed()
+        composeRule.onNodeWithTag("nearby_fallback_badge_dae_ref_dhaka", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        // Selecting a fallback place keeps OSM attribution visible and surfaces selected detail in sheet
         state = state.copy(selectedPlace = fallbackPlace)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nearby_selected_place_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("nearby_selected_fallback_badge_dae_ref_dhaka").assertIsDisplayed()
         composeRule.onNodeWithTag("nearby_osm_attribution").assertIsDisplayed()
-
-        // Switch to List mode and verify per-card fallback verification badge
-        composeRule.onNodeWithTag("nearby_view_list_tab").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("nearby_place_card_dae_ref_dhaka").assertIsDisplayed()
-        composeRule.onNodeWithTag("nearby_fallback_badge_dae_ref_dhaka", useUnmergedTree = true)
-            .assertIsDisplayed()
     }
 }

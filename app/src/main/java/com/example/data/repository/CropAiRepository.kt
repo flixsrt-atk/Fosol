@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.util.Base64
 import android.util.Log
 import androidx.core.graphics.scale
+import com.example.BuildConfig
 import com.example.data.firebase.AppCheckTokenStatus
 import com.example.data.firebase.currentAppCheckMode
 import com.example.data.firebase.ensureValidAppCheckToken
@@ -1074,15 +1075,20 @@ class CropAiRepository internal constructor(
             "Your session expired. Please sign in with Google again."
         }
 
-    private fun mapFriendlyErrorMessage(e: Exception, language: AppLanguage): String? {
+    internal fun mapFriendlyErrorMessage(e: Exception, language: AppLanguage): String? {
         return when {
             isAuthExpiredError(e) -> mapAuthExpiredMessage(language)
             isAppCheckTokenError(e) -> {
                 val status = lastTokenStatus
                 val modeLabel = (status?.mode ?: currentAppCheckMode).label
-                val isLocalAcquisitionFailure = status != null && !status.validJwt
-                val rawReason = status?.failureReason?.trim().orEmpty()
-                val lowerReason = rawReason.lowercase()
+                val exceptionChainText = generateSequence<Throwable>(e) { it.cause }
+                    .mapNotNull { it.message?.trim()?.takeIf { msg -> msg.isNotEmpty() } }
+                    .distinct()
+                    .joinToString(" | ")
+                val rawReason = status?.failureReason?.trim().orEmpty().ifBlank { exceptionChainText }
+                val lowerReason = (rawReason + " " + exceptionChainText).lowercase()
+                val isPackageNotAllowed = lowerReason.contains("package name not allowed")
+                val isLocalAcquisitionFailure = (status != null && !status.validJwt) || isPackageNotAllowed
                 val isAttestationOrThrottle = lowerReason.contains("app attestation failed") ||
                     lowerReason.contains("too many attempts") ||
                     lowerReason.contains("permission_denied") ||
@@ -1092,8 +1098,11 @@ class CropAiRepository internal constructor(
                     ?.take(140)
                     ?.let { "\n[$it]" }
                     .orEmpty()
+                val appId = BuildConfig.APPLICATION_ID.ifBlank { "com.aistudio.applet.ogpivl" }
                 if (language == AppLanguage.BANGLA) {
                     when {
+                        isPackageNotAllowed ->
+                            "reCAPTCHA কী-তে এই অ্যাপের প্যাকেজ নাম ($appId) অনুমোদিত নয়। Google Cloud Console → Security → reCAPTCHA Enterprise-এ Android প্যাকেজের তালিকায় '$appId' যোগ করুন (যদি ভুলবশত Website কী বা অন্য প্যাকেজ থাকে তবে Android কী হিসেবে সেট করুন)।$reasonSuffix"
                         isLocalAcquisitionFailure && isAttestationOrThrottle ->
                             "নিরাপত্তা যাচাই সাময়িকভাবে প্রত্যাখ্যাত বা অপেক্ষমাণ ($modeLabel)। Play Store-এর বাইরে ইনস্টল করা APK-তে reCAPTCHA যাচাই আটকাতে পারে—অ্যাপটি সম্পূর্ণ বন্ধ করে আবার খুলুন বা AI Studio Preview ব্যবহার করুন।$reasonSuffix"
                         isLocalAcquisitionFailure ->
@@ -1103,6 +1112,8 @@ class CropAiRepository internal constructor(
                     }
                 } else {
                     when {
+                        isPackageNotAllowed ->
+                            "reCAPTCHA Enterprise rejected package '$appId'. In Google Cloud Console → Security → reCAPTCHA Enterprise, configure this key as an Android key and add '$appId' to Allowed package names.$reasonSuffix"
                         isLocalAcquisitionFailure && isAttestationOrThrottle ->
                             "Security attestation was rejected or is in cooldown ($modeLabel). On sideloaded APKs outside Google Play, reCAPTCHA Enterprise may reject verification—force-close & reopen the app, enable non-Play-Store distribution on the Firebase reCAPTCHA key, or use AI Studio Preview.$reasonSuffix"
                         isLocalAcquisitionFailure ->
@@ -1662,6 +1673,8 @@ class CropAiRepository internal constructor(
                     msg.contains("appcheck") ||
                     msg.contains("firebase token") ||
                     msg.contains("attestation") ||
+                    msg.contains("package name not allowed") ||
+                    msg.contains("recaptcha") ||
                     (msg.contains("token") && msg.contains("invalid") && !msg.contains("id token")) ||
                     (msg.contains("403") && (msg.contains("firebase") || msg.contains("forbidden"))) ||
                     name.contains("appcheck")

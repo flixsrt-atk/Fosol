@@ -134,6 +134,13 @@ class ScanNotificationHelper(private val context: Context) {
         }
     }
 
+    fun notifyBackgroundScanCompleted(
+        scan: ScanRecord,
+        language: AppLanguage
+    ) {
+        notifySyncedResults(listOf(scan), language)
+    }
+
     fun notifyCareReminder(
         reminder: CareReminderEntity,
         language: AppLanguage

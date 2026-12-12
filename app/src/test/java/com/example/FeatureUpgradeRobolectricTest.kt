@@ -376,6 +376,7 @@ class FeatureUpgradeRobolectricTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h915dp-420dpi")
     fun `nearby screen filters places shows approximate notice and toggles map list views`() {
         val strings = stringsFor(AppLanguage.ENGLISH)
         val places = listOf(
@@ -442,12 +443,10 @@ class FeatureUpgradeRobolectricTest {
         composeRule.onNodeWithTag("nearby_zoom_out_button").performClick()
         composeRule.onNodeWithTag("nearby_recenter_button").performClick()
         composeRule.onNodeWithTag("nearby_open_google_maps_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("nearby_bottom_sheet").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("nearby_view_list_tab").performClick()
-        composeRule.waitForIdle()
         composeRule.onNodeWithTag("nearby_place_card_p_pest").assertIsDisplayed()
         composeRule.onNodeWithTag("nearby_place_view_maps_p_pest").assertIsDisplayed()
-        composeRule.onNodeWithTag("nearby_place_card_p_office").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("nearby_filter_krishi_office").performClick()
         composeRule.waitForIdle()

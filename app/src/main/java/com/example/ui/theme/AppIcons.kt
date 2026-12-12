@@ -1008,4 +1008,57 @@ object AppIcons {
             }
         }
     }
+
+    val Volume2: ImageVector by lazy {
+        linearIcon("Volume2") { s ->
+            strokePath(s) {
+                moveTo(11f, 5f)
+                lineTo(6f, 9f)
+                horizontalLineTo(2f)
+                verticalLineTo(15f)
+                horizontalLineTo(6f)
+                lineTo(11f, 19f)
+                close()
+                moveTo(15.54f, 8.46f)
+                arcTo(5f, 5f, 0f, false, true, 15.54f, 15.54f)
+                moveTo(19.07f, 4.93f)
+                arcTo(10f, 10f, 0f, false, true, 19.07f, 19.07f)
+            }
+        }
+    }
+
+    val VolumeOff: ImageVector by lazy {
+        linearIcon("VolumeOff") { s ->
+            strokePath(s) {
+                moveTo(11f, 5f)
+                lineTo(6f, 9f)
+                horizontalLineTo(2f)
+                verticalLineTo(15f)
+                horizontalLineTo(6f)
+                lineTo(11f, 19f)
+                close()
+                moveTo(22f, 9f); lineTo(16f, 15f)
+                moveTo(16f, 9f); lineTo(22f, 15f)
+            }
+        }
+    }
+
+    val MessageCircle: ImageVector by lazy {
+        linearIcon("MessageCircle") { s ->
+            strokePath(s) {
+                moveTo(21f, 11.5f)
+                arcTo(8.38f, 8.38f, 0f, false, true, 20.1f, 15.3f)
+                arcTo(8.5f, 8.5f, 0f, false, true, 12.5f, 20f)
+                arcTo(8.38f, 8.38f, 0f, false, true, 8.7f, 19.1f)
+                lineTo(3f, 21f)
+                lineTo(4.9f, 15.3f)
+                arcTo(8.38f, 8.38f, 0f, false, true, 4f, 11.5f)
+                arcTo(8.5f, 8.5f, 0f, false, true, 8.7f, 3.9f)
+                arcTo(8.38f, 8.38f, 0f, false, true, 12.5f, 3f)
+                horizontalLineTo(13f)
+                arcTo(8.48f, 8.48f, 0f, false, true, 21f, 11f)
+                close()
+            }
+        }
+    }
 }

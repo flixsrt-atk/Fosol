@@ -2,7 +2,20 @@ package com.example.ui.components
 
 import android.content.Context
 import android.content.Intent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,11 +35,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +50,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,11 +60,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.location.NearbyLocatorService
@@ -58,12 +78,15 @@ import com.example.data.model.VisualSymptomProfile
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.actionCardBorder
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appCardElevation
 import com.example.ui.theme.appOutlinedButtonBorder
 import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
+import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.offlineBannerColors
 import com.example.ui.theme.standardTonalSurfaceColor
@@ -650,7 +673,12 @@ fun DiseaseGuideCard(
                         )
                     }
 
-                    AnimatedVisibility(visible = showMoreDetails) {
+                    val reduceMotion = LocalReduceMotion.current
+                    AnimatedVisibility(
+                        visible = showMoreDetails,
+                        enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+                        exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically()
+                    ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
@@ -782,10 +810,10 @@ fun DiseaseGuideCard(
             }
 
             if (onScanCrop != null) {
-                Button(
+                FilledTonalButton(
                     onClick = onScanCrop,
                     shape = RoundedCornerShape(14.dp),
-                    colors = appPrimaryButtonColors(),
+                    colors = appTonalButtonColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -869,4 +897,224 @@ internal fun openMapsCategorySearch(context: Context, query: String, lat: Double
     }
     runCatching { context.startActivity(intent) }
 }
+
+/**
+ * Unified 2.8 pattern for empty and error states: icon + single clear sentence + optional 1 button.
+ */
+@Composable
+fun AppEmptyOrErrorStateCard(
+    icon: ImageVector,
+    message: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    actionTag: String = "state_action_button",
+    isError: Boolean = false,
+    onAction: (() -> Unit)? = null
+) {
+    val severe = statusSevereColors()
+    val containerColor = if (isError) severe.container.copy(alpha = 0.55f) else standardTonalSurfaceColor()
+    val iconContainer = if (isError) severe.container else MaterialTheme.colorScheme.secondaryContainer
+    val iconTint = if (isError) severe.content else MaterialTheme.colorScheme.onSecondaryContainer
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = containerColor,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(iconContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isError) severe.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                FilledTonalButton(
+                    onClick = onAction,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = appTonalButtonColors(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(actionTag)
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AppSkeletonBox(
+    modifier: Modifier = Modifier,
+    height: Dp = 18.dp,
+    shape: Shape = RoundedCornerShape(10.dp)
+) {
+    val reduceMotion = LocalReduceMotion.current
+    val alpha = if (reduceMotion) {
+        0.45f
+    } else {
+        val transition = rememberInfiniteTransition(label = "skeleton_pulse")
+        val animated by transition.animateFloat(
+            initialValue = 0.34f,
+            targetValue = 0.68f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 850),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "skeleton_alpha"
+        )
+        animated
+    }
+    Box(
+        modifier = modifier
+            .height(height)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha))
+    )
+}
+
+@Composable
+fun SkeletonScanList(
+    count: Int = 3,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("skeleton_scan_list")
+    ) {
+        repeat(count) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = standardTonalSurfaceColor(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppSkeletonBox(
+                        modifier = Modifier.size(56.dp),
+                        height = 56.dp,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppSkeletonBox(modifier = Modifier.fillMaxWidth(0.68f), height = 16.dp)
+                        AppSkeletonBox(modifier = Modifier.fillMaxWidth(0.45f), height = 12.dp)
+                    }
+                    AppSkeletonBox(
+                        modifier = Modifier.width(64.dp),
+                        height = 24.dp,
+                        shape = RoundedCornerShape(50)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Stable
+class TextToSpeechController(
+    val isSpeaking: Boolean,
+    val speak: (String) -> Unit,
+    val stop: () -> Unit
+)
+
+@Composable
+fun rememberTextToSpeechController(language: AppLanguage): TextToSpeechController {
+    val context = LocalContext.current
+    var isSpeaking by remember { mutableStateOf(false) }
+    val ttsRef = remember { mutableStateOf<TextToSpeech?>(null) }
+    val locale = remember(language) {
+        if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.US
+    }
+
+    DisposableEffect(context) {
+        var initializedTts: TextToSpeech? = null
+        runCatching {
+            initializedTts = TextToSpeech(context) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    runCatching { initializedTts?.language = locale }
+                }
+            }.apply {
+                setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        isSpeaking = true
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        isSpeaking = false
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        isSpeaking = false
+                    }
+                })
+            }
+            ttsRef.value = initializedTts
+        }
+        onDispose {
+            isSpeaking = false
+            runCatching {
+                ttsRef.value?.stop()
+                ttsRef.value?.shutdown()
+            }
+            ttsRef.value = null
+        }
+    }
+
+    return remember(isSpeaking, locale) {
+        TextToSpeechController(
+            isSpeaking = isSpeaking,
+            speak = { text ->
+                val engine = ttsRef.value
+                if (engine != null && text.isNotBlank()) {
+                    runCatching {
+                        engine.language = locale
+                        isSpeaking = true
+                        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "crop_diagnosis_tts")
+                    }.onFailure { isSpeaking = false }
+                }
+            },
+            stop = {
+                isSpeaking = false
+                runCatching { ttsRef.value?.stop() }
+            }
+        )
+    }
+}
+
 

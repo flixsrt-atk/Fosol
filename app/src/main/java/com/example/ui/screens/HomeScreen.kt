@@ -24,14 +24,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -66,11 +69,16 @@ import com.example.data.model.ReminderStatus
 import com.example.data.model.ScanRecord
 import com.example.data.offline.ScanImageCodec
 import com.example.data.repository.RemoteConfigRepository
+import com.example.data.weather.WeatherReport
+import com.example.data.weather.WeatherRepository
+import com.example.data.weather.WeatherRiskLevel
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
+import com.example.ui.components.AppEmptyOrErrorStateCard
 import com.example.ui.components.HealthStatusBadge
 import com.example.ui.components.HomeCareRemindersCard
 import com.example.ui.components.ReminderBar
+import com.example.ui.components.SkeletonScanList
 import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.localizeDigits
@@ -86,6 +94,7 @@ import com.example.ui.theme.heroGradientColors
 import com.example.ui.theme.standardTonalSurfaceColor
 import com.example.ui.theme.statusHealthyColors
 import com.example.ui.theme.statusMildColors
+import com.example.ui.theme.statusSevereColors
 import com.example.ui.viewmodel.UiState
 import java.util.Calendar
 import java.util.Date
@@ -117,7 +126,12 @@ fun HomeScreen(
     onAddReminderClick: () -> Unit = {},
     onOpenReminderHub: () -> Unit = {},
     onOpenFarms: () -> Unit = {},
-    weatherAlertsEnabled: Boolean = RemoteConfigRepository.shared().snapshot.value.weatherAlertsEnabled
+    onRetry: () -> Unit = {},
+    weatherAlertsEnabled: Boolean = RemoteConfigRepository.shared().snapshot.value.weatherAlertsEnabled,
+    weatherReport: WeatherReport? = null,
+    isWeatherLoading: Boolean = false,
+    weatherError: String? = null,
+    onRefreshWeather: () -> Unit = {}
 ) {
     val farms = (farmsState as? UiState.Success)?.data.orEmpty()
     val scans = (scansState as? UiState.Success)?.data.orEmpty()
@@ -179,12 +193,19 @@ fun HomeScreen(
                     hasFarms = farms.isNotEmpty(),
                     hasScans = scans.isNotEmpty(),
                     weatherAlertsEnabled = weatherAlertsEnabled,
+                    weatherReport = weatherReport,
+                    isWeatherLoading = isWeatherLoading,
                     strings = strings,
                     language = language,
                     onReviewReminders = onOpenReminderHub,
                     onAddFarm = onOpenFarms,
                     onStartScan = { onStartScan(CropType.AUTO) },
-                    onWeatherRiskClick = { showWeatherReadinessDialog = true }
+                    onWeatherRiskClick = {
+                        showWeatherReadinessDialog = true
+                        if (weatherAlertsEnabled && weatherReport == null && !isWeatherLoading && isOnline) {
+                            onRefreshWeather()
+                        }
+                    }
                 )
             }
 
@@ -196,70 +217,98 @@ fun HomeScreen(
                 )
             }
 
-            // 4. Farm Health Strip (only when farms exist) OR "Add your first farm" Action Card
-            item {
-                if (farms.isNotEmpty()) {
-                    HomeFarmHealthStrip(
-                        farms = farms,
-                        healthyCount = healthyCount,
-                        attentionCount = attentionCount,
-                        strings = strings,
-                        language = language,
-                        onOpenFarms = onOpenFarms
-                    )
-                } else {
-                    HomeAddFirstFarmCard(
-                        strings = strings,
-                        onOpenFarms = onOpenFarms
-                    )
-                }
-            }
-
-            // 5. Recent Scans (max 5 + "See all", hidden when empty)
-            if (scans.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.homeRecentTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.weight(1f)
+            // 4. Farm Health Strip / Loading Skeleton / Error Retry
+            when {
+                farmsState is UiState.Loading || scansState is UiState.Loading -> {
+                    item {
+                        SkeletonScanList(
+                            count = 3,
+                            modifier = Modifier.testTag("home_loading_skeleton")
                         )
-                        TextButton(
-                            onClick = onOpenHistory,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("home_see_all_button")
-                        ) {
-                            Text(
-                                text = strings.homeSeeAll,
-                                style = MaterialTheme.typography.labelLarge
+                    }
+                }
+                farmsState is UiState.Error || scansState is UiState.Error -> {
+                    val errorMsg = (scansState as? UiState.Error)?.message
+                        ?: (farmsState as? UiState.Error)?.message
+                        ?: strings.errorGeneric
+                    item {
+                        AppEmptyOrErrorStateCard(
+                            icon = AppIcons.AlertTriangle,
+                            message = errorMsg,
+                            actionLabel = strings.retryButton,
+                            actionTag = "home_retry_button",
+                            isError = true,
+                            onAction = onRetry,
+                            modifier = Modifier.testTag("home_error_card")
+                        )
+                    }
+                }
+                else -> {
+                    item {
+                        if (farms.isNotEmpty()) {
+                            HomeFarmHealthStrip(
+                                farms = farms,
+                                healthyCount = healthyCount,
+                                attentionCount = attentionCount,
+                                strings = strings,
+                                language = language,
+                                onOpenFarms = onOpenFarms
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = AppIcons.ArrowRight,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                        } else {
+                            HomeAddFirstFarmCard(
+                                strings = strings,
+                                onOpenFarms = onOpenFarms
                             )
                         }
                     }
-                }
 
-                items(
-                    items = scans.take(5),
-                    key = { it.id.ifBlank { it.hashCode().toString() } }
-                ) { scan ->
-                    RecentScanCard(
-                        scan = scan,
-                        strings = strings,
-                        language = language,
-                        activeReminder = activeRemindersByScanId[scan.id],
-                        onClick = { onSelectScan(scan) }
-                    )
+                    // 5. Recent Scans (max 5 + "See all", hidden when empty)
+                    if (scans.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = strings.homeRecentTitle,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onOpenHistory,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("home_see_all_button")
+                                ) {
+                                    Text(
+                                        text = strings.homeSeeAll,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = AppIcons.ArrowRight,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        items(
+                            items = scans.take(5),
+                            key = { it.id.ifBlank { it.hashCode().toString() } }
+                        ) { scan ->
+                            RecentScanCard(
+                                scan = scan,
+                                strings = strings,
+                                language = language,
+                                activeReminder = activeRemindersByScanId[scan.id],
+                                onClick = { onSelectScan(scan) }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -336,31 +385,61 @@ fun HomeScreen(
     }
 
     if (showWeatherReadinessDialog) {
-        // TODO: Supply verified BMD/DAE disease-weather thresholds before surfacing active spray alerts.
-        AlertDialog(
-            onDismissRequest = { showWeatherReadinessDialog = false },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("weather_risk_readiness_dialog"),
-            icon = {
-                Icon(
-                    imageVector = AppIcons.CloudQueue,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = strings.homeWeatherRiskCheckLabel,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HomeWeatherRiskDialog(
+            weatherAlertsEnabled = weatherAlertsEnabled,
+            weatherReport = weatherReport,
+            isWeatherLoading = isWeatherLoading,
+            weatherError = weatherError,
+            isOnline = isOnline,
+            strings = strings,
+            language = language,
+            onRefresh = onRefreshWeather,
+            onDismiss = { showWeatherReadinessDialog = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomeWeatherRiskDialog(
+    weatherAlertsEnabled: Boolean,
+    weatherReport: WeatherReport?,
+    isWeatherLoading: Boolean,
+    weatherError: String?,
+    isOnline: Boolean,
+    strings: UiStrings,
+    language: AppLanguage,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("weather_risk_readiness_dialog"),
+        icon = {
+            Icon(
+                imageVector = AppIcons.CloudQueue,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp)
+            )
+        },
+        title = {
+            Text(
+                text = strings.homeWeatherRiskCheckLabel,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (!weatherAlertsEnabled || weatherReport == null) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = if (weatherAlertsEnabled) {
@@ -388,23 +467,297 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
+                    if (weatherAlertsEnabled && isWeatherLoading) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = strings.weatherLoadingLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (weatherAlertsEnabled && !weatherError.isNullOrBlank()) {
+                        Text(
+                            text = weatherError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Text(
                         text = strings.weatherRiskDialogDesc,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showWeatherReadinessDialog = false },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("weather_risk_dialog_close_button")
-                ) {
-                    Text(strings.close)
+                } else {
+                    val riskWord = when (weatherReport.riskLevel) {
+                        WeatherRiskLevel.LOW -> strings.weatherRiskLevelLow
+                        WeatherRiskLevel.MODERATE -> strings.weatherRiskLevelModerate
+                        WeatherRiskLevel.HIGH -> strings.weatherRiskLevelHigh
+                    }
+                    val riskColors = when (weatherReport.riskLevel) {
+                        WeatherRiskLevel.LOW -> statusHealthyColors()
+                        WeatherRiskLevel.MODERATE -> statusMildColors()
+                        WeatherRiskLevel.HIGH -> statusSevereColors()
+                    }
+                    val adviceText = when (weatherReport.riskLevel) {
+                        WeatherRiskLevel.LOW -> strings.weatherAdviceLowRisk
+                        WeatherRiskLevel.MODERATE -> strings.weatherAdviceModerateRisk
+                        WeatherRiskLevel.HIGH -> strings.weatherAdviceHighRisk
+                    }
+                    val sprayText = if (weatherReport.spraySuitable) {
+                        strings.weatherSpraySuitableLabel
+                    } else {
+                        strings.weatherSprayAvoidLabel
+                    }
+
+                    if (isWeatherLoading) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.MapPin,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = weatherReport.locationLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = localizeDigits(
+                                    "${WeatherRepository.formatRoundedTemp(weatherReport.temperatureC)}°C",
+                                    language
+                                ),
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontFamily = PlusJakartaFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = WeatherRepository.wmoConditionLabel(weatherReport.weatherCode, strings),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = localizeDigits(
+                                String.format(
+                                    strings.weatherFeelsLikeFmt,
+                                    WeatherRepository.formatRoundedTemp(weatherReport.apparentTemperatureC)
+                                ),
+                                language
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WeatherMetricBadge(
+                            label = localizeDigits(
+                                String.format(strings.weatherHumidityShortFmt, weatherReport.humidityPercent),
+                                language
+                            )
+                        )
+                        WeatherMetricBadge(
+                            label = "${strings.weatherRainChanceLabel}: ${
+                                localizeDigits("${weatherReport.rainProbPercent}%", language)
+                            }"
+                        )
+                        WeatherMetricBadge(
+                            label = "${strings.weatherWindLabel}: ${
+                                localizeDigits("${WeatherRepository.formatRoundedTemp(weatherReport.windSpeedKmh)} km/h", language)
+                            }"
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = riskColors.container,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("weather_risk_status_pill")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = when (weatherReport.riskLevel) {
+                                        WeatherRiskLevel.LOW -> AppIcons.CheckCircle
+                                        WeatherRiskLevel.MODERATE -> AppIcons.AlertTriangle
+                                        WeatherRiskLevel.HIGH -> AppIcons.AlertCircle
+                                    },
+                                    contentDescription = null,
+                                    tint = riskColors.content,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "$riskWord • $sprayText",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = riskColors.content
+                                )
+                            }
+                            Text(
+                                text = adviceText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = riskColors.content
+                            )
+                        }
+                    }
+
+                    if (weatherReport.dailyForecast.isNotEmpty()) {
+                        Text(
+                            text = strings.weatherForecast3DayTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            weatherReport.dailyForecast.take(3).forEachIndexed { index, day ->
+                                val dayLabel = when (index) {
+                                    0 -> strings.weatherTodayLabel
+                                    1 -> strings.weatherTomorrowLabel
+                                    else -> localizeDigits(day.dateIso.takeLast(5), language)
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = dayLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = WeatherRepository.wmoConditionLabel(day.weatherCode, strings),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = localizeDigits(
+                                                    "${WeatherRepository.formatRoundedTemp(day.tempMinC)}°–${WeatherRepository.formatRoundedTemp(day.tempMaxC)}°",
+                                                    language
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = PlusJakartaFontFamily,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = localizeDigits("${day.rainProbPercent}%", language),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (weatherReport.fromCache || !isOnline) {
+                        Text(
+                            text = strings.weatherOfflineCacheHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!weatherError.isNullOrBlank()) {
+                        Text(
+                            text = weatherError,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
+        },
+        dismissButton = if (weatherAlertsEnabled) {
+            {
+                TextButton(
+                    onClick = onRefresh,
+                    enabled = !isWeatherLoading,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("weather_risk_refresh_button")
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.weatherRefreshBtn)
+                }
+            }
+        } else {
+            null
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("weather_risk_dialog_close_button")
+            ) {
+                Text(strings.close)
+            }
+        }
+    )
+}
+
+@Composable
+private fun WeatherMetricBadge(label: String) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         )
     }
 }
@@ -417,6 +770,8 @@ private fun HomeTodayCard(
     hasFarms: Boolean,
     hasScans: Boolean,
     weatherAlertsEnabled: Boolean,
+    weatherReport: WeatherReport?,
+    isWeatherLoading: Boolean,
     strings: UiStrings,
     language: AppLanguage,
     onReviewReminders: () -> Unit,
@@ -463,16 +818,40 @@ private fun HomeTodayCard(
                     )
                 }
 
-                // Weather-risk readiness chip (gated by RemoteConfigSnapshot.weatherAlertsEnabled; TODO thresholds)
-                val weatherStatus = if (weatherAlertsEnabled) {
-                    strings.homeWeatherRiskTodoStatus
-                } else {
-                    strings.homeWeatherRiskDisabledStatus
+                // Weather-risk chip backed by live Open-Meteo telemetry when enabled
+                val chipRiskColors = when {
+                    !weatherAlertsEnabled || weatherReport == null -> null
+                    weatherReport.riskLevel == WeatherRiskLevel.LOW -> statusHealthyColors()
+                    weatherReport.riskLevel == WeatherRiskLevel.MODERATE -> statusMildColors()
+                    else -> statusSevereColors()
+                }
+                val weatherChipLabel = when {
+                    !weatherAlertsEnabled ->
+                        "${strings.homeWeatherRiskCheckLabel}: ${strings.homeWeatherRiskDisabledStatus}"
+                    weatherReport != null -> {
+                        val riskWord = when (weatherReport.riskLevel) {
+                            WeatherRiskLevel.LOW -> strings.weatherRiskLevelLow
+                            WeatherRiskLevel.MODERATE -> strings.weatherRiskLevelModerate
+                            WeatherRiskLevel.HIGH -> strings.weatherRiskLevelHigh
+                        }
+                        localizeDigits(
+                            String.format(
+                                strings.weatherChipLiveFmt,
+                                WeatherRepository.formatRoundedTemp(weatherReport.temperatureC),
+                                riskWord
+                            ),
+                            language
+                        )
+                    }
+                    isWeatherLoading ->
+                        "${strings.homeWeatherRiskCheckLabel}: ${strings.weatherLoadingLabel}"
+                    else ->
+                        "${strings.homeWeatherRiskCheckLabel}: ${strings.homeWeatherRiskTodoStatus}"
                 }
                 Surface(
                     onClick = onWeatherRiskClick,
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = chipRiskColors?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("home_weather_risk_chip")
@@ -483,15 +862,21 @@ private fun HomeTodayCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = AppIcons.CloudQueue,
+                            imageVector = when {
+                                chipRiskColors != null && weatherReport?.riskLevel != WeatherRiskLevel.LOW ->
+                                    AppIcons.AlertTriangle
+                                chipRiskColors != null -> AppIcons.CloudCheck
+                                else -> AppIcons.CloudQueue
+                            },
                             contentDescription = strings.homeWeatherRiskCheckLabel,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = chipRiskColors?.content ?: MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "${strings.homeWeatherRiskCheckLabel}: $weatherStatus",
+                            text = weatherChipLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = chipRiskColors?.content ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (chipRiskColors != null) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )

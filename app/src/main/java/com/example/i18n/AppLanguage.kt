@@ -526,6 +526,75 @@ interface UiStrings {
     val scanBlurWarningDesc: String
     val scanDailyCapWarningTitleFmt: String
     val scanDailyCapWarningDesc: String
+    // Phase 2 completion UI strings
+    val actionReadAloud: String
+    val actionStopReading: String
+    val resultWhatToDoNowTitle: String
+    val resultCauseTitle: String
+    val resultAskAgronomistBtn: String
+    val scanStageCheckingQuality: String
+    val scanStageCheckingSpots: String
+    val scanStageBuildingPlan: String
+    val scanAnalyzingLeaveHint: String
+    val historyGroupThisWeek: String
+    val historyGroupEarlier: String
+    val retryButton: String
+    val farmOpenPlansFmt: String
+    val farmRiskLow: String
+    val farmRiskMedium: String
+    val farmRiskHigh: String
+    val recoveryTimelineTitle: String
+    val nearbyBottomSheetPlacesTitle: String
+    val onboardingSkipBtn: String
+    val onboardingNextBtn: String
+    val onboardingFinishBtn: String
+    val onboardingLangTitle: String
+    val onboardingLangDesc: String
+    val onboardingPrefsTitle: String
+    val onboardingPrefsDesc: String
+    val onboardingDistrictLabel: String
+    val onboardingDistrictHint: String
+    val onboardingCropsLabel: String
+    val onboardingFarmTitle: String
+    val onboardingFarmDesc: String
+    val permCameraTitle: String
+    val permCameraDesc: String
+    val permLocationTitle: String
+    val permLocationDesc: String
+    val permNotifTitle: String
+    val permNotifDesc: String
+    val permAllowBtn: String
+    val permNotNowBtn: String
+    val notificationBackgroundScanTitleFmt: String
+    val notificationBackgroundScanBody: String
+    // Live Crop Weather & Spray Advisory
+    val weatherLoadingLabel: String
+    val weatherUnavailableShort: String
+    val weatherRiskLevelLow: String
+    val weatherRiskLevelModerate: String
+    val weatherRiskLevelHigh: String
+    val weatherSpraySuitableLabel: String
+    val weatherSprayAvoidLabel: String
+    val weatherHumidityShortFmt: String
+    val weatherWindLabel: String
+    val weatherRainChanceLabel: String
+    val weatherFeelsLikeFmt: String
+    val weatherForecast3DayTitle: String
+    val weatherRefreshBtn: String
+    val weatherOfflineCacheHint: String
+    val weatherFetchFailedHint: String
+    val weatherCondClear: String
+    val weatherCondCloudy: String
+    val weatherCondFog: String
+    val weatherCondDrizzle: String
+    val weatherCondRain: String
+    val weatherCondStorm: String
+    val weatherAdviceHighRisk: String
+    val weatherAdviceModerateRisk: String
+    val weatherAdviceLowRisk: String
+    val weatherChipLiveFmt: String
+    val weatherTodayLabel: String
+    val weatherTomorrowLabel: String
 }
 
 fun stringsFor(language: AppLanguage): UiStrings = when (language) {
@@ -782,7 +851,7 @@ private object BanglaUiStrings : UiStrings {
     override val guideScanThisCropBtn = "এই ফসল পরীক্ষা করুন"
     override val translatingResultLabel = "অনুবাদ হচ্ছে..."
     override val actionSetCareReminder = "রিমাইন্ডার"
-    override val actionMarkTreated = "চিকিৎসা শুরু"
+    override val actionMarkTreated = "চিকিৎসা শুরু করুন"
     override val treatmentStartedBadgeFmt = "চিকিৎসা শুরু: %s"
     override val treatmentStartedSuccessMsg = "চিকিৎসা শুরু সংরক্ষিত।"
     override val beforeAfterTitle = "আগের ও পরের তুলনা"
@@ -982,7 +1051,7 @@ private object BanglaUiStrings : UiStrings {
     override val homeTodayReviewRemindersAction = "কাজগুলো দেখুন"
     override val homeTodayAddFarmAction = "খামার যোগ করুন"
     override val homeWeatherRiskCheckLabel = "আবহাওয়া ঝুঁকি"
-    override val homeWeatherRiskTodoStatus = "যাচাই বাকি"
+    override val homeWeatherRiskTodoStatus = "তথ্য দেখুন"
     override val homeWeatherRiskDisabledStatus = "বন্ধ"
     override val homeAddFirstFarmTitle = "প্রথম খামার যোগ করুন"
     override val homeAddFirstFarmDesc = "খামারের নাম ও ফসল যোগ করলে প্রতিটি জমির অবস্থা এক নজরে দেখা যাবে।"
@@ -1018,8 +1087,8 @@ private object BanglaUiStrings : UiStrings {
     override val feedbackThanksTitle = "মতামতের জন্য ধন্যবাদ!"
     override val feedbackThanksPositiveDesc = "আপনার মতামত কৃষি পরামর্শ আরও নিখুঁত করতে সাহায্য করবে।"
     override val feedbackThanksNegativeDesc = "অনিশ্চিত হলে দিনের আলোতে পাতার কাছ থেকে স্পষ্ট ছবি তুলুন বা উপজেলা কৃষি অফিসের সাথে কথা বলুন।"
-    override val weatherRiskDialogDesc = "আবহাওয়া ঝুঁকি সতর্কতা প্রস্তুতি মোডে আছে। যাচাইকৃত কৃষি আবহাওয়া সীমা (BMD/DAE) ও আবহাওয়া সংযোগ যুক্ত হলে বৃষ্টির ঝাপটা, আর্দ্রতা ও কুয়াশাভিত্তিক সতর্কতা দেখাবে। অনুমানভিত্তিক কোনো মাত্রা এখানে দেখানো হয়নি।"
-    override val weatherRiskStatusOn = "আবহাওয়া সতর্কতা ফিচার চালু (যাচাইকৃত সীমা TODO)"
+    override val weatherRiskDialogDesc = "আপনার এলাকার বর্তমান তাপমাত্রা, আর্দ্রতা, বাতাস ও বৃষ্টির পূর্বাভাস অনুযায়ী ফসলের ছত্রাক ও স্প্রে ঝুঁকি এখানে দেখানো হয়।"
+    override val weatherRiskStatusOn = "লাইভ ফসল আবহাওয়া ও স্প্রে পরামর্শ চালু"
     override val weatherRiskStatusOff = "আবহাওয়া সতর্কতা সাময়িক বন্ধ আছে"
     override val loading = "লোড হচ্ছে..."
     override val errorGeneric = "সমস্যা হয়েছে। আবার চেষ্টা করুন।"
@@ -1028,6 +1097,73 @@ private object BanglaUiStrings : UiStrings {
     override val scanBlurWarningDesc = "আরও স্পষ্ট ফলাফলের জন্য হাত স্থির রেখে পাতার কাছ থেকে ছবি তুলুন, অথবা চাইলে এই ছবি দিয়েই পরীক্ষা করতে পারেন।"
     override val scanDailyCapWarningTitleFmt = "আজকের দৈনিক পরীক্ষা সীমা (%d/%d) পূর্ণ হয়েছে"
     override val scanDailyCapWarningDesc = "আপনি আজকের নিয়মিত পরীক্ষা সীমায় পৌঁছেছেন। জরুরি প্রয়োজনে এখনো পরীক্ষা করতে পারবেন, বা History থেকে আগের পরামর্শ দেখুন।"
+    override val actionReadAloud = "শুনুন"
+    override val actionStopReading = "থামান"
+    override val resultWhatToDoNowTitle = "এখন যা করতে হবে"
+    override val resultCauseTitle = "সম্ভাব্য কারণ"
+    override val resultAskAgronomistBtn = "কৃষিবিদকে জিজ্ঞাসা করুন"
+    override val scanStageCheckingQuality = "ছবির মান যাচাই হচ্ছে..."
+    override val scanStageCheckingSpots = "পাতার দাগ পরীক্ষা হচ্ছে..."
+    override val scanStageBuildingPlan = "চিকিৎসা পরিকল্পনা তৈরি হচ্ছে..."
+    override val scanAnalyzingLeaveHint = "আপনি চাইলে অন্য স্ক্রিনে যেতে পারেন — পরীক্ষা শেষ হলে নোটিফিকেশন পাবেন।"
+    override val historyGroupThisWeek = "এই সপ্তাহে"
+    override val historyGroupEarlier = "আগের"
+    override val retryButton = "আবার চেষ্টা করুন"
+    override val farmOpenPlansFmt = "%dটি চলমান কাজ"
+    override val farmRiskLow = "কম ঝুঁকি"
+    override val farmRiskMedium = "মাঝারি ঝুঁকি"
+    override val farmRiskHigh = "উচ্চ ঝুঁকি"
+    override val recoveryTimelineTitle = "সুস্থতার ধাপ"
+    override val nearbyBottomSheetPlacesTitle = "কাছাকাছি স্থানসমূহ"
+    override val onboardingSkipBtn = "এড়িয়ে যান"
+    override val onboardingNextBtn = "পরবর্তী"
+    override val onboardingFinishBtn = "শুরু করুন"
+    override val onboardingLangTitle = "আপনার ভাষা বেছে নিন"
+    override val onboardingLangDesc = "যেকোনো সময় উপরের মেনু থেকে ভাষা পরিবর্তন করতে পারবেন।"
+    override val onboardingPrefsTitle = "আপনার ফসল ও এলাকা"
+    override val onboardingPrefsDesc = "সঠিক পরামর্শ পেতে প্রধান ফসল এবং জেলা বা উপজেলার নাম লিখুন।"
+    override val onboardingDistrictLabel = "জেলা / উপজেলা"
+    override val onboardingDistrictHint = "যেমন: বগুড়া সদর"
+    override val onboardingCropsLabel = "প্রধান ফসল বাছুন (ঐচ্ছিক)"
+    override val onboardingFarmTitle = "প্রথম খামার যোগ করুন (ঐচ্ছিক)"
+    override val onboardingFarmDesc = "জমির পরীক্ষা, চিকিৎসা ও ঝুঁকি একসাথে দেখতে খামার যোগ করুন অথবা পরে যোগ করুন।"
+    override val permCameraTitle = "ক্যামেরার অনুমতি প্রয়োজন"
+    override val permCameraDesc = "আক্রান্ত পাতার কাছ থেকে স্পষ্ট ছবি তুলে দ্রুত রোগ নির্ণয় করতে ক্যামেরার অনুমতি প্রয়োজন।"
+    override val permLocationTitle = "লোকেশন অনুমতি প্রয়োজন"
+    override val permLocationDesc = "কাছাকাছি অনুমোদিত কৃষি দোকান ও উপজেলা কৃষি অফিস খুঁজে পেতে সাধারণ এলাকা প্রয়োজন।"
+    override val permNotifTitle = "নোটিফিকেশন চালু করুন"
+    override val permNotifDesc = "স্প্রে ও ফলো-আপ রিমাইন্ডারের সময়ে সতর্কতা পেতে নোটিফিকেশনের অনুমতি প্রয়োজন।"
+    override val permAllowBtn = "অনুমতি দিন"
+    override val permNotNowBtn = "এখন নয়"
+    override val notificationBackgroundScanTitleFmt = "%s পরীক্ষা সম্পন্ন হয়েছে"
+    override val notificationBackgroundScanBody = "ফলাফল ও করণীয় দেখতে ট্যাপ করুন।"
+    override val weatherLoadingLabel = "আবহাওয়া আনছে..."
+    override val weatherUnavailableShort = "তথ্য পাওয়া যায়নি"
+    override val weatherRiskLevelLow = "কম ঝুঁকি"
+    override val weatherRiskLevelModerate = "মাঝারি ঝুঁকি"
+    override val weatherRiskLevelHigh = "উচ্চ ঝুঁকি"
+    override val weatherSpraySuitableLabel = "স্প্রে করার উপযুক্ত সময়"
+    override val weatherSprayAvoidLabel = "এখন স্প্রে এড়িয়ে চলুন"
+    override val weatherHumidityShortFmt = "%d%% আর্দ্রতা"
+    override val weatherWindLabel = "বাতাস"
+    override val weatherRainChanceLabel = "বৃষ্টির সম্ভাবনা"
+    override val weatherFeelsLikeFmt = "অনুভূত %d°C"
+    override val weatherForecast3DayTitle = "আগামী ৩ দিনের পূর্বাভাস"
+    override val weatherRefreshBtn = "আপডেট করুন"
+    override val weatherOfflineCacheHint = "সর্বশেষ সংরক্ষিত আবহাওয়া দেখানো হচ্ছে (অফলাইন)"
+    override val weatherFetchFailedHint = "লাইভ আবহাওয়া আপডেট লোড করা যায়নি। ইন্টারনেট চালু রেখে 'আপডেট করুন' চাপুন।"
+    override val weatherCondClear = "রোদ ও পরিষ্কার আকাশ"
+    override val weatherCondCloudy = "আংশিক মেঘলা"
+    override val weatherCondFog = "কুয়াশাচ্ছন্ন"
+    override val weatherCondDrizzle = "গুঁড়ি গুঁড়ি বৃষ্টি"
+    override val weatherCondRain = "বৃষ্টি"
+    override val weatherCondStorm = "বজ্রসহ বৃষ্টি"
+    override val weatherAdviceHighRisk = "আর্দ্রতা বেশি বা বৃষ্টির সম্ভাবনা রয়েছে — ছত্রাক/ব্লাইট রোগের ঝুঁকি বেশি; বৃষ্টির মধ্যে স্প্রে করবেন না।"
+    override val weatherAdviceModerateRisk = "আর্দ্রতা বা বাতাস মাঝারি — স্প্রে করলে সকাল বা পড়ন্ত বিকেলে বাতাস কম থাকলে করুন।"
+    override val weatherAdviceLowRisk = "আবহাওয়া অনুকূল — বালাইনাশক বা পাতা পরীক্ষা করার ভালো সময়।"
+    override val weatherChipLiveFmt = "%d°C • %s"
+    override val weatherTodayLabel = "আজ"
+    override val weatherTomorrowLabel = "আগামীকাল"
 }
 
 private object EnglishUiStrings : UiStrings {
@@ -1279,7 +1415,7 @@ private object EnglishUiStrings : UiStrings {
     override val guideScanThisCropBtn = "Scan This Crop"
     override val translatingResultLabel = "Translating..."
     override val actionSetCareReminder = "Reminder"
-    override val actionMarkTreated = "Mark Treated"
+    override val actionMarkTreated = "Start treatment"
     override val treatmentStartedBadgeFmt = "Treated: %s"
     override val treatmentStartedSuccessMsg = "Treatment started."
     override val beforeAfterTitle = "Before & after comparison"
@@ -1479,7 +1615,7 @@ private object EnglishUiStrings : UiStrings {
     override val homeTodayReviewRemindersAction = "Review due tasks"
     override val homeTodayAddFarmAction = "Add a farm"
     override val homeWeatherRiskCheckLabel = "Weather risk"
-    override val homeWeatherRiskTodoStatus = "Setup pending"
+    override val homeWeatherRiskTodoStatus = "Check live"
     override val homeWeatherRiskDisabledStatus = "Off"
     override val homeAddFirstFarmTitle = "Add your first farm"
     override val homeAddFirstFarmDesc = "Track your fields, primary crops, and recent health status together."
@@ -1515,8 +1651,8 @@ private object EnglishUiStrings : UiStrings {
     override val feedbackThanksTitle = "Thanks for your feedback!"
     override val feedbackThanksPositiveDesc = "Your feedback helps improve crop guidance."
     override val feedbackThanksNegativeDesc = "Consider retaking a closer leaf photo in daylight or consulting your Upazila DAE officer."
-    override val weatherRiskDialogDesc = "Weather risk advisories are in readiness mode. Once verified BMD/DAE disease-weather thresholds and weather sync are supplied, humidity, rainfall, and fog alerts will appear here. No unverified thresholds are shown."
-    override val weatherRiskStatusOn = "Weather alerts flag enabled (verified thresholds TODO)"
+    override val weatherRiskDialogDesc = "Live temperature, humidity, wind, and 3-day rain outlook help estimate leaf fungal risk and safe spray windows for your area."
+    override val weatherRiskStatusOn = "Live crop weather advisories active"
     override val weatherRiskStatusOff = "Weather alerts are currently turned off"
     override val loading = "Loading..."
     override val errorGeneric = "Something went wrong. Please try again."
@@ -1525,4 +1661,71 @@ private object EnglishUiStrings : UiStrings {
     override val scanBlurWarningDesc = "For best accuracy, steady your phone and capture a sharper close-up—or analyze this photo anyway."
     override val scanDailyCapWarningTitleFmt = "Daily scan advisory (%d/%d today)"
     override val scanDailyCapWarningDesc = "You've reached today's recommended AI scan pace. Urgent checks still work anytime, or review saved results in History."
+    override val actionReadAloud = "Read aloud"
+    override val actionStopReading = "Stop"
+    override val resultWhatToDoNowTitle = "What to do now"
+    override val resultCauseTitle = "Cause"
+    override val resultAskAgronomistBtn = "Ask the agronomist"
+    override val scanStageCheckingQuality = "Checking photo quality..."
+    override val scanStageCheckingSpots = "Checking leaf spots..."
+    override val scanStageBuildingPlan = "Building treatment plan..."
+    override val scanAnalyzingLeaveHint = "You can leave this screen — we'll notify you when it's ready."
+    override val historyGroupThisWeek = "This week"
+    override val historyGroupEarlier = "Earlier"
+    override val retryButton = "Retry"
+    override val farmOpenPlansFmt = "%d open plans"
+    override val farmRiskLow = "Low risk"
+    override val farmRiskMedium = "Medium risk"
+    override val farmRiskHigh = "High risk"
+    override val recoveryTimelineTitle = "Recovery timeline"
+    override val nearbyBottomSheetPlacesTitle = "Nearby places"
+    override val onboardingSkipBtn = "Skip"
+    override val onboardingNextBtn = "Next"
+    override val onboardingFinishBtn = "Get started"
+    override val onboardingLangTitle = "Choose your language"
+    override val onboardingLangDesc = "You can switch languages anytime from the top menu."
+    override val onboardingPrefsTitle = "Your crops & area"
+    override val onboardingPrefsDesc = "Pick your main crops and enter your district or upazila for local context."
+    override val onboardingDistrictLabel = "District / Upazila"
+    override val onboardingDistrictHint = "e.g. Bogura Sadar"
+    override val onboardingCropsLabel = "Select main crops (optional)"
+    override val onboardingFarmTitle = "Add your first farm (optional)"
+    override val onboardingFarmDesc = "Track scans, treatments, and risks in one place, or skip and add later."
+    override val permCameraTitle = "Camera access needed"
+    override val permCameraDesc = "Camera access lets you capture clear close-ups of leaves for accurate crop checks."
+    override val permLocationTitle = "Location access needed"
+    override val permLocationDesc = "Location helps find nearby agro shops and your Upazila Agriculture Office."
+    override val permNotifTitle = "Turn on notifications"
+    override val permNotifDesc = "Allow notifications so spray and follow-up reminders alert you right on time."
+    override val permAllowBtn = "Continue"
+    override val permNotNowBtn = "Not now"
+    override val notificationBackgroundScanTitleFmt = "%s check ready"
+    override val notificationBackgroundScanBody = "Tap to view your diagnosis and next steps."
+    override val weatherLoadingLabel = "Loading weather..."
+    override val weatherUnavailableShort = "Tap to refresh"
+    override val weatherRiskLevelLow = "Low risk"
+    override val weatherRiskLevelModerate = "Moderate risk"
+    override val weatherRiskLevelHigh = "High risk"
+    override val weatherSpraySuitableLabel = "Good window for spraying"
+    override val weatherSprayAvoidLabel = "Avoid spraying now"
+    override val weatherHumidityShortFmt = "%d%% RH"
+    override val weatherWindLabel = "Wind"
+    override val weatherRainChanceLabel = "Rain chance"
+    override val weatherFeelsLikeFmt = "Feels like %d°C"
+    override val weatherForecast3DayTitle = "3-Day Forecast"
+    override val weatherRefreshBtn = "Refresh"
+    override val weatherOfflineCacheHint = "Showing last saved forecast (offline)"
+    override val weatherFetchFailedHint = "Couldn't load live weather right now. Check internet and tap Refresh."
+    override val weatherCondClear = "Clear sky"
+    override val weatherCondCloudy = "Partly cloudy"
+    override val weatherCondFog = "Foggy"
+    override val weatherCondDrizzle = "Light drizzle"
+    override val weatherCondRain = "Rainy"
+    override val weatherCondStorm = "Thunderstorm"
+    override val weatherAdviceHighRisk = "High humidity or rain risk — elevated blight & fungal spread; avoid spraying before rain."
+    override val weatherAdviceModerateRisk = "Moderate humidity or breeze — apply any foliar spray in calm morning or late afternoon hours."
+    override val weatherAdviceLowRisk = "Favorable dry conditions — good window for routine crop inspection or spraying."
+    override val weatherChipLiveFmt = "%d°C • %s"
+    override val weatherTodayLabel = "Today"
+    override val weatherTomorrowLabel = "Tomorrow"
 }

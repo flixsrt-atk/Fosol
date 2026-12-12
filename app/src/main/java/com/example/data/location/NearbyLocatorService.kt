@@ -151,6 +151,45 @@ class NearbyLocatorService(
     }
 
     /**
+     * Resolves coordinates + label for weather lookup using GPS if permitted, otherwise
+     * forward-geocoding farm/district hints. Returns null coords if neither GPS nor hint geocodes.
+     */
+    suspend fun resolveCoordinatesForWeather(
+        locationHint: String?,
+        language: AppLanguage
+    ): LocationSnapshot = withContext(Dispatchers.IO) {
+        val cleanHint = locationHint?.trim()?.takeIf { it.isNotBlank() }?.take(140)
+        if (hasLocationPermission()) {
+            val loc = getCurrentOrLastLocation()
+            if (loc != null) {
+                val acc = if (loc.hasAccuracy()) loc.accuracy else null
+                val approx = isApproximateLocationOnly() ||
+                    (acc != null && acc > APPROXIMATE_ACCURACY_THRESHOLD_METERS)
+                val label = reverseGeocode(loc.latitude, loc.longitude, language) ?: cleanHint
+                return@withContext LocationSnapshot(
+                    latitude = loc.latitude,
+                    longitude = loc.longitude,
+                    locationLabel = label,
+                    accuracyMeters = acc,
+                    isApproximate = approx
+                )
+            }
+        }
+        if (!cleanHint.isNullOrBlank()) {
+            val geocoded = forwardGeocode(cleanHint, language)
+            if (geocoded != null) {
+                return@withContext LocationSnapshot(
+                    latitude = geocoded.first,
+                    longitude = geocoded.second,
+                    locationLabel = cleanHint,
+                    isApproximate = true
+                )
+            }
+        }
+        LocationSnapshot(locationLabel = cleanHint, isApproximate = true)
+    }
+
+    /**
      * Searches nearby pesticide stores, seed shops, Krishi offices, and local markets
      * within a configurable radius and caches structured results in Room.
      */
@@ -753,6 +792,10 @@ class NearbyLocatorService(
         val safeRadius = radiusMeters.coerceIn(1_000, 25_000)
         val query = buildOverpassQuery(lat, lon, safeRadius, categories)
 
+        val overpassClient = httpClient.newBuilder()
+            .readTimeout(18, TimeUnit.SECONDS)
+            .callTimeout(22, TimeUnit.SECONDS)
+            .build()
         val endpoints = remoteConfigProvider().overpassEndpoints.ifEmpty { OVERPASS_ENDPOINTS }
         var lastError: Exception? = null
         endpoints.forEachIndexed { idx, endpoint ->
@@ -764,10 +807,11 @@ class NearbyLocatorService(
                     .url(endpoint)
                     .header("User-Agent", buildOsmUserAgent())
                     .header("Referer", buildOsmReferer())
+                    .header("Accept", "application/json")
                     .post(body)
                     .build()
                 var retryAfterMs: Long? = null
-                httpClient.newCall(request).execute().use { response ->
+                overpassClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         Log.w(TAG, "Overpass endpoint $endpoint returned HTTP ${response.code}")
                         lastError = IllegalStateException("Overpass HTTP ${response.code}")
@@ -937,7 +981,8 @@ class NearbyLocatorService(
 
         private val OVERPASS_ENDPOINTS = listOf(
             "https://overpass-api.de/api/interpreter",
-            "https://overpass.kumi.systems/api/interpreter"
+            "https://overpass.kumi.systems/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter"
         )
 
         internal fun parseOverpassRichResponse(
