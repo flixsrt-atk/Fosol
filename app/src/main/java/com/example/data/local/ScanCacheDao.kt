@@ -49,6 +49,19 @@ interface ScanCacheDao {
     @Query("UPDATE scans_cache SET lastFollowUpScanId = :followUpId WHERE id = :parentScanId")
     suspend fun linkFollowUp(parentScanId: String, followUpId: String)
 
+    @Query(
+        "UPDATE scans_cache " +
+            "SET feedbackHelpful = :helpful, feedbackReason = :reason, " +
+            "feedbackAtEpochMs = :feedbackAtMs, updatedAtEpochMs = :feedbackAtMs " +
+            "WHERE id = :scanId"
+    )
+    suspend fun saveFeedback(
+        scanId: String,
+        helpful: Boolean,
+        reason: String?,
+        feedbackAtMs: Long
+    )
+
     @Transaction
     suspend fun replaceSyncedForUser(userId: String, syncedEntities: List<ScanCacheEntity>) {
         deleteSyncedForUser(userId)

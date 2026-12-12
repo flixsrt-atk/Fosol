@@ -1,0 +1,1753 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.analytics.AnalyticsEvents
+import com.example.data.local.NearbyAgroCacheEntity
+import com.example.data.model.CandidateDisease
+import com.example.data.model.CareReminder
+import com.example.data.model.FeedbackReason
+import com.example.data.model.HealthStatus
+import com.example.data.model.ImageIssue
+import com.example.data.model.RecommendedProduct
+import com.example.data.model.ScanRecord
+import com.example.data.model.TrustLevel
+import com.example.data.offline.ScanImageCodec
+import com.example.i18n.AppLanguage
+import com.example.i18n.UiStrings
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.appAssistChipColors
+import com.example.ui.theme.appFilterChipBorder
+import com.example.ui.theme.appFilterChipColors
+import com.example.ui.theme.appOutlinedButtonBorder
+import com.example.ui.theme.appOutlinedButtonColors
+import com.example.ui.theme.appPrimaryButtonColors
+import com.example.ui.theme.elevatedTonalSurfaceColor
+import com.example.ui.theme.heroGradientColors
+import com.example.ui.theme.standardTonalSurfaceColor
+import com.example.ui.theme.statusHealthyColors
+import com.example.ui.theme.statusMildColors
+import com.example.ui.theme.statusSevereColors
+import com.example.ui.viewmodel.FollowUpUiState
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DiagnosisDetailContent(
+    scan: ScanRecord,
+    strings: UiStrings,
+    language: AppLanguage,
+    isOnline: Boolean = true,
+    savedBadgeVisible: Boolean = false,
+    agronomistNote: String = "",
+    followUpState: FollowUpUiState = FollowUpUiState.Idle,
+    onAskFollowUp: ((String) -> Unit)? = null,
+    onSetReminderClick: (() -> Unit)? = null,
+    onMarkTreatmentStarted: (() -> Unit)? = null,
+    cachedNearbyAgro: NearbyAgroCacheEntity? = null,
+    isTranslating: Boolean = false,
+    activeReminder: CareReminder? = null,
+    onReminderBarClick: (() -> Unit)? = null,
+    onViewAllNearbyMapClick: (() -> Unit)? = null,
+    onRetakePhotoClick: (() -> Unit)? = null,
+    onReauthenticateClick: (() -> Unit)? = null,
+    onShareReportClick: ((String) -> Unit)? = null,
+    onSubmitFeedback: ((Boolean, FeedbackReason?) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val status = scan.statusEnum()
+    val issue = scan.imageIssueEnum()
+    val trust = scan.trustLevelEnum()
+    val isLowTrust = issue != ImageIssue.NONE ||
+        trust == TrustLevel.RETAKE_REQUIRED ||
+        trust == TrustLevel.LOW
+
+    var questionInput by remember { mutableStateOf("") }
+    var showMoreDetails by remember { mutableStateOf(false) }
+
+    val savedPhotoBitmap by produceState(
+        initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
+        key1 = scan.imageBase64
+    ) {
+        if (value == null && !scan.imageBase64.isNullOrBlank()) {
+            value = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+        }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("diagnosis_detail_content")
+    ) {
+        AnimatedVisibility(visible = isTranslating) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("translating_result_banner")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = strings.translatingResultLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                    )
+                }
+            }
+        }
+
+        if (savedBadgeVisible) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = strings.scanSavedBadge,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+
+        val photo = savedPhotoBitmap
+        if (photo != null) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = elevatedTonalSurfaceColor(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_saved_photo_card")
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Image(
+                        bitmap = photo.asImageBitmap(),
+                        contentDescription = scan.cropDisplayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(215.dp)
+                    )
+                    Surface(
+                        color = Color(0xCC1E301B),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.CloudCheck,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = strings.scanPhotoSavedServerBadge,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Hero / Verdict OR Low-Trust Retake Gate
+        if (isLowTrust) {
+            RetakePhotoCard(
+                issue = issue,
+                trustLevel = trust,
+                strings = strings,
+                onRetakeClick = onRetakePhotoClick
+            )
+            // Compact non-verdict context note (never styled as a confident diagnosis verdict)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = standardTonalSurfaceColor(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_low_trust_summary_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TrustLevelBadge(trustLevel = trust, strings = strings)
+                        if (scan.confidencePercent > 0) {
+                            Text(
+                                text = "${strings.resultConfidence}: ${scan.confidencePercent}%",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlusJakartaFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Text(
+                        text = strings.resultLowTrustHeaderTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    ScanCropMetaRow(scan = scan)
+                    if (scan.summary.isNotBlank()) {
+                        Text(
+                            text = scan.summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else {
+            val heroColors = heroGradientColors(MaterialTheme.colorScheme.primary)
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_verdict_hero_card")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.linearGradient(colors = heroColors))
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            HealthStatusBadge(status = status, strings = strings)
+                            if (scan.confidencePercent > 0) {
+                                Surface(
+                                    color = Color(0x36FFFFFF),
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.44f))
+                                ) {
+                                    Text(
+                                        text = "${strings.resultConfidence}: ${scan.confidencePercent}%",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlusJakartaFontFamily),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(topStart = 28.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = scan.diseaseName,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                TrustLevelBadge(
+                                    trustLevel = trust,
+                                    strings = strings
+                                )
+
+                                if (scan.scientificName.isNotBlank()) {
+                                    Text(
+                                        text = scan.scientificName,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                        fontStyle = FontStyle.Italic,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                ScanCropMetaRow(scan = scan)
+
+                                if (!scan.farmerNotes.isNullOrBlank()) {
+                                    Surface(
+                                        color = standardTonalSurfaceColor(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = scan.farmerNotes,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = scan.summary,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Quick Care Actions (Reminder + Mark Treatment Started)
+        if (onReminderBarClick != null || onSetReminderClick != null) {
+            ReminderBar(
+                scanId = scan.id,
+                activeReminder = activeReminder,
+                strings = strings,
+                language = language,
+                onClick = { (onReminderBarClick ?: onSetReminderClick)?.invoke() }
+            )
+        }
+
+        DiagnosisQuickActionsRow(
+            scan = scan,
+            strings = strings,
+            language = language,
+            onSetReminderClick = onSetReminderClick,
+            onMarkTreatmentStarted = onMarkTreatmentStarted,
+            onShareClick = {
+                AnalyticsEvents.logShareClicked()
+                val reportText = buildShareDiagnosisText(
+                    scan = scan,
+                    strings = strings,
+                    language = language
+                )
+                if (onShareReportClick != null) {
+                    onShareReportClick(reportText)
+                } else {
+                    launchShareDiagnosisIntent(
+                        context = context,
+                        text = reportText,
+                        chooserTitle = strings.shareDiagnosisChooserTitle
+                    )
+                }
+            }
+        )
+
+        // 3. Action-First Immediate Cultural / IPM Steps
+        if (scan.immediateActions.isNotEmpty()) {
+            GuidanceSectionCard(
+                title = strings.resultActionsTitle,
+                icon = AppIcons.MedicalBag,
+                containerColor = elevatedTonalSurfaceColor(),
+                items = scan.immediateActions,
+                numbered = true,
+                modifier = Modifier.testTag("diagnosis_actions_card")
+            )
+        }
+
+        // 4. Verified Allowlist Products + Safety Line (or Severe Consultation Callout)
+        val products = scan.parsedRecommendedProducts()
+        if (products.isNotEmpty()) {
+            RecommendedProductsCard(
+                products = products,
+                strings = strings
+            )
+        } else if (status == HealthStatus.SEVERE) {
+            val severeColors = statusSevereColors()
+            Surface(
+                color = severeColors.container,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_consult_officer_callout")
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.AgroOffice,
+                        contentDescription = null,
+                        tint = severeColors.content,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = strings.resultSevereConsultOfficer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = severeColors.content
+                    )
+                }
+            }
+        }
+
+        // 5. Candidate Diseases (differential possibilities)
+        val candidates = scan.parsedCandidateDiseases()
+        if (candidates.isNotEmpty()) {
+            CandidateDiseasesCard(
+                candidates = candidates,
+                isLowTrust = isLowTrust,
+                strings = strings,
+                language = language
+            )
+        }
+
+        // 6. Collapsible Secondary Details (Plant Overview + Symptoms + Prevention Tips)
+        val hasSecondaryDetails = !scan.plantOverview.isNullOrBlank() ||
+            scan.symptoms.isNotEmpty() ||
+            scan.preventionTips.isNotEmpty()
+        if (hasSecondaryDetails) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = standardTonalSurfaceColor(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_more_details_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showMoreDetails = !showMoreDetails }
+                            .padding(vertical = 6.dp)
+                            .testTag("diagnosis_more_details_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.BookOpen,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = strings.resultMoreDetailsToggle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = if (showMoreDetails) AppIcons.ChevronUp else AppIcons.ChevronDown,
+                            contentDescription = strings.resultMoreDetailsToggle,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showMoreDetails) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        ) {
+                            if (!scan.plantOverview.isNullOrBlank()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = strings.resultPlantOverviewTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = scan.plantOverview,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                            if (scan.symptoms.isNotEmpty()) {
+                                BulletGroupBlock(
+                                    title = strings.resultSymptomsTitle,
+                                    items = scan.symptoms
+                                )
+                            }
+                            if (scan.preventionTips.isNotEmpty()) {
+                                BulletGroupBlock(
+                                    title = strings.resultPreventionTitle,
+                                    items = scan.preventionTips
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 7. Nearby Agro Supply & DAE Support
+        NearbySolutionsCard(
+            scan = scan,
+            strings = strings,
+            cachedNearbyAgro = cachedNearbyAgro,
+            onViewAllNearbyMapClick = onViewAllNearbyMapClick
+        )
+
+        // 8. Agronomist Referral & Safety Disclaimer (borderless tonal container)
+        Surface(
+            color = standardTonalSurfaceColor(),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("diagnosis_agronomist_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.AgroOffice,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = strings.resultAgronomistTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = agronomistNote.ifBlank { strings.resultAgronomistDefault },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = strings.resultSafetyLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = strings.resultDisclaimer,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // 8.5. Quick Helpfulness Feedback (borderless tonal container)
+        if (onSubmitFeedback != null || scan.feedbackHelpful != null) {
+            DiagnosisFeedbackCard(
+                scan = scan,
+                strings = strings,
+                onSubmitFeedback = onSubmitFeedback
+            )
+        }
+
+        // 9. Interactive Follow-Up AI Advisor
+        if (onAskFollowUp != null) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = elevatedTonalSurfaceColor(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_followup_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.AgroOffice,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = strings.resultAskFollowUpTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AssistChip(
+                            onClick = { onAskFollowUp(strings.resultQuickQ1) },
+                            colors = appAssistChipColors(),
+                            border = appOutlinedButtonBorder(),
+                            label = { Text(strings.resultQuickQ1, style = MaterialTheme.typography.labelMedium) }
+                        )
+                        AssistChip(
+                            onClick = { onAskFollowUp(strings.resultQuickQ2) },
+                            colors = appAssistChipColors(),
+                            border = appOutlinedButtonBorder(),
+                            label = { Text(strings.resultQuickQ2, style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VoiceOutlinedTextField(
+                            value = questionInput,
+                            onValueChange = { questionInput = it },
+                            language = language,
+                            isOnline = isOnline,
+                            strings = strings,
+                            placeholderText = strings.resultAskPlaceholder,
+                            singleLine = true,
+                            maxLength = 240,
+                            shape = RoundedCornerShape(16.dp),
+                            testTagPrefix = "followup_input",
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("followup_input")
+                        )
+                        IconButton(
+                            onClick = {
+                                if (questionInput.isNotBlank()) {
+                                    onAskFollowUp(questionInput)
+                                    questionInput = ""
+                                }
+                            },
+                            enabled = questionInput.isNotBlank() && followUpState !is FollowUpUiState.Streaming,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .testTag("followup_send_button")
+                        ) {
+                            if (followUpState is FollowUpUiState.Streaming) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = AppIcons.Send,
+                                    contentDescription = strings.resultSendQuestion,
+                                    tint = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = followUpState !is FollowUpUiState.Idle) {
+                        when (followUpState) {
+                            is FollowUpUiState.Streaming -> FollowUpAnswerBubble(
+                                question = followUpState.question,
+                                answer = followUpState.answer.ifBlank { strings.loading }
+                            )
+                            is FollowUpUiState.Done -> FollowUpAnswerBubble(
+                                question = followUpState.question,
+                                answer = followUpState.answer
+                            )
+                            is FollowUpUiState.Error -> Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (followUpState.requiresReauth) {
+                                            strings.authSessionExpiredDesc
+                                        } else {
+                                            followUpState.message
+                                        },
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    if (followUpState.requiresReauth && onReauthenticateClick != null) {
+                                        Button(
+                                            onClick = onReauthenticateClick,
+                                            colors = appPrimaryButtonColors(),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("followup_reauth_button")
+                                        ) {
+                                            Text(strings.authReauthenticateBtn)
+                                        }
+                                    }
+                                }
+                            }
+                            FollowUpUiState.Idle -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanCropMetaRow(scan: ScanRecord) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = cropIconFor(scan.cropEnum()),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Text(
+            text = buildString {
+                append(scan.cropDisplayName)
+                if (!scan.cropVariety.isNullOrBlank()) {
+                    append(" • ")
+                    append(scan.cropVariety)
+                }
+                if (!scan.farmName.isNullOrBlank()) {
+                    append(" • ")
+                    append(scan.farmName)
+                }
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun BulletGroupBlock(
+    title: String,
+    items: List<String>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        items.forEach { item ->
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "•",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = item,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FollowUpAnswerBubble(question: String, answer: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = question,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = answer,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuidanceSectionCard(
+    title: String,
+    icon: ImageVector,
+    containerColor: Color,
+    items: List<String>,
+    modifier: Modifier = Modifier,
+    numbered: Boolean = false
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = containerColor,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            items.forEachIndexed { index, item ->
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (numbered) "${index + 1}" else "•",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = item,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NearbySolutionsCard(
+    scan: ScanRecord,
+    strings: UiStrings,
+    cachedNearbyAgro: NearbyAgroCacheEntity? = null,
+    onViewAllNearbyMapClick: (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val resolvedLocation = scan.locationLabel?.takeIf { it.isNotBlank() }
+        ?: cachedNearbyAgro?.locationLabel?.takeIf { it.isNotBlank() }
+        ?: scan.farmName?.takeIf { it.isNotBlank() }
+        ?: strings.nearbyBangladeshAreaFallback
+    val resolvedLat = scan.latitude ?: cachedNearbyAgro?.latitude
+    val resolvedLon = scan.longitude ?: cachedNearbyAgro?.longitude
+    val resolvedPlaces = remember(scan.nearbyAgroPlaces, cachedNearbyAgro) {
+        scan.nearbyAgroPlaces.ifEmpty { cachedNearbyAgro?.placesList().orEmpty() }
+    }
+    val resolvedAdvisory = scan.nearbySummary?.takeIf { it.isNotBlank() }
+        ?: strings.nearbyDefaultAdvisoryFallback
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = standardTonalSurfaceColor(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("diagnosis_nearby_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.MapPin,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.nearbyCardTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${strings.nearbyLocationAreaLabel}: $resolvedLocation",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Text(
+                text = resolvedAdvisory,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Store,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = strings.nearbyAgroSupplyTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                if (resolvedPlaces.isNotEmpty()) {
+                    resolvedPlaces.forEach { raw ->
+                        NearbyPlaceRow(
+                            raw = raw,
+                            icon = AppIcons.Store,
+                            tint = MaterialTheme.colorScheme.primary,
+                            openInMapsLabel = strings.openInMapsLabel,
+                            onOpenMaps = { place ->
+                                openMapsPin(context, place.displayText, place.latitude, place.longitude)
+                            }
+                        )
+                    }
+                } else {
+                    Text(
+                        text = strings.nearbyAgroNoneMapped,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val areaQuery = listOfNotNull(
+                                "pesticide fertilizer agriculture shop",
+                                scan.locationLabel?.takeIf { it.isNotBlank() }
+                                    ?: cachedNearbyAgro?.locationLabel?.takeIf { it.isNotBlank() }
+                            ).joinToString(" near ")
+                            openMapsCategorySearch(context, areaQuery, resolvedLat, resolvedLon)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("nearby_find_agro_maps")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Map,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.nearbyFindAgroMapsBtn, style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val daeQuery = listOfNotNull(
+                                "Upazila Agriculture Office DAE",
+                                scan.locationLabel?.takeIf { it.isNotBlank() }
+                                    ?: cachedNearbyAgro?.locationLabel?.takeIf { it.isNotBlank() }
+                            ).joinToString(" near ")
+                            openMapsCategorySearch(context, daeQuery, resolvedLat, resolvedLon)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("nearby_find_dae_maps")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.AgroOffice,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(strings.nearbyFindDaeMapsBtn, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                if (onViewAllNearbyMapClick != null) {
+                    Button(
+                        onClick = onViewAllNearbyMapClick,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = appPrimaryButtonColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("diagnosis_view_all_map_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Map,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.nearbyViewAllMapBtn,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TrustLevelBadge(
+    trustLevel: TrustLevel,
+    strings: UiStrings,
+    modifier: Modifier = Modifier
+) {
+    val healthyColors = statusHealthyColors()
+    val mildColors = statusMildColors()
+    val severeColors = statusSevereColors()
+    val (bg, fg, icon, label) = when (trustLevel) {
+        TrustLevel.HIGH -> Quadruple(
+            healthyColors.container,
+            healthyColors.content,
+            AppIcons.ShieldCheck,
+            strings.trustLevelHighLabel
+        )
+        TrustLevel.MEDIUM -> Quadruple(
+            mildColors.container,
+            mildColors.content,
+            AppIcons.Info,
+            strings.trustLevelMediumLabel
+        )
+        TrustLevel.LOW -> Quadruple(
+            severeColors.container,
+            severeColors.content,
+            AppIcons.AlertTriangle,
+            strings.trustLevelLowLabel
+        )
+        TrustLevel.RETAKE_REQUIRED -> Quadruple(
+            severeColors.container,
+            severeColors.content,
+            AppIcons.Camera,
+            strings.trustLevelRetakeLabel
+        )
+        TrustLevel.PRELIMINARY -> Quadruple(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            AppIcons.Flask,
+            strings.trustLevelPreliminaryLabel
+        )
+    }
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(50),
+        modifier = modifier.testTag("diagnosis_trust_level_badge")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = fg,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = fg,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+@Composable
+fun RetakePhotoCard(
+    issue: ImageIssue,
+    strings: UiStrings,
+    modifier: Modifier = Modifier,
+    trustLevel: TrustLevel = TrustLevel.RETAKE_REQUIRED,
+    onRetakeClick: (() -> Unit)? = null
+) {
+    val severeColors = statusSevereColors()
+    val tipText = when (issue) {
+        ImageIssue.TOO_BLURRY -> strings.imageIssueBlurryTip
+        ImageIssue.TOO_DARK -> strings.imageIssueTooDarkTip
+        ImageIssue.TOO_FAR -> strings.imageIssueTooFarTip
+        ImageIssue.NOT_A_PLANT -> strings.imageIssueNotPlantTip
+        ImageIssue.GLARE -> strings.imageIssueGlareTip
+        ImageIssue.NONE -> if (trustLevel == TrustLevel.LOW) {
+            strings.imageIssueTooFarTip
+        } else {
+            strings.imageIssueBlurryTip
+        }
+    }
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = severeColors.container,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("retake_photo_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.Camera,
+                    contentDescription = strings.retakeCardTitle,
+                    tint = severeColors.content,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = strings.retakeCardTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = severeColors.content
+                )
+            }
+            Text(
+                text = tipText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (onRetakeClick != null) {
+                Button(
+                    onClick = onRetakeClick,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = severeColors.content,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("retake_photo_action_button")
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Camera,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.retakeCardActionBtn,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CandidateDiseasesCard(
+    candidates: List<CandidateDisease>,
+    strings: UiStrings,
+    language: AppLanguage,
+    modifier: Modifier = Modifier,
+    isLowTrust: Boolean = false
+) {
+    val mildColors = statusMildColors()
+    var expanded by remember(isLowTrust) { mutableStateOf(!isLowTrust) }
+    val cardTitle = if (isLowTrust) {
+        strings.candidateDiseasesLowTrustTitle
+    } else {
+        strings.candidateDiseasesTitle
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = standardTonalSurfaceColor(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("candidate_diseases_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 4.dp)
+                    .testTag("candidate_diseases_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.AlertCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = cardTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (isLowTrust) {
+                        Text(
+                            text = strings.trustLevelLowLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = mildColors.content
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
+                    contentDescription = cardTitle,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.candidateDiseasesSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    candidates.forEach { candidate ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = candidate.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (candidate.confidencePercent > 0) {
+                                        Surface(
+                                            color = mildColors.container,
+                                            shape = RoundedCornerShape(50)
+                                        ) {
+                                            Text(
+                                                text = localizeDigits("${candidate.confidencePercent}%", language),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = PlusJakartaFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                color = mildColors.content,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (candidate.scientificName.isNotBlank()) {
+                                    Text(
+                                        text = candidate.scientificName,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = PlusJakartaFontFamily),
+                                        fontStyle = FontStyle.Italic,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (candidate.distinguishingHint.isNotBlank()) {
+                                    Text(
+                                        text = candidate.distinguishingHint,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RecommendedProductsCard(
+    products: List<RecommendedProduct>,
+    strings: UiStrings,
+    modifier: Modifier = Modifier
+) {
+    val mildColors = statusMildColors()
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = standardTonalSurfaceColor(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("recommended_products_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.Flask,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = strings.recommendedProductsTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            products.forEach { product ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = product.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (product.verificationRequired) {
+                                Surface(
+                                    color = mildColors.container,
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = strings.recommendedProductsVerifyBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = mildColors.content,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (product.activeIngredient.isNotBlank()) {
+                            Text(
+                                text = "${strings.recommendedProductsActiveIngredientLabel} ${product.activeIngredient}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (product.doseGuide.isNotBlank()) {
+                            Text(
+                                text = "${strings.recommendedProductsDoseLabel} ${product.doseGuide}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (product.waitingPeriod.isNotBlank()) {
+                            Text(
+                                text = "${strings.recommendedProductsWaitingPeriodLabel} ${product.waitingPeriod}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (product.protectiveGear.isNotBlank()) {
+                            Text(
+                                text = "${strings.recommendedProductsGearLabel} ${product.protectiveGear}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (product.maxApplications != null) {
+                            Text(
+                                text = String.format(strings.recommendedProductsMaxAppsFmt, product.maxApplications),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (product.reapplyIntervalDays != null) {
+                            Text(
+                                text = String.format(strings.recommendedProductsReapplyFmt, product.reapplyIntervalDays),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (product.source.isNotBlank()) {
+                            Text(
+                                text = "${strings.recommendedProductsSourceLabel} ${product.source}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = mildColors.container,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_safety_line")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.ShieldCheck,
+                        contentDescription = null,
+                        tint = mildColors.content,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = strings.resultSafetyLine,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = mildColors.content,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+            Text(
+                text = strings.recommendedProductsDisclaimer,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DiagnosisFeedbackCard(
+    scan: ScanRecord,
+    strings: UiStrings,
+    onSubmitFeedback: ((Boolean, FeedbackReason?) -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    var localHelpful by remember(scan.id, scan.feedbackHelpful) {
+        mutableStateOf(scan.feedbackHelpful)
+    }
+    var localReason by remember(scan.id, scan.feedbackReason) {
+        mutableStateOf(scan.feedbackReasonEnum())
+    }
+    val healthyColors = statusHealthyColors()
+    val mildColors = statusMildColors()
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = standardTonalSurfaceColor(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("diagnosis_feedback_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (localHelpful == null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.ThumbUp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = strings.feedbackCardTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            localHelpful = true
+                            localReason = null
+                            onSubmitFeedback?.invoke(true, null)
+                        },
+                        enabled = onSubmitFeedback != null,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("feedback_yes_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.ThumbUp,
+                            contentDescription = strings.feedbackYesBtn,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.feedbackYesBtn,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            localHelpful = false
+                            localReason = null
+                            onSubmitFeedback?.invoke(false, null)
+                        },
+                        enabled = onSubmitFeedback != null,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("feedback_no_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.ThumbDown,
+                            contentDescription = strings.feedbackNoBtn,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.feedbackNoBtn,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            } else {
+                val isPositive = localHelpful == true
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("feedback_thanks_state")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPositive) AppIcons.CheckCircle else AppIcons.Info,
+                            contentDescription = null,
+                            tint = if (isPositive) healthyColors.content else mildColors.content,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = strings.feedbackThanksTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Text(
+                        text = if (isPositive) {
+                            strings.feedbackThanksPositiveDesc
+                        } else {
+                            strings.feedbackThanksNegativeDesc
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (!isPositive && onSubmitFeedback != null) {
+                        Text(
+                            text = strings.feedbackReasonPrompt,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FeedbackReason.entries.forEach { reason ->
+                                val selected = localReason == reason
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        val nextReason = if (selected) null else reason
+                                        localReason = nextReason
+                                        onSubmitFeedback.invoke(false, nextReason)
+                                    },
+                                    colors = appFilterChipColors(),
+                                    border = appFilterChipBorder(selected),
+                                    label = { Text(reason.label(strings)) },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("feedback_reason_${reason.wireName.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

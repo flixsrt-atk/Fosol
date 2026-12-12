@@ -22,11 +22,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.core.content.ContextCompat
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
@@ -36,12 +35,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -66,15 +59,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
@@ -92,6 +79,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.analytics.AnalyticsEvents
 import com.example.data.firebase.configureAppCheck
 import com.example.data.firebase.warmUpAppCheck
 import com.example.data.local.HealthyCroppingDatabase
@@ -107,20 +95,31 @@ import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
 import com.example.data.repository.LanguageRepository
 import com.example.data.repository.ReminderRepository
+import com.example.data.repository.RemoteConfigRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.i18n.stringsFor
 import com.example.notifications.ScanNotificationHelper
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutUser
+import com.example.ui.components.AppBottomNavigationBar
+import com.example.ui.components.AppNavigationRail
 import com.example.ui.components.ConnectivityStatusStrip
 import com.example.ui.components.LanguageTogglePill
+import com.example.ui.components.NAV_ROUTE_FARMS_GUIDE
+import com.example.ui.components.NAV_ROUTE_FARMS_GUIDE_PATTERN
+import com.example.ui.components.NAV_ROUTE_HISTORY
+import com.example.ui.components.NAV_ROUTE_HOME
+import com.example.ui.components.NAV_ROUTE_NEARBY
+import com.example.ui.components.NAV_ROUTE_SCAN
 import com.example.ui.components.NetworkStatusPill
 import com.example.ui.components.QuickReminderScanPickerDialog
 import com.example.ui.components.ReminderHubSheet
 import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.components.ThemePickerDialog
+import com.example.ui.components.buildAppNavTabs
 import com.example.ui.screens.FarmsAndGuideScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
@@ -141,22 +140,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
-private const val ROUTE_HOME = "home"
-private const val ROUTE_SCAN = "scan"
-private const val ROUTE_HISTORY = "history"
-private const val ROUTE_FARMS_GUIDE = "farms_guide"
-private const val ROUTE_FARMS_GUIDE_PATTERN = "$ROUTE_FARMS_GUIDE?scanId={scanId}"
-private const val ROUTE_NEARBY = "nearby"
-
-private data class NavTab(
-    val route: String,
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    val tag: String
-)
+private const val ROUTE_HOME = NAV_ROUTE_HOME
+private const val ROUTE_SCAN = NAV_ROUTE_SCAN
+private const val ROUTE_HISTORY = NAV_ROUTE_HISTORY
+private const val ROUTE_FARMS_GUIDE = NAV_ROUTE_FARMS_GUIDE
+private const val ROUTE_FARMS_GUIDE_PATTERN = NAV_ROUTE_FARMS_GUIDE_PATTERN
+private const val ROUTE_NEARBY = NAV_ROUTE_NEARBY
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -183,6 +173,9 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 withContext(Dispatchers.IO) {
                     warmUpAppCheck(appCtx)
+                    val remoteConfig = RemoteConfigRepository.shared()
+                    remoteConfig.fetchAndActivateNonBlocking()
+                    remoteConfig.startRealtimeUpdates()
                 }
             }
             HealthyCroppingRoot(
@@ -364,7 +357,8 @@ private fun AuthenticatedShell(
                     notificationHelper = scanNotifHelper,
                     reminderRepository = reminderRepo,
                     diseaseGuideDao = roomDb.diseaseGuideDao(),
-                    appContext = app
+                    appContext = app,
+                    languageRepository = languageRepo
                 )
             }
         }
@@ -383,6 +377,9 @@ private fun AuthenticatedShell(
                 canScheduleExactAlarms = viewModel.canScheduleExactAlarms()
                 viewModel.refreshLocationPermissionFlag()
                 viewModel.refreshNetworkAndSync(language)
+                scope.launch(Dispatchers.IO) {
+                    RemoteConfigRepository.shared().fetchAndActivateNonBlocking()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -414,6 +411,8 @@ private fun AuthenticatedShell(
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
     val historySelectedScan by viewModel.historySelectedScan.collectAsStateWithLifecycle()
     val isTranslatingResult by viewModel.isTranslatingResult.collectAsStateWithLifecycle()
+    val dailyScanCount by viewModel.dailyScanCount.collectAsStateWithLifecycle()
+    val remoteConfigSnapshot by RemoteConfigRepository.shared().snapshot.collectAsStateWithLifecycle()
 
     // Request ONLY notification permission on initial login; location permission is requested when opening Nearby.
     val initialPermissionsPrompted by languageRepo.initialPermissionsPromptedFlow
@@ -421,6 +420,7 @@ private fun AuthenticatedShell(
     val initialNotificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
+        AnalyticsEvents.logOnboardingCompleted()
         scope.launch {
             languageRepo.markInitialPermissionsPrompted()
         }
@@ -436,9 +436,11 @@ private fun AuthenticatedShell(
                 if (!hasNotif) {
                     initialNotificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
+                    AnalyticsEvents.logOnboardingCompleted()
                     languageRepo.markInitialPermissionsPrompted()
                 }
             } else {
+                AnalyticsEvents.logOnboardingCompleted()
                 languageRepo.markInitialPermissionsPrompted()
             }
         }
@@ -458,6 +460,9 @@ private fun AuthenticatedShell(
                 treatmentStartedAt = remote.treatmentStartedAt ?: selected.treatmentStartedAt,
                 lastFollowUpScanId = remote.lastFollowUpScanId ?: selected.lastFollowUpScanId,
                 recoveryProbability = remote.recoveryProbability ?: selected.recoveryProbability,
+                feedbackHelpful = remote.feedbackHelpful ?: selected.feedbackHelpful,
+                feedbackReason = remote.feedbackReason ?: selected.feedbackReason,
+                feedbackAt = remote.feedbackAt ?: selected.feedbackAt,
                 nearbyAgroPlaces = selected.nearbyAgroPlaces.ifEmpty { remote.nearbyAgroPlaces },
                 locationLabel = selected.locationLabel ?: remote.locationLabel
             )
@@ -469,6 +474,16 @@ private fun AuthenticatedShell(
     var homeReminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val triggerInPlaceReauth: () -> Unit = {
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = { viewModel.onReauthSucceeded(language) },
+            onAuthError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            scope = scope
+        )
+    }
 
     LaunchedEffect(actionError) {
         val err = actionError
@@ -487,12 +502,7 @@ private fun AuthenticatedShell(
     }
 
     val tabs = remember(strings) {
-        listOf(
-            NavTab(ROUTE_HOME, strings.navHome, AppIcons.HomeFilled, AppIcons.Home, "nav_home"),
-            NavTab(ROUTE_SCAN, strings.navScan, AppIcons.CameraFilled, AppIcons.Camera, "nav_scan"),
-            NavTab(ROUTE_HISTORY, strings.navHistory, AppIcons.HistoryFilled, AppIcons.History, "nav_history"),
-            NavTab(ROUTE_FARMS_GUIDE, strings.navFarmsAndGuide, AppIcons.FarmsFilled, AppIcons.Farms, "nav_farms_guide")
-        )
+        buildAppNavTabs(strings)
     }
 
     fun navigateTab(route: String) {
@@ -506,6 +516,7 @@ private fun AuthenticatedShell(
     }
 
     fun openNearbyScreen() {
+        AnalyticsEvents.logNearbyOpened()
         viewModel.loadNearbyPlaces(language, forceRefresh = false)
         if (currentRoute != ROUTE_NEARBY) {
             navController.navigate(ROUTE_NEARBY) {
@@ -546,10 +557,6 @@ private fun AuthenticatedShell(
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer,
-                                border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outline
-                                ),
                                 modifier = Modifier.size(38.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -591,95 +598,13 @@ private fun AuthenticatedShell(
             },
             bottomBar = {
                 if (!useRail && currentRoute != ROUTE_NEARBY) {
-                    Column {
-                        HorizontalDivider(
-                            thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
-                        ) {
-                            fun longPressModifierFor(route: String): Modifier = if (route == ROUTE_HISTORY) {
-                                Modifier.pointerInput(route) {
-                                    val timeoutMs = viewConfiguration.longPressTimeoutMillis
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(
-                                            requireUnconsumed = false,
-                                            pass = PointerEventPass.Initial
-                                        )
-                                        val downTime = System.currentTimeMillis()
-                                        var stillDown = true
-                                        var longPressed = false
-                                        while (stillDown) {
-                                            val remaining = (timeoutMs - (System.currentTimeMillis() - downTime))
-                                                .coerceAtLeast(1L)
-                                            val event = withTimeoutOrNull(remaining) {
-                                                awaitPointerEvent(pass = PointerEventPass.Initial)
-                                            }
-                                            if (event == null) {
-                                                longPressed = true
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                showReminderHub = true
-                                                break
-                                            }
-                                            val change = event.changes.firstOrNull { it.id == down.id }
-                                            if (change == null ||
-                                                !change.pressed ||
-                                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-                                            ) {
-                                                stillDown = false
-                                            }
-                                        }
-                                        if (longPressed) {
-                                            while (true) {
-                                                val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                                ev.changes.forEach { it.consume() }
-                                                if (ev.changes.none { it.pressed }) break
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            }
-
-                            tabs.forEach { tab ->
-                                val selected = currentRoute == tab.route ||
-                                    (tab.route == ROUTE_FARMS_GUIDE && currentRoute.startsWith(ROUTE_FARMS_GUIDE))
-                                val longPressModifier = longPressModifierFor(tab.route)
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateTab(tab.route) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label,
-                                            modifier = Modifier.size(25.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = longPressModifier.testTag(tab.tag)
-                                )
-                            }
-                        }
-                    }
+                    AppBottomNavigationBar(
+                        tabs = tabs,
+                        currentRoute = currentRoute,
+                        haptic = haptic,
+                        onSelectTab = { route -> navigateTab(route) },
+                        onLongPressHistory = { showReminderHub = true }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -701,86 +626,13 @@ private fun AuthenticatedShell(
                         .fillMaxSize()
                 ) {
                     if (useRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxHeight()
-                        ) {
-                            Spacer(modifier = Modifier.weight(1f))
-                            tabs.forEach { tab ->
-                                val selected = currentRoute == tab.route ||
-                                    (tab.route == ROUTE_FARMS_GUIDE && currentRoute.startsWith(ROUTE_FARMS_GUIDE))
-                                val railLongPress = if (tab.route == ROUTE_HISTORY) {
-                                    Modifier.pointerInput(tab.route) {
-                                        val timeoutMs = viewConfiguration.longPressTimeoutMillis
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown(
-                                                requireUnconsumed = false,
-                                                pass = PointerEventPass.Initial
-                                            )
-                                            val downTime = System.currentTimeMillis()
-                                            var stillDown = true
-                                            var longPressed = false
-                                            while (stillDown) {
-                                                val remaining = (timeoutMs - (System.currentTimeMillis() - downTime))
-                                                    .coerceAtLeast(1L)
-                                                val event = withTimeoutOrNull(remaining) {
-                                                    awaitPointerEvent(pass = PointerEventPass.Initial)
-                                                }
-                                                if (event == null) {
-                                                    longPressed = true
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    showReminderHub = true
-                                                    break
-                                                }
-                                                val change = event.changes.firstOrNull { it.id == down.id }
-                                                if (change == null ||
-                                                    !change.pressed ||
-                                                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop
-                                                ) {
-                                                    stillDown = false
-                                                }
-                                            }
-                                            if (longPressed) {
-                                                while (true) {
-                                                    val ev = awaitPointerEvent(pass = PointerEventPass.Initial)
-                                                    ev.changes.forEach { it.consume() }
-                                                    if (ev.changes.none { it.pressed }) break
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { navigateTab(tab.route) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label,
-                                            modifier = Modifier.size(25.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = railLongPress.testTag(tab.tag)
-                                )
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                        AppNavigationRail(
+                            tabs = tabs,
+                            currentRoute = currentRoute,
+                            haptic = haptic,
+                            onSelectTab = { route -> navigateTab(route) },
+                            onLongPressHistory = { showReminderHub = true }
+                        )
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -828,7 +680,9 @@ private fun AuthenticatedShell(
                                     }
                                 },
                                 onAddReminderClick = { showHomeReminderPicker = true },
-                                onOpenReminderHub = { showReminderHub = true }
+                                onOpenReminderHub = { showReminderHub = true },
+                                onOpenFarms = { navigateTab(ROUTE_FARMS_GUIDE) },
+                                weatherAlertsEnabled = remoteConfigSnapshot.weatherAlertsEnabled
                             )
                         }
                         composable(ROUTE_SCAN) {
@@ -900,7 +754,14 @@ private fun AuthenticatedShell(
                                         language = language
                                     )
                                 },
-                                onOpenNearby = { openNearbyScreen() }
+                                onOpenNearby = { openNearbyScreen() },
+                                onReauthenticateClick = triggerInPlaceReauth,
+                                onSubmitFeedback = { scan, helpful, reason ->
+                                    viewModel.submitScanFeedback(scan, helpful, reason, language)
+                                },
+                                blurMin = remoteConfigSnapshot.blurMin,
+                                dailyScanCount = dailyScanCount,
+                                dailyScanSoftCap = remoteConfigSnapshot.dailyScanSoftCap
                             )
                         }
                         composable(ROUTE_HISTORY) {
@@ -950,7 +811,11 @@ private fun AuthenticatedShell(
                                     )
                                 },
                                 onOpenReminderHub = { showReminderHub = true },
-                                onOpenNearby = { openNearbyScreen() }
+                                onOpenNearby = { openNearbyScreen() },
+                                onReauthenticateClick = triggerInPlaceReauth,
+                                onSubmitFeedback = { scan, helpful, reason ->
+                                    viewModel.submitScanFeedback(scan, helpful, reason, language)
+                                }
                             )
                         }
                         composable(
@@ -998,7 +863,8 @@ private fun AuthenticatedShell(
                                 onStartNewScan = {
                                     viewModel.clearFollowUpParent()
                                     navigateTab(ROUTE_SCAN)
-                                }
+                                },
+                                onReauthenticateClick = triggerInPlaceReauth
                             )
                         }
                         composable(ROUTE_NEARBY) {
@@ -1206,7 +1072,9 @@ internal fun MainTopBarActions(
         Box {
             IconButton(
                 onClick = { showOverflowMenu = true },
-                modifier = Modifier.testTag("top_bar_more_button")
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("top_bar_more_button")
             ) {
                 Box(
                     modifier = Modifier.size(28.dp),
@@ -1314,7 +1182,9 @@ internal fun MainTopBarActions(
         }
         IconButton(
             onClick = onSignOutClick,
-            modifier = Modifier.testTag("sign_out_button")
+            modifier = Modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .testTag("sign_out_button")
         ) {
             Icon(
                 imageVector = AppIcons.LogOut,

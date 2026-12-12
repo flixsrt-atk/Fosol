@@ -6,8 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import android.net.Uri
 import android.util.Log
+import androidx.core.net.toUri
 import com.example.data.local.CareReminderDao
 import com.example.data.local.CareReminderEntity
 import com.example.data.model.ReminderStatus
@@ -30,12 +30,12 @@ class ExactAlarmScheduler(context: Context) {
     fun buildExactAlarmSettingsIntent(): Intent {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                data = Uri.parse("package:${appContext.packageName}")
+                data = "package:${appContext.packageName}".toUri()
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
         } else {
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.parse("package:${appContext.packageName}")
+                data = "package:${appContext.packageName}".toUri()
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
         }

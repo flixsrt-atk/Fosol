@@ -1,0 +1,146 @@
+[
+  {
+    "name": "Bogura Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Bogura Sadar",
+    "district": "Bogura",
+    "lat": 24.8481,
+    "lon": 89.3730,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Shibganj Upazila Agriculture Office (Placeholder)",
+    "upazila": "Shibganj",
+    "district": "Bogura",
+    "lat": 25.0022,
+    "lon": 89.3220,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Savar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Savar",
+    "district": "Dhaka",
+    "lat": 23.8583,
+    "lon": 90.2667,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Gazipur Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Gazipur Sadar",
+    "district": "Gazipur",
+    "lat": 23.9999,
+    "lon": 90.4203,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Paba Upazila Agriculture Office (Placeholder)",
+    "upazila": "Paba",
+    "district": "Rajshahi",
+    "lat": 24.4167,
+    "lon": 88.6250,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Rangpur Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Rangpur Sadar",
+    "district": "Rangpur",
+    "lat": 25.7439,
+    "lon": 89.2752,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Dinajpur Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Dinajpur Sadar",
+    "district": "Dinajpur",
+    "lat": 25.6279,
+    "lon": 88.6332,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Mymensingh Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Mymensingh Sadar",
+    "district": "Mymensingh",
+    "lat": 24.7471,
+    "lon": 90.4203,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Tangail Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Tangail Sadar",
+    "district": "Tangail",
+    "lat": 24.2513,
+    "lon": 89.9167,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Cumilla Adarsha Sadar Agriculture Office (Placeholder)",
+    "upazila": "Cumilla Adarsha Sadar",
+    "district": "Cumilla",
+    "lat": 23.4607,
+    "lon": 91.1809,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Sylhet Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Sylhet Sadar",
+    "district": "Sylhet",
+    "lat": 24.8949,
+    "lon": 91.8687,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Hathazari Upazila Agriculture Office (Placeholder)",
+    "upazila": "Hathazari",
+    "district": "Chattogram",
+    "lat": 22.5067,
+    "lon": 91.8075,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Jashore Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Jashore Sadar",
+    "district": "Jashore",
+    "lat": 23.1664,
+    "lon": 89.2081,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Dumuria Upazila Agriculture Office (Placeholder)",
+    "upazila": "Dumuria",
+    "district": "Khulna",
+    "lat": 22.8083,
+    "lon": 89.4239,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Barishal Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Barishal Sadar",
+    "district": "Barishal",
+    "lat": 22.7010,
+    "lon": 90.3535,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  },
+  {
+    "name": "Faridpur Sadar Upazila Agriculture Office (Placeholder)",
+    "upazila": "Faridpur Sadar",
+    "district": "Faridpur",
+    "lat": 23.6071,
+    "lon": 89.8429,
+    "phone": null,
+    "source": "Placeholder Upazila Directory (verify at dae.gov.bd)"
+  }
+]

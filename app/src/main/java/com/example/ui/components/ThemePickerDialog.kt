@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.repository.AppTextScale
 import com.example.data.repository.AppThemePreference
 import com.example.data.repository.ColorSource
 import com.example.data.repository.ThemeBrightnessMode
@@ -66,10 +67,13 @@ import com.example.data.repository.ThemePreset
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.ForestEmerald
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.PureCard
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.extractSeedFromUri
 import com.example.ui.theme.readSystemWallpaperSeedArgb
+import com.example.ui.theme.standardTonalSurfaceColor
 import kotlinx.coroutines.launch
 
 private data class PaletteOptionItem(
@@ -236,8 +240,7 @@ fun ThemePickerDialog(
                     )
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = appCardBorder(),
+                        color = standardTonalSurfaceColor(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -277,6 +280,62 @@ fun ThemePickerDialog(
                                     )
                                 },
                                 tag = "theme_brightness_dark",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // In-app Text Size Selector: Normal / Large / Extra large
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = strings.themeTextSizeLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = standardTonalSurfaceColor(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            BrightnessOptionChip(
+                                label = strings.themeTextSizeNormal,
+                                selected = currentPreference.textScale == AppTextScale.NORMAL,
+                                onClick = {
+                                    onSelectPreference(
+                                        currentPreference.copy(textScale = AppTextScale.NORMAL)
+                                    )
+                                },
+                                tag = "text_scale_normal",
+                                modifier = Modifier.weight(1f)
+                            )
+                            BrightnessOptionChip(
+                                label = strings.themeTextSizeLarge,
+                                selected = currentPreference.textScale == AppTextScale.LARGE,
+                                onClick = {
+                                    onSelectPreference(
+                                        currentPreference.copy(textScale = AppTextScale.LARGE)
+                                    )
+                                },
+                                tag = "text_scale_large",
+                                modifier = Modifier.weight(1f)
+                            )
+                            BrightnessOptionChip(
+                                label = strings.themeTextSizeExtraLarge,
+                                selected = currentPreference.textScale == AppTextScale.EXTRA_LARGE,
+                                onClick = {
+                                    onSelectPreference(
+                                        currentPreference.copy(textScale = AppTextScale.EXTRA_LARGE)
+                                    )
+                                },
+                                tag = "text_scale_extra_large",
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -419,7 +478,7 @@ private fun PaletteSwatchOption(
                 )
         ) {
             if (selected) {
-                val checkTint = if (swatchColor.luminance() > 0.45f) Color(0xFF111713) else Color.White
+                val checkTint = if (swatchColor.luminance() > 0.45f) InkDark else PureCard
                 Icon(
                     imageVector = AppIcons.Check,
                     contentDescription = label,

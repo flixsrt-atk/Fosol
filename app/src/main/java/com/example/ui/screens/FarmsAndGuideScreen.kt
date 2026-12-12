@@ -7,18 +7,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,19 +36,22 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,10 +66,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -79,20 +88,25 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.BeforeAfterRecoveryCard
 import com.example.ui.components.DiseaseGuideCard
+import com.example.ui.components.HealthStatusBadge
 import com.example.ui.components.NearbyPlaceRow
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
+import com.example.ui.components.localizeDigits
 import com.example.ui.components.openMapsCategorySearch
 import com.example.ui.components.openMapsPin
 import com.example.ui.theme.AppIcons
+import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.appCardBorder
-import com.example.ui.theme.appCardElevation
 import com.example.ui.theme.appFilterChipBorder
 import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appOutlinedButtonBorder
 import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
+import com.example.ui.theme.appTonalButtonColors
+import com.example.ui.theme.elevatedTonalSurfaceColor
+import com.example.ui.theme.standardTonalSurfaceColor
 import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.UiState
 import java.util.Date
@@ -113,6 +127,7 @@ fun FarmsAndGuideScreen(
         onComplete: () -> Unit
     ) -> Unit,
     onDeleteFarm: (String) -> Unit,
+    modifier: Modifier = Modifier,
     diseaseGuides: List<DiseaseGuideEntry> = AgronomyGuideCatalog.entries,
     cachedNearbyAgro: NearbyAgroCacheEntity? = null,
     onScanCrop: (CropType) -> Unit = {},
@@ -126,7 +141,7 @@ fun FarmsAndGuideScreen(
     onTakeFollowUpScan: (ScanRecord) -> Unit = {},
     onOpenFollowUpScan: (ScanRecord) -> Unit = {},
     onStartNewScan: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onReauthenticateClick: () -> Unit = {}
 ) {
     val allScans = (scansState as? UiState.Success)?.data.orEmpty()
     var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0 = Farms, 1 = Disease Guide
@@ -135,6 +150,7 @@ fun FarmsAndGuideScreen(
     }
     var showFarmDialog by remember { mutableStateOf(false) }
     var editingFarm by remember { mutableStateOf<FarmRecord?>(null) }
+    var deleteCandidateFarm by remember { mutableStateOf<FarmRecord?>(null) }
     var guideSearchQuery by remember { mutableStateOf("") }
     var guideCropFilter by remember { mutableStateOf<CropType?>(null) }
 
@@ -159,24 +175,40 @@ fun FarmsAndGuideScreen(
         }
     }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 720.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Segmented Switch Header
-            item {
+    val filteredGuides = remember(diseaseGuides, guideCropFilter, guideSearchQuery) {
+        val q = guideSearchQuery.trim().lowercase()
+        diseaseGuides.filter { entry ->
+            val matchesCrop = guideCropFilter == null || entry.cropType == guideCropFilter
+            val matchesQuery = q.isEmpty() ||
+                entry.titleBn.lowercase().contains(q) ||
+                entry.titleEn.lowercase().contains(q) ||
+                entry.cropLabelBn.lowercase().contains(q) ||
+                entry.cropLabelEn.lowercase().contains(q) ||
+                entry.subCropLabelBn.lowercase().contains(q) ||
+                entry.subCropLabelEn.lowercase().contains(q) ||
+                entry.symptomsBn.lowercase().contains(q) ||
+                entry.symptomsEn.lowercase().contains(q) ||
+                entry.scientificName.lowercase().contains(q) ||
+                entry.keywords.any { it.lowercase().contains(q) }
+            matchesCrop && matchesQuery
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isExpanded = maxWidth >= 840.dp
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top Segmented Switch Header
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = appCardBorder(),
-                    modifier = Modifier.fillMaxWidth()
+                    color = standardTonalSurfaceColor(),
+                    modifier = Modifier.widthIn(max = if (isExpanded) 520.dp else 720.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -205,239 +237,431 @@ fun FarmsAndGuideScreen(
             }
 
             if (selectedSegment == 0) {
-                item {
-                    Button(
-                        onClick = {
-                            editingFarm = null
-                            showFarmDialog = true
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        colors = appPrimaryButtonColors(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp)
-                            .testTag("add_farm_button")
+                val farmsListContent: @Composable (Modifier, Boolean) -> Unit = { listModifier, includeInlineSupporting ->
+                    Box(
+                        modifier = listModifier,
+                        contentAlignment = Alignment.TopCenter
                     ) {
-                        Icon(
-                            imageVector = AppIcons.Plus,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.farmAddButton,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        LazyColumn(
+                            modifier = Modifier
+                                .widthIn(max = 720.dp)
+                                .fillMaxSize()
+                                .testTag("farms_list"),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            item {
+                                FarmsHeaderActionRow(
+                                    farmsState = farmsState,
+                                    strings = strings,
+                                    language = language,
+                                    onAddFarmClick = {
+                                        editingFarm = null
+                                        showFarmDialog = true
+                                    }
+                                )
+                            }
+
+                            when (farmsState) {
+                                UiState.Loading -> item {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(32.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator()
+                                    }
+                                }
+                                is UiState.Error -> item {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        shape = RoundedCornerShape(18.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = farmsState.message,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.padding(16.dp)
+                                        )
+                                    }
+                                }
+                                is UiState.Success -> {
+                                    if (farmsState.data.isEmpty()) {
+                                        item {
+                                            Surface(
+                                                shape = RoundedCornerShape(24.dp),
+                                                color = standardTonalSurfaceColor(),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("farms_empty_card")
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(24.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(64.dp)
+                                                            .clip(CircleShape)
+                                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = AppIcons.Farms,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                            modifier = Modifier.size(30.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = strings.farmEmptyTitle,
+                                                        style = MaterialTheme.typography.titleLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                    Text(
+                                                        text = strings.farmEmptySubtitle,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        items(farmsState.data, key = { it.id }) { farm ->
+                                            val matchingScans = remember(allScans, farm.id, farm.name) {
+                                                allScans.filter { scan ->
+                                                    (scan.farmId != null && scan.farmId == farm.id) ||
+                                                        (!scan.farmName.isNullOrBlank() &&
+                                                            scan.farmName.equals(farm.name, ignoreCase = true))
+                                                }
+                                            }
+                                            FarmCard(
+                                                farm = farm,
+                                                matchingScans = matchingScans,
+                                                strings = strings,
+                                                language = language,
+                                                onEdit = {
+                                                    editingFarm = farm
+                                                    showFarmDialog = true
+                                                },
+                                                onDelete = { deleteCandidateFarm = farm }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (includeInlineSupporting) {
+                                item {
+                                    BeforeAfterComparisonSection(
+                                        allScans = allScans,
+                                        selectedScanId = selectedBeforeAfterScanId,
+                                        beforeAfterState = beforeAfterState,
+                                        strings = strings,
+                                        language = language,
+                                        onSelectScan = { scan -> selectedBeforeAfterScanId = scan.id },
+                                        onSyncBeforeAfter = onSyncBeforeAfter,
+                                        onSelectAfterPhotoUri = onSelectAfterPhotoUri,
+                                        onRemoveAfterPhoto = onRemoveAfterPhoto,
+                                        onTakeFollowUpScan = onTakeFollowUpScan,
+                                        onOpenFollowUpScan = onOpenFollowUpScan,
+                                        onStartNewScan = onStartNewScan,
+                                        onReauthenticateClick = onReauthenticateClick
+                                    )
+                                }
+
+                                item {
+                                    CachedNearbyAgroCard(
+                                        cachedNearby = cachedNearbyAgro,
+                                        strings = strings,
+                                        language = language,
+                                        onOpenNearby = onOpenNearby
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                when (farmsState) {
-                    UiState.Loading -> item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
-                        }
-                    }
-                    is UiState.Error -> item {
+                if (isExpanded) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        farmsListContent(
+                            Modifier
+                                .weight(0.48f)
+                                .fillMaxHeight(),
+                            false
+                        )
                         Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(24.dp),
+                            color = elevatedTonalSurfaceColor(),
+                            modifier = Modifier
+                                .weight(0.52f)
+                                .fillMaxHeight()
+                                .padding(top = 6.dp, bottom = 14.dp, end = 20.dp)
+                                .testTag("farms_supporting_pane")
                         ) {
-                            Text(
-                                text = farmsState.message,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(16.dp)
-                            )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Text(
+                                        text = strings.farmsSupportingPaneTitle,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    BeforeAfterComparisonSection(
+                                        allScans = allScans,
+                                        selectedScanId = selectedBeforeAfterScanId,
+                                        beforeAfterState = beforeAfterState,
+                                        strings = strings,
+                                        language = language,
+                                        onSelectScan = { scan -> selectedBeforeAfterScanId = scan.id },
+                                        onSyncBeforeAfter = onSyncBeforeAfter,
+                                        onSelectAfterPhotoUri = onSelectAfterPhotoUri,
+                                        onRemoveAfterPhoto = onRemoveAfterPhoto,
+                                        onTakeFollowUpScan = onTakeFollowUpScan,
+                                        onOpenFollowUpScan = onOpenFollowUpScan,
+                                        onStartNewScan = onStartNewScan,
+                                        onReauthenticateClick = onReauthenticateClick
+                                    )
+                                    CachedNearbyAgroCard(
+                                        cachedNearby = cachedNearbyAgro,
+                                        strings = strings,
+                                        language = language,
+                                        onOpenNearby = onOpenNearby
+                                    )
+                                }
+                            }
                         }
                     }
-                    is UiState.Success -> {
-                        if (farmsState.data.isEmpty()) {
+                } else {
+                    farmsListContent(Modifier.fillMaxSize(), true)
+                }
+            } else {
+                val guideListContent: @Composable (Modifier) -> Unit = { listModifier ->
+                    Box(
+                        modifier = listModifier,
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxSize()
+                                .testTag("guide_list"),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                             item {
-                                Card(
-                                    shape = RoundedCornerShape(22.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = appCardBorder(),
-                                    elevation = appCardElevation(),
-                                    modifier = Modifier.fillMaxWidth()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(24.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    Text(
+                                        text = strings.guideSubtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = standardTonalSurfaceColor(),
+                                        modifier = Modifier.testTag("guide_count_pill")
                                     ) {
-                                        Icon(
-                                            imageVector = AppIcons.Farms,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(44.dp)
-                                        )
                                         Text(
-                                            text = strings.farmEmptyTitle,
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        Text(
-                                            text = strings.farmEmptySubtitle,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center
+                                            text = localizeDigits(
+                                                String.format(strings.guideCountFmt, filteredGuides.size),
+                                                language
+                                            ),
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontFamily = PlusJakartaFontFamily
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                         )
                                     }
                                 }
                             }
-                        } else {
-                            items(farmsState.data, key = { it.id }) { farm ->
-                                FarmCard(
-                                    farm = farm,
+
+                            item {
+                                VoiceOutlinedTextField(
+                                    value = guideSearchQuery,
+                                    onValueChange = { guideSearchQuery = it },
+                                    language = language,
+                                    isOnline = isOnline,
                                     strings = strings,
-                                    onEdit = {
-                                        editingFarm = farm
-                                        showFarmDialog = true
+                                    placeholderText = strings.guideSearchPlaceholder,
+                                    leadingIcon = {
+                                        Icon(imageVector = AppIcons.Search, contentDescription = null)
                                     },
-                                    onDelete = { onDeleteFarm(farm.id) }
+                                    showClearButton = true,
+                                    singleLine = true,
+                                    maxLength = 100,
+                                    shape = RoundedCornerShape(16.dp),
+                                    testTagPrefix = "guide_search_input",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("guide_search_input")
                                 )
+                            }
+
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    item {
+                                        val allSelected = guideCropFilter == null
+                                        FilterChip(
+                                            selected = allSelected,
+                                            onClick = { guideCropFilter = null },
+                                            colors = appFilterChipColors(),
+                                            border = appFilterChipBorder(allSelected),
+                                            label = { Text(strings.guideFilterAllCrops) },
+                                            modifier = Modifier.testTag("guide_filter_all")
+                                        )
+                                    }
+                                    items(CropType.manualCropEntries) { crop ->
+                                        val cropSelected = guideCropFilter == crop
+                                        FilterChip(
+                                            selected = cropSelected,
+                                            onClick = {
+                                                guideCropFilter = if (guideCropFilter == crop) null else crop
+                                            },
+                                            colors = appFilterChipColors(),
+                                            border = appFilterChipBorder(cropSelected),
+                                            label = { Text(crop.label(strings)) },
+                                            modifier = Modifier.testTag("guide_filter_${crop.wireName.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (filteredGuides.isEmpty()) {
+                                item {
+                                    Surface(
+                                        color = standardTonalSurfaceColor(),
+                                        shape = RoundedCornerShape(22.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("guide_filter_empty_card")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(24.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(56.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.Search,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.size(26.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = strings.guideNoMatches,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    guideCropFilter = null
+                                                    guideSearchQuery = ""
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                colors = appTonalButtonColors(),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("guide_clear_filters_button")
+                                            ) {
+                                                Text(
+                                                    text = strings.guideClearFiltersBtn,
+                                                    style = MaterialTheme.typography.labelLarge
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(filteredGuides, key = { it.id }) { entry ->
+                                    DiseaseGuideCard(
+                                        entry = entry,
+                                        language = language,
+                                        strings = strings,
+                                        cachedNearbyAgro = cachedNearbyAgro,
+                                        onScanCrop = { onScanCrop(entry.cropType) }
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                item {
-                    BeforeAfterComparisonSection(
-                        allScans = allScans,
-                        selectedScanId = selectedBeforeAfterScanId,
-                        beforeAfterState = beforeAfterState,
-                        strings = strings,
-                        language = language,
-                        onSelectScan = { scan -> selectedBeforeAfterScanId = scan.id },
-                        onSyncBeforeAfter = onSyncBeforeAfter,
-                        onSelectAfterPhotoUri = onSelectAfterPhotoUri,
-                        onRemoveAfterPhoto = onRemoveAfterPhoto,
-                        onTakeFollowUpScan = onTakeFollowUpScan,
-                        onOpenFollowUpScan = onOpenFollowUpScan,
-                        onStartNewScan = onStartNewScan
-                    )
-                }
-
-                item {
-                    CachedNearbyAgroCard(
-                        cachedNearby = cachedNearbyAgro,
-                        strings = strings,
-                        language = language,
-                        onOpenNearby = onOpenNearby
-                    )
-                }
-            } else {
-                item {
-                    Text(
-                        text = strings.guideSubtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                item {
-                    VoiceOutlinedTextField(
-                        value = guideSearchQuery,
-                        onValueChange = { guideSearchQuery = it },
-                        language = language,
-                        isOnline = isOnline,
-                        strings = strings,
-                        placeholderText = strings.guideSearchPlaceholder,
-                        leadingIcon = {
-                            Icon(imageVector = AppIcons.Search, contentDescription = null)
-                        },
-                        showClearButton = true,
-                        singleLine = true,
-                        maxLength = 100,
-                        shape = RoundedCornerShape(16.dp),
-                        testTagPrefix = "guide_search_input",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("guide_search_input")
-                    )
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item {
-                            val allSelected = guideCropFilter == null
-                            FilterChip(
-                                selected = allSelected,
-                                onClick = { guideCropFilter = null },
-                                colors = appFilterChipColors(),
-                                border = appFilterChipBorder(allSelected),
-                                label = { Text(strings.guideFilterAllCrops) },
-                                modifier = Modifier.testTag("guide_filter_all")
-                            )
-                        }
-                        items(CropType.manualCropEntries) { crop ->
-                            val cropSelected = guideCropFilter == crop
-                            FilterChip(
-                                selected = cropSelected,
-                                onClick = {
-                                    guideCropFilter = if (guideCropFilter == crop) null else crop
-                                },
-                                colors = appFilterChipColors(),
-                                border = appFilterChipBorder(cropSelected),
-                                label = { Text(crop.label(strings)) },
-                                modifier = Modifier.testTag("guide_filter_${crop.wireName.lowercase()}")
-                            )
-                        }
-                    }
-                }
-
-                val q = guideSearchQuery.trim().lowercase()
-                val filteredGuides = diseaseGuides.filter { entry ->
-                    val matchesCrop = guideCropFilter == null || entry.cropType == guideCropFilter
-                    val matchesQuery = q.isEmpty() ||
-                        entry.titleBn.lowercase().contains(q) ||
-                        entry.titleEn.lowercase().contains(q) ||
-                        entry.cropLabelBn.lowercase().contains(q) ||
-                        entry.cropLabelEn.lowercase().contains(q) ||
-                        entry.subCropLabelBn.lowercase().contains(q) ||
-                        entry.subCropLabelEn.lowercase().contains(q) ||
-                        entry.symptomsBn.lowercase().contains(q) ||
-                        entry.symptomsEn.lowercase().contains(q) ||
-                        entry.scientificName.lowercase().contains(q) ||
-                        entry.keywords.any { it.lowercase().contains(q) }
-                    matchesCrop && matchesQuery
-                }
-
-                if (filteredGuides.isEmpty()) {
-                    item {
+                if (isExpanded) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        guideListContent(
+                            Modifier
+                                .weight(0.60f)
+                                .fillMaxHeight()
+                        )
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = RoundedCornerShape(18.dp),
-                            border = appCardBorder(),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(24.dp),
+                            color = elevatedTonalSurfaceColor(),
+                            modifier = Modifier
+                                .weight(0.40f)
+                                .fillMaxHeight()
+                                .padding(top = 6.dp, bottom = 14.dp, end = 20.dp)
+                                .testTag("guide_supporting_pane")
                         ) {
-                            Text(
-                                text = strings.guideNoMatches,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(24.dp)
-                            )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    CachedNearbyAgroCard(
+                                        cachedNearby = cachedNearbyAgro,
+                                        strings = strings,
+                                        language = language,
+                                        onOpenNearby = onOpenNearby
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
-                    items(filteredGuides, key = { it.id }) { entry ->
-                        DiseaseGuideCard(
-                            entry = entry,
-                            language = language,
-                            strings = strings,
-                            cachedNearbyAgro = cachedNearbyAgro,
-                            onScanCrop = { onScanCrop(entry.cropType) }
-                        )
-                    }
+                    guideListContent(Modifier.fillMaxSize())
                 }
             }
         }
@@ -464,12 +688,118 @@ fun FarmsAndGuideScreen(
             }
         )
     }
+
+    val candidateDelete = deleteCandidateFarm
+    if (candidateDelete != null) {
+        AlertDialog(
+            onDismissRequest = { deleteCandidateFarm = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("farm_delete_confirm_dialog"),
+            title = {
+                Text(
+                    text = strings.farmDeleteConfirmTitle,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    text = String.format(strings.farmDeleteConfirmBodyFmt, candidateDelete.name),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = candidateDelete.id
+                        deleteCandidateFarm = null
+                        onDeleteFarm(id)
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("farm_confirm_delete_button")
+                ) {
+                    Text(strings.delete, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { deleteCandidateFarm = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FarmsHeaderActionRow(
+    farmsState: UiState<List<FarmRecord>>,
+    strings: UiStrings,
+    language: AppLanguage,
+    onAddFarmClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = strings.tabMyFarms,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (farmsState is UiState.Success) {
+                Text(
+                    text = localizeDigits(
+                        String.format(strings.farmCountFmt, farmsState.data.size),
+                        language
+                    ),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = PlusJakartaFontFamily
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("farms_count_pill")
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Button(
+            onClick = onAddFarmClick,
+            shape = RoundedCornerShape(16.dp),
+            colors = appPrimaryButtonColors(),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("add_farm_button")
+        ) {
+            Icon(
+                imageVector = AppIcons.Plus,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = strings.farmAddButton,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
 }
 
 @Composable
 private fun SegmentTabButton(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
     tag: String,
@@ -478,14 +808,15 @@ private fun SegmentTabButton(
     Surface(
         shape = RoundedCornerShape(15.dp),
         color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        shadowElevation = if (selected) 2.dp else 0.dp,
+        shadowElevation = if (selected) 1.dp else 0.dp,
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(15.dp))
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -493,14 +824,16 @@ private fun SegmentTabButton(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -509,15 +842,16 @@ private fun SegmentTabButton(
 @Composable
 private fun FarmCard(
     farm: FarmRecord,
+    matchingScans: List<ScanRecord>,
     strings: UiStrings,
+    language: AppLanguage,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(
+    val latestScan = matchingScans.firstOrNull()
+    Surface(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = appCardBorder(),
-        elevation = appCardElevation(),
+        color = elevatedTonalSurfaceColor(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("farm_card_${farm.id}")
@@ -554,23 +888,39 @@ private fun FarmCard(
                         Text(
                             text = farm.name,
                             style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${farm.cropEnum().label(strings)} • ${farm.plotCount} ${strings.farmPlotsUnit}",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = localizeDigits(
+                                "${farm.cropEnum().label(strings)} • ${farm.plotCount} ${strings.farmPlotsUnit}",
+                                language
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = PlusJakartaFontFamily
+                            ),
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
-                Row {
-                    IconButton(onClick = onEdit) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("farm_edit_${farm.id}")
+                    ) {
                         Icon(
                             imageVector = AppIcons.Edit,
                             contentDescription = strings.farmDialogEditTitle
                         )
                     }
-                    IconButton(onClick = onDelete) {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("farm_delete_${farm.id}")
+                    ) {
                         Icon(
                             imageVector = AppIcons.Trash,
                             contentDescription = strings.delete,
@@ -579,10 +929,11 @@ private fun FarmCard(
                     }
                 }
             }
+
             if (farm.location.isNotBlank()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = AppIcons.MapPin,
@@ -597,6 +948,7 @@ private fun FarmCard(
                     )
                 }
             }
+
             if (farm.notes.isNotBlank()) {
                 Text(
                     text = farm.notes,
@@ -604,12 +956,53 @@ private fun FarmCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+
+            // Connected Farm Scan Health Summary
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = standardTonalSurfaceColor(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("farm_scans_badge_${farm.id}")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (matchingScans.isEmpty()) {
+                            strings.farmNoScansYet
+                        } else {
+                            localizeDigits(
+                                String.format(strings.farmScanCountFmt, matchingScans.size),
+                                language
+                            )
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = PlusJakartaFontFamily
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (latestScan != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        HealthStatusBadge(
+                            status = latestScan.statusEnum(),
+                            strings = strings
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
-
-
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun FarmEditorDialog(
     existing: FarmRecord?,
@@ -629,141 +1022,160 @@ private fun FarmEditorDialog(
     var plotCountText by remember { mutableStateOf((existing?.plotCount ?: 1L).toString()) }
     var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
     var validationError by remember { mutableStateOf<String?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        title = {
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Text(
                 text = if (existing == null) strings.farmDialogAddTitle else strings.farmDialogEditTitle,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            VoiceOutlinedTextField(
+                value = name,
+                onValueChange = {
+                    name = it.take(80)
+                    validationError = null
+                },
+                language = language,
+                isOnline = isOnline,
+                strings = strings,
+                labelText = strings.farmNameLabel,
+                placeholderText = strings.farmNameHint,
+                singleLine = true,
+                maxLength = 80,
+                testTagPrefix = "farm_name_input",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("farm_name_input")
+            )
+            VoiceOutlinedTextField(
+                value = location,
+                onValueChange = { location = it.take(100) },
+                language = language,
+                isOnline = isOnline,
+                strings = strings,
+                labelText = strings.farmLocationLabel,
+                placeholderText = strings.farmLocationHint,
+                singleLine = true,
+                maxLength = 100,
+                testTagPrefix = "farm_location_input",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("farm_location_input")
+            )
+            Text(
+                text = strings.farmCropLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                VoiceOutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it.take(80)
-                        validationError = null
-                    },
-                    language = language,
-                    isOnline = isOnline,
-                    strings = strings,
-                    labelText = strings.farmNameLabel,
-                    placeholderText = strings.farmNameHint,
-                    singleLine = true,
-                    maxLength = 80,
-                    testTagPrefix = "farm_name_input",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("farm_name_input")
-                )
-                VoiceOutlinedTextField(
-                    value = location,
-                    onValueChange = { location = it.take(100) },
-                    language = language,
-                    isOnline = isOnline,
-                    strings = strings,
-                    labelText = strings.farmLocationLabel,
-                    placeholderText = strings.farmLocationHint,
-                    singleLine = true,
-                    maxLength = 100,
-                    testTagPrefix = "farm_location_input",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("farm_location_input")
-                )
-                Text(
-                    text = strings.farmCropLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(CropType.farmCropEntries) { crop ->
-                        val selected = primaryCrop == crop
-                        FilterChip(
-                            selected = selected,
-                            onClick = { primaryCrop = crop },
-                            colors = appFilterChipColors(),
-                            border = appFilterChipBorder(selected),
-                            label = { Text(crop.label(strings)) }
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = plotCountText,
-                    onValueChange = { raw ->
-                        plotCountText = raw.filter { it.isDigit() }.take(3)
-                    },
-                    label = { Text(strings.farmPlotsLabel) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                        focusedLabelColor = MaterialTheme.colorScheme.primary,
-                        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                VoiceOutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it.take(300) },
-                    language = language,
-                    isOnline = isOnline,
-                    strings = strings,
-                    labelText = strings.farmNotesLabel,
-                    singleLine = false,
-                    maxLines = 3,
-                    maxLength = 300,
-                    testTagPrefix = "farm_notes_input",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("farm_notes_input")
-                )
-                if (validationError != null) {
-                    Text(
-                        text = validationError.orEmpty(),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium
+                CropType.farmCropEntries.forEach { crop ->
+                    val selected = primaryCrop == crop
+                    FilterChip(
+                        selected = selected,
+                        onClick = { primaryCrop = crop },
+                        colors = appFilterChipColors(),
+                        border = appFilterChipBorder(selected),
+                        label = { Text(crop.label(strings)) }
                     )
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmed = name.trim()
-                    if (trimmed.isEmpty()) {
-                        validationError = strings.farmNameRequiredError
-                    } else {
-                        val plots = (plotCountText.toIntOrNull() ?: 1).coerceIn(1, 100)
-                        onSave(trimmed, location.trim(), primaryCrop, plots, notes.trim())
-                    }
+            OutlinedTextField(
+                value = plotCountText,
+                onValueChange = { raw ->
+                    plotCountText = raw.filter { it.isDigit() }.take(3)
                 },
-                colors = appPrimaryButtonColors(),
-                modifier = Modifier.testTag("farm_save_button")
-            ) {
-                Text(strings.farmSaveButton)
+                label = { Text(strings.farmPlotsLabel) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    focusedLabelColor = MaterialTheme.colorScheme.primary,
+                    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("farm_plots_input")
+            )
+            VoiceOutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it.take(300) },
+                language = language,
+                isOnline = isOnline,
+                strings = strings,
+                labelText = strings.farmNotesLabel,
+                singleLine = false,
+                maxLines = 3,
+                maxLength = 300,
+                testTagPrefix = "farm_notes_input",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("farm_notes_input")
+            )
+            if (validationError != null) {
+                Text(
+                    text = validationError.orEmpty(),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancel)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(strings.cancel)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        val trimmed = name.trim()
+                        if (trimmed.isEmpty()) {
+                            validationError = strings.farmNameRequiredError
+                        } else {
+                            val plots = (plotCountText.toIntOrNull() ?: 1).coerceIn(1, 100)
+                            onSave(trimmed, location.trim(), primaryCrop, plots, notes.trim())
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = appPrimaryButtonColors(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("farm_save_button")
+                ) {
+                    Text(strings.farmSaveButton)
+                }
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -776,11 +1188,9 @@ private fun CachedNearbyAgroCard(
 ) {
     val context = LocalContext.current
     val places = remember(cachedNearby) { cachedNearby?.placesList().orEmpty() }
-    Card(
+    Surface(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = appCardBorder(),
-        elevation = appCardElevation(),
+        color = standardTonalSurfaceColor(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("cached_nearby_agro_card")
@@ -858,7 +1268,8 @@ private fun CachedNearbyAgroCard(
                         },
                         shape = RoundedCornerShape(14.dp),
                         colors = appOutlinedButtonColors(),
-                        border = appOutlinedButtonBorder()
+                        border = appOutlinedButtonBorder(),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(
                             imageVector = AppIcons.Map,
@@ -878,7 +1289,8 @@ private fun CachedNearbyAgroCard(
                         },
                         shape = RoundedCornerShape(14.dp),
                         colors = appOutlinedButtonColors(),
-                        border = appOutlinedButtonBorder()
+                        border = appOutlinedButtonBorder(),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(
                             imageVector = AppIcons.AgroOffice,
@@ -929,14 +1341,13 @@ private fun BeforeAfterComparisonSection(
     onRemoveAfterPhoto: (ScanRecord) -> Unit,
     onTakeFollowUpScan: (ScanRecord) -> Unit,
     onOpenFollowUpScan: (ScanRecord) -> Unit,
-    onStartNewScan: () -> Unit
+    onStartNewScan: () -> Unit,
+    onReauthenticateClick: () -> Unit
 ) {
     if (allScans.isEmpty()) {
-        Card(
+        Surface(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = appCardBorder(),
-            elevation = appCardElevation(),
+            color = standardTonalSurfaceColor(),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("farms_before_after_empty")
@@ -1063,7 +1474,8 @@ private fun BeforeAfterComparisonSection(
             onSelectAfterPhotoUri = { uri -> onSelectAfterPhotoUri(selectedScan, uri) },
             onRemoveAfterPhoto = { onRemoveAfterPhoto(selectedScan) },
             onTakeFollowUpScan = { onTakeFollowUpScan(selectedScan) },
-            onOpenFollowUpScan = onOpenFollowUpScan
+            onOpenFollowUpScan = onOpenFollowUpScan,
+            onReauthenticateClick = onReauthenticateClick
         )
     }
 }
@@ -1169,6 +1581,3 @@ private fun BeforeAfterScanSelectorChip(
         }
     }
 }
-
-
-

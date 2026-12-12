@@ -1,18 +1,26 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.LruCache
+import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,24 +46,29 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.data.location.OsmHttpClientProvider
 import com.example.data.model.NearbyPlace
 import com.example.data.model.PlaceType
+import com.example.data.repository.RemoteConfigRepository
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.appCardBorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.Collections
-import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.cos
@@ -66,15 +80,26 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sinh
 
+private const val OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"
+private const val OSM_REPORT_ISSUE_URL = "https://www.openstreetmap.org/fixthemap"
+
+internal fun buildOsmTileUrl(template: String, z: Int, x: Int, y: Int): String {
+    val safeTemplate = template.takeIf {
+        it.startsWith("https://") &&
+            it.contains("{z}") &&
+            it.contains("{x}") &&
+            it.contains("{y}")
+    } ?: RemoteConfigRepository.DEFAULT_TILE_URL_TEMPLATE
+    return safeTemplate
+        .replace("{z}", z.toString())
+        .replace("{x}", x.toString())
+        .replace("{y}", y.toString())
+}
+
 private object OsmTileCache {
     val memory = LruCache<String, ImageBitmap>(64)
     val inFlight: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
-    val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .build()
-    }
+    val concurrencyLimiter = Semaphore(4)
 }
 
 internal fun defaultZoomForRadiusKm(radiusKm: Int): Int = when {
@@ -112,6 +137,7 @@ fun FreeInteractiveMap(
     onSelectPlace: (NearbyPlace?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val anchorLat = userLatitude ?: places.firstOrNull()?.latitude ?: 23.8103
     val anchorLon = userLongitude ?: places.firstOrNull()?.longitude ?: 90.4125
 
@@ -119,6 +145,7 @@ fun FreeInteractiveMap(
     var centerLon by remember { mutableDoubleStateOf(anchorLon) }
     var zoom by remember { mutableIntStateOf(defaultZoomForRadiusKm(radiusKm)) }
     var tileRevision by remember { mutableIntStateOf(0) }
+    var tilesUnavailable by remember { mutableStateOf(false) }
 
     LaunchedEffect(anchorLat, anchorLon) {
         centerLat = anchorLat
@@ -133,6 +160,9 @@ fun FreeInteractiveMap(
     val tapHitRadiusPx = with(density) { 28.dp.toPx() }
 
     val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val pinOutlineColor = MaterialTheme.colorScheme.surface
     val gridBgColor = MaterialTheme.colorScheme.surfaceContainerLowest
     val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
@@ -168,30 +198,48 @@ fun FreeInteractiveMap(
             }
         }
 
-        LaunchedEffect(visibleKeys) {
+        val tileUrlTemplate = RemoteConfigRepository.shared().current().tileUrlTemplate
+
+        LaunchedEffect(visibleKeys, tileUrlTemplate) {
             visibleKeys.forEach { (z, x, y) ->
                 val key = "$z/$x/$y"
                 if (OsmTileCache.memory.get(key) == null && OsmTileCache.inFlight.add(key)) {
                     launch(Dispatchers.IO) {
                         try {
-                            val req = Request.Builder()
-                                .url("https://tile.openstreetmap.org/$z/$x/$y.png")
-                                .header("User-Agent", "HealthyCropping-Android/1.0")
-                                .build()
-                            OsmTileCache.client.newCall(req).execute().use { resp ->
-                                if (resp.isSuccessful) {
-                                    val bytes = resp.body?.bytes()
-                                    val bmp = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                                    if (bmp != null) {
-                                        OsmTileCache.memory.put(key, bmp.asImageBitmap())
+                            OsmTileCache.concurrencyLimiter.withPermit {
+                                val tileUrl = buildOsmTileUrl(tileUrlTemplate, z, x, y)
+                                val req = Request.Builder()
+                                    .url(tileUrl)
+                                    .header("User-Agent", OsmHttpClientProvider.buildUserAgent())
+                                    .header("Referer", OsmHttpClientProvider.buildReferer())
+                                    .build()
+                                OsmHttpClientProvider.sharedClient(context).newCall(req).execute().use { resp ->
+                                    if (resp.isSuccessful) {
+                                        val bytes = resp.body?.bytes()
+                                        val decodeOpts = BitmapFactory.Options().apply {
+                                            inPreferredConfig = Bitmap.Config.RGB_565
+                                        }
+                                        val bmp = bytes?.let {
+                                            BitmapFactory.decodeByteArray(it, 0, it.size, decodeOpts)
+                                        }
+                                        if (bmp != null) {
+                                            OsmTileCache.memory.put(key, bmp.asImageBitmap())
+                                            withContext(Dispatchers.Main) {
+                                                tilesUnavailable = false
+                                                tileRevision++
+                                            }
+                                        }
+                                    } else {
                                         withContext(Dispatchers.Main) {
-                                            tileRevision++
+                                            tilesUnavailable = true
                                         }
                                     }
                                 }
                             }
                         } catch (_: Exception) {
-                            // Offline / network failure leaves vector grid fallback active cleanly
+                            withContext(Dispatchers.Main) {
+                                tilesUnavailable = true
+                            }
                         } finally {
                             OsmTileCache.inFlight.remove(key)
                         }
@@ -303,17 +351,17 @@ fun FreeInteractiveMap(
                 }
                 // User dot
                 drawCircle(
-                    color = Color(0xFF1A73E8).copy(alpha = 0.22f),
+                    color = tertiaryColor.copy(alpha = 0.22f),
                     radius = 16.dp.toPx(),
                     center = Offset(ux, uy)
                 )
                 drawCircle(
-                    color = Color.White,
+                    color = pinOutlineColor,
                     radius = 8.dp.toPx(),
                     center = Offset(ux, uy)
                 )
                 drawCircle(
-                    color = Color(0xFF1A73E8),
+                    color = tertiaryColor,
                     radius = 5.5.dp.toPx(),
                     center = Offset(ux, uy)
                 )
@@ -329,9 +377,9 @@ fun FreeInteractiveMap(
 
                 val isSelected = selectedPlace?.id == place.id
                 val pinColor = when (place.type) {
-                    PlaceType.PESTICIDE -> Color(0xFF2E7D32)
-                    PlaceType.KRISHI_OFFICE -> Color(0xFF1565C0)
-                    PlaceType.SEED, PlaceType.MARKET -> Color(0xFFEF6C00)
+                    PlaceType.PESTICIDE -> primaryColor
+                    PlaceType.KRISHI_OFFICE -> tertiaryColor
+                    PlaceType.SEED, PlaceType.MARKET -> secondaryColor
                 }
                 val r = if (isSelected) 13.dp.toPx() else 9.5.dp.toPx()
                 val pinTipY = sy
@@ -354,7 +402,7 @@ fun FreeInteractiveMap(
                 }
                 drawPath(tail, color = pinColor)
                 drawCircle(
-                    color = Color.White,
+                    color = pinOutlineColor,
                     radius = r + 2.dp.toPx(),
                     center = Offset(sx, headCenterY)
                 )
@@ -364,37 +412,55 @@ fun FreeInteractiveMap(
                     center = Offset(sx, headCenterY)
                 )
                 drawCircle(
-                    color = Color.White,
+                    color = pinOutlineColor,
                     radius = r * 0.35f,
                     center = Offset(sx, headCenterY)
                 )
             }
         }
 
-        // Top-left live map badge
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            border = appCardBorder(),
+        // Top-left live map badge (+ vector grid status notice & attribution when bottom detail sheet is open)
+        Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(10.dp)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = strings.nearbyLiveMapBadge,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                tonalElevation = 2.dp
+            ) {
+                Text(
+                    text = strings.nearbyLiveMapBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+            if (tilesUnavailable) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f),
+                    modifier = Modifier.testTag("nearby_tiles_unavailable_pill")
+                ) {
+                    Text(
+                        text = strings.nearbyTilesUnavailableNotice,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
 
-        // Top-right Zoom & Recenter controls
+        // Top-right Zoom & Recenter controls (48dp minimum target sizes)
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
             border = appCardBorder(),
-            shadowElevation = 2.dp,
+            tonalElevation = 3.dp,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(10.dp)
@@ -406,7 +472,7 @@ fun FreeInteractiveMap(
                 IconButton(
                     onClick = { zoom = (zoom + 1).coerceAtMost(17) },
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .testTag("nearby_zoom_in_button")
                 ) {
                     Icon(
@@ -419,7 +485,7 @@ fun FreeInteractiveMap(
                 IconButton(
                     onClick = { zoom = (zoom - 1).coerceAtLeast(10) },
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .testTag("nearby_zoom_out_button")
                 ) {
                     Icon(
@@ -436,7 +502,7 @@ fun FreeInteractiveMap(
                         zoom = defaultZoomForRadiusKm(radiusKm)
                     },
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .testTag("nearby_recenter_button")
                 ) {
                     Icon(
@@ -449,21 +515,85 @@ fun FreeInteractiveMap(
             }
         }
 
-        // OpenStreetMap attribution pill (bottom-left, shifted up if detail sheet is open)
-        if (selectedPlace == null) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(10.dp)
+        // Always-visible clickable OpenStreetMap ODbL attribution & Report a map issue link (bottom-right, never hidden)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(10.dp)
+        ) {
+            OsmAttributionChipsRow(
+                strings = strings,
+                onOpenCopyright = { openOsmUrl(context, OSM_COPYRIGHT_URL) },
+                onReportIssue = { openOsmUrl(context, OSM_REPORT_ISSUE_URL) }
+            )
+        }
+    }
+}
+
+private fun openOsmUrl(context: Context, url: String) {
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+}
+
+@Composable
+private fun OsmAttributionChipsRow(
+    strings: UiStrings,
+    onOpenCopyright: () -> Unit,
+    onReportIssue: () -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OsmAttributionChip(
+            label = strings.nearbyOsmReportIssueLabel,
+            description = strings.nearbyOsmReportIssueLabel,
+            onClick = onReportIssue,
+            tag = "nearby_osm_report_issue"
+        )
+        OsmAttributionChip(
+            label = strings.nearbyOsmAttributionLabel,
+            description = strings.nearbyOsmAttributionContentDesc,
+            onClick = onOpenCopyright,
+            tag = "nearby_osm_attribution"
+        )
+    }
+}
+
+@Composable
+private fun OsmAttributionChip(
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+    tag: String
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+            .testTag(tag)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            tonalElevation = 1.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "© OpenStreetMap",
+                    text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

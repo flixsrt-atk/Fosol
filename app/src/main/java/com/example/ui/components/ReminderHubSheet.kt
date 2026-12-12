@@ -45,7 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -365,6 +367,7 @@ fun ReminderHubSheet(
                     }
                 }
             } else {
+                val swipeScope = rememberCoroutineScope()
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
@@ -375,30 +378,30 @@ fun ReminderHubSheet(
                     items(filtered, key = { it.id }) { reminder ->
                         val isUpcoming = reminder.statusEnum() == ReminderStatus.PENDING ||
                             reminder.statusEnum() == ReminderStatus.SNOOZED
-                        val dismissState = rememberSwipeToDismissBoxState(
-                            confirmValueChange = { target ->
-                                when (target) {
-                                    SwipeToDismissBoxValue.StartToEnd -> {
-                                        if (isUpcoming) {
-                                            onMarkDone(reminder.id)
-                                            selectedFilter == ReminderHubFilter.UPCOMING
-                                        } else {
-                                            false
-                                        }
-                                    }
-                                    SwipeToDismissBoxValue.EndToStart -> {
-                                        onDeleteReminder(reminder.id)
-                                        true
-                                    }
-                                    SwipeToDismissBoxValue.Settled -> false
-                                }
-                            }
-                        )
+                        val dismissState = rememberSwipeToDismissBoxState()
 
                         SwipeToDismissBox(
                             state = dismissState,
                             enableDismissFromStartToEnd = isUpcoming,
                             enableDismissFromEndToStart = true,
+                            onDismiss = { target ->
+                                when (target) {
+                                    SwipeToDismissBoxValue.StartToEnd -> {
+                                        if (isUpcoming) {
+                                            onMarkDone(reminder.id)
+                                            if (selectedFilter != ReminderHubFilter.UPCOMING) {
+                                                swipeScope.launch { dismissState.reset() }
+                                            }
+                                        } else {
+                                            swipeScope.launch { dismissState.reset() }
+                                        }
+                                    }
+                                    SwipeToDismissBoxValue.EndToStart -> {
+                                        onDeleteReminder(reminder.id)
+                                    }
+                                    SwipeToDismissBoxValue.Settled -> Unit
+                                }
+                            },
                             backgroundContent = {
                                 val direction = dismissState.dismissDirection
                                 val isDoneSwipe = direction == SwipeToDismissBoxValue.StartToEnd

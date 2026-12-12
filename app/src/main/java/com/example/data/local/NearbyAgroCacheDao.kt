@@ -8,11 +8,14 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NearbyAgroCacheDao {
-    @Query("SELECT * FROM nearby_agro_cache WHERE userId = :userId LIMIT 1")
+    @Query("SELECT * FROM nearby_agro_cache WHERE userId = :userId ORDER BY cachedAtEpochMs DESC LIMIT 1")
     fun observeLatest(userId: String): Flow<NearbyAgroCacheEntity?>
 
-    @Query("SELECT * FROM nearby_agro_cache WHERE userId = :userId LIMIT 1")
+    @Query("SELECT * FROM nearby_agro_cache WHERE userId = :userId ORDER BY cachedAtEpochMs DESC LIMIT 1")
     suspend fun getLatest(userId: String): NearbyAgroCacheEntity?
+
+    @Query("SELECT * FROM nearby_agro_cache WHERE cacheKey = :cacheKey LIMIT 1")
+    suspend fun getByCacheKey(cacheKey: String): NearbyAgroCacheEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: NearbyAgroCacheEntity)

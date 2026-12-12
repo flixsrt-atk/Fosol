@@ -1,11 +1,13 @@
 package com.example.data.firebase
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
+import androidx.core.content.edit
 import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.AppCheckTokenResult
@@ -56,6 +58,8 @@ private var recaptchaProviderInstalled: Boolean = false
 
 private val tokenMutex = Mutex()
 
+// Synchronous SharedPreferences.commit() is required before DebugAppCheckProviderFactory reads the debug secret.
+@SuppressLint("ApplySharedPref")
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
@@ -77,12 +81,12 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 // Clear any previously cached App Check token so the new debug secret takes effect immediately.
                 clearTokenCacheSync(context, persistenceKey)
             }
-            debugPrefs.edit()
-                .putString(DEBUG_SECRET_KEY, debugToken)
-                .apply()
-            metaPrefs.edit()
-                .putBoolean(KEY_HAS_INTENT_DEBUG_TOKEN, true)
-                .apply()
+            debugPrefs.edit(commit = true) {
+                putString(DEBUG_SECRET_KEY, debugToken)
+            }
+            metaPrefs.edit(commit = true) {
+                putBoolean(KEY_HAS_INTENT_DEBUG_TOKEN, true)
+            }
             appCheck.installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
@@ -153,6 +157,8 @@ private fun hasValidatedInternet(context: Context): Boolean {
     }.getOrDefault(true)
 }
 
+// Dynamic lookup avoids compile-time failure when Secrets Gradle Plugin omits recaptcha_site_key.
+@SuppressLint("DiscouragedApi")
 private fun resolveRecaptchaSiteKey(context: Context): String? {
     val resId = context.resources.getIdentifier(
         RECAPTCHA_SITE_KEY_RES,
@@ -174,9 +180,9 @@ private fun resolveRecaptchaSiteKey(context: Context): String? {
 private fun clearTokenCacheSync(context: Context, persistenceKey: String) {
     runCatching {
         context.getSharedPreferences("$TOKEN_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .apply()
+            .edit {
+                clear()
+            }
     }
 }
 

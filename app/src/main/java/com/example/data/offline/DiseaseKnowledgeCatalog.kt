@@ -105,4 +105,71 @@ object DiseaseKnowledgeCatalog {
             readStringArray(JSONArray(raw))
         }.getOrElse { emptyList() }
     }
+
+    /**
+     * Selects the best 1–3 catalog entries matching the farmer's selected crop and field notes
+     * for grounded prompt context.
+     */
+    fun findTopMatches(
+        context: Context?,
+        cropType: CropType,
+        farmerNotes: String?,
+        maxEntries: Int = 3
+    ): List<DiseaseGuideEntry> {
+        val allEntries = loadEntries(context)
+        if (allEntries.isEmpty()) return emptyList()
+        val cleanNotes = farmerNotes?.trim()?.lowercase().orEmpty()
+        val tokens = cleanNotes
+            .split(Regex("[\\s,.;:!?()\\[\\]/\\\\-]+"))
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+
+        if (cropType == CropType.AUTO && tokens.isEmpty()) {
+            return emptyList()
+        }
+
+        val candidates = if (cropType != CropType.AUTO) {
+            allEntries.filter { it.cropType == cropType }.ifEmpty { allEntries }
+        } else {
+            allEntries
+        }
+
+        val scored = candidates.mapNotNull { entry ->
+            val searchable = buildString {
+                append(entry.titleEn.lowercase()).append(' ')
+                append(entry.titleBn.lowercase()).append(' ')
+                append(entry.scientificName.lowercase()).append(' ')
+                append(entry.symptomsEn.lowercase()).append(' ')
+                append(entry.symptomsBn.lowercase()).append(' ')
+                append(entry.subCropLabelEn.lowercase()).append(' ')
+                append(entry.subCropLabelBn.lowercase()).append(' ')
+                entry.keywords.forEach { append(it.lowercase()).append(' ') }
+            }
+            val tokenHits = tokens.count { token -> searchable.contains(token) }
+            val cropBonus = if (cropType != CropType.AUTO && entry.cropType == cropType) 3 else 0
+            val totalScore = cropBonus + (tokenHits * 5)
+            when {
+                tokens.isNotEmpty() && tokenHits > 0 -> entry to totalScore
+                tokens.isEmpty() && cropType != CropType.AUTO && entry.cropType == cropType -> entry to cropBonus
+                else -> null
+            }
+        }.sortedByDescending { it.second }
+
+        val limit = maxEntries.coerceIn(1, 3)
+        return if (scored.isNotEmpty()) {
+            scored.take(limit).map { it.first }
+        } else if (cropType != CropType.AUTO) {
+            candidates.take(limit)
+        } else {
+            emptyList()
+        }
+    }
+
+    fun formatGroundingReferenceBlock(entries: List<DiseaseGuideEntry>): String {
+        if (entries.isEmpty()) return "None matched pre-scan; identify strictly from photo and general BRRI/BARI/DAE principles."
+        return entries.take(3).joinToString("\n") { e ->
+            "- [${e.id}] ${e.titleEn} / ${e.titleBn} (${e.scientificName}, ${e.severity.wireName}): Symptoms: ${e.symptomsEn} | Cultural/IPM control: ${e.controlEn}"
+        }
+    }
 }

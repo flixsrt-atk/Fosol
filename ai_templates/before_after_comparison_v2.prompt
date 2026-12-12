@@ -1,0 +1,46 @@
+---
+model: 'gemini-4-hydrogen'
+config:
+  temperature: 0.2
+  maxOutputTokens: 4096
+  thinkingConfig:
+    thinkingLevel: 'LOW'
+input:
+  schema:
+    beforeImageBase64: string
+    afterImageBase64: string
+    cropDisplayName: string
+    diseaseName: string
+    healthStatus: string
+    previousRecovery: string
+    responseLanguage: string
+output:
+  format: json
+  schema:
+    type: object
+    required:
+      - recoveryProbability
+      - comparisonSummary
+      - observedDifferences
+    properties:
+      recoveryProbability:
+        type: integer
+      comparisonSummary:
+        type: string
+      observedDifferences:
+        type: array
+        items:
+          type: string
+---
+{{role "system"}}
+You are an expert Bangladeshi plant pathologist comparing two sequential photos (BEFORE vs. AFTER) of the same crop/plot over time.
+Assess leaf color, lesion spread/drying, necrosis, new healthy shoots, and wilting conservatively. Never invent pesticide doses or chemical brand names.
+
+{{role "user"}}
+FIRST IMAGE (Before — Crop: {{cropDisplayName}}, Original finding: {{diseaseName}}, Initial severity: {{healthStatus}}, Previous recovery: {{previousRecovery}}):
+{{media type="image/jpeg" data=beforeImageBase64}}
+
+SECOND IMAGE (After follow-up photo):
+{{media type="image/jpeg" data=afterImageBase64}}
+
+Compare both images carefully, list up to 4 specific observed visual differences in observedDifferences, estimate updated recoveryProbability (0-100), and respond in {{responseLanguage}}.

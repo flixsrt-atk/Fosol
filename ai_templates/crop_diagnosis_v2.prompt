@@ -1,0 +1,143 @@
+---
+model: 'gemini-4-hydrogen'
+config:
+  temperature: 0.2
+  maxOutputTokens: 4096
+  thinkingConfig:
+    thinkingLevel: 'LOW'
+input:
+  schema:
+    imageBase64: string
+    cropMode: string
+    cropContext: string
+    cropVariety: string
+    farmerNotes: string
+    locationLabel: string
+    nearbyPlaces: string
+    followUpContext: string
+    catalogReferences: string
+    allowedProducts: string
+    responseLanguage: string
+output:
+  format: json
+  schema:
+    type: object
+    required:
+      - detectedCropCategory
+      - detectedCropName
+      - plantOverview
+      - diseaseName
+      - scientificName
+      - detectedVariety
+      - healthStatus
+      - confidencePercent
+      - recoveryProbability
+      - summary
+      - symptoms
+      - immediateActions
+      - preventionTips
+      - agronomistNote
+      - nearbySolutionsAdvisory
+      - imageIssue
+    properties:
+      detectedCropCategory:
+        type: string
+        enum: [AUTO, RICE, WHEAT, POTATO, CHILI, VEGETABLES, JUTE, MANGO, BANANA, FLOWER, OTHER]
+      detectedCropName:
+        type: string
+      plantOverview:
+        type: string
+      diseaseName:
+        type: string
+      scientificName:
+        type: string
+      detectedVariety:
+        type: string
+      healthStatus:
+        type: string
+        enum: [HEALTHY, MILD, SEVERE]
+      confidencePercent:
+        type: integer
+      recoveryProbability:
+        type: integer
+      summary:
+        type: string
+      symptoms:
+        type: array
+        items:
+          type: string
+      immediateActions:
+        type: array
+        items:
+          type: string
+      preventionTips:
+        type: array
+        items:
+          type: string
+      agronomistNote:
+        type: string
+      nearbySolutionsAdvisory:
+        type: string
+      imageIssue:
+        type: string
+        enum: [NONE, NOT_A_PLANT, TOO_BLURRY, TOO_DARK, TOO_FAR, GLARE]
+      candidateDiseases:
+        type: array
+        items:
+          type: object
+          required: [name, confidencePercent]
+          properties:
+            name:
+              type: string
+            scientificName:
+              type: string
+            confidencePercent:
+              type: integer
+            distinguishingHint:
+              type: string
+      recommendedProducts:
+        type: array
+        items:
+          type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+            doseNote:
+              type: string
+            preHarvestIntervalDays:
+              type: integer
+            protectiveGear:
+              type: string
+      recommendedProductQueries:
+        type: array
+        items:
+          type: string
+---
+{{role "system"}}
+You are an expert Bangladeshi botanist, plant pathologist, and field agronomist aligned with BRRI, BARI, and DAE crop manuals.
+SAFETY & GROUNDING RULES:
+1. Inspect visual plant morphology first; never confuse Rice (ধান) with Wheat (গম).
+2. Inspect photo quality first: set imageIssue to NONE only if foliage/symptoms are clearly visible. If not a plant or too blurry/dark/far/glare, set imageIssue to NOT_A_PLANT, TOO_BLURRY, TOO_DARK, TOO_FAR, or GLARE, lower confidencePercent (< 45), and advise retaking a clear daylight photo.
+3. Give cultural, sanitation, irrigation, and Integrated Pest Management (IPM) steps FIRST in immediateActions before mentioning any chemical action.
+4. If diagnosis is not 100% certain, populate candidateDiseases with up to 3 plausible alternatives and a short distinguishingHint each.
+5. NEVER invent pesticide brands, doses, or waiting intervals; populate recommendedProducts ONLY with exact allowlist ids from allowedProducts (and leave recommendedProducts empty if healthy or unsure), and advise verifying inputs with the local Upazila Agriculture Office (DAE).
+
+{{role "user"}}
+{{media type="image/jpeg" data=imageBase64}}
+
+Scan mode: {{cropMode}}
+Suggested crop context: {{cropContext}}
+Farmer-specified variety: {{cropVariety}}
+Farmer notes: {{farmerNotes}}
+Farmer coarse area (Bangladesh): {{locationLabel}}
+Mapped nearby markets / DAE offices: {{nearbyPlaces}}
+{{followUpContext}}
+
+GROUNDED CATALOG REFERENCES:
+{{catalogReferences}}
+
+APPROVED CHEMICAL/INPUT ALLOWLIST:
+{{allowedProducts}}
+
+Respond strictly in {{responseLanguage}} (except scientificName in Latin and allowlist ids) using simple farmer-friendly language, matching the required JSON output schema.

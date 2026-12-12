@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.R
+import com.example.data.location.LocationPrivacy
 import com.example.data.location.LocationSnapshot
 import com.example.data.location.NearbyContextReport
 import com.example.data.location.NearbyLocatorService
@@ -176,6 +177,10 @@ class OfflineSyncWorker(
                                 .ifBlank { item.cropVariety.orEmpty() }
                                 .takeIf { it.isNotBlank() }
                             val resolvedOverview = diagnosis.plantOverview.trim().takeIf { it.isNotBlank() }
+                            val (coarseLat, coarseLon) = LocationPrivacy.coarsenLatLon(
+                                nearbyContext.latitude,
+                                nearbyContext.longitude
+                            )
                             val draftScan = ScanRecord(
                                 userId = userId,
                                 cropType = resolvedCrop.wireName,
@@ -187,8 +192,8 @@ class OfflineSyncWorker(
                                 farmName = item.farmName,
                                 imageBase64 = encodedImage,
                                 locationLabel = nearbyContext.locationLabel,
-                                latitude = nearbyContext.latitude,
-                                longitude = nearbyContext.longitude,
+                                latitude = coarseLat,
+                                longitude = coarseLon,
                                 nearbySummary = diagnosis.nearbySolutionsAdvisory.takeIf { it.isNotBlank() },
                                 nearbyAgroPlaces = nearbyContext.nearbyAgroPlaces,
                                 diseaseName = diagnosis.diseaseName,
@@ -201,7 +206,11 @@ class OfflineSyncWorker(
                                 symptoms = diagnosis.symptoms,
                                 immediateActions = diagnosis.immediateActions,
                                 preventionTips = diagnosis.preventionTips,
-                                languageCode = itemLang.code
+                                languageCode = itemLang.code,
+                                imageIssue = diagnosis.imageIssue.wireName,
+                                trustLevel = diagnosis.trustLevel.wireName,
+                                candidateDiseases = diagnosis.candidateDiseases.map { it.toWireString() },
+                                recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() }
                             )
                             val saveResult = farmRepo.saveScan(userId, draftScan)
                             if (saveResult.isSuccess) {

@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.annotation.Keep
+import com.example.data.location.LocationPrivacy
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.google.firebase.Timestamp
@@ -85,6 +86,149 @@ enum class VisualSymptomProfile {
     LEAF_CURL
 }
 
+enum class ImageIssue(val wireName: String) {
+    NONE("NONE"),
+    TOO_BLURRY("TOO_BLURRY"),
+    TOO_DARK("TOO_DARK"),
+    TOO_FAR("TOO_FAR"),
+    NOT_A_PLANT("NOT_A_PLANT"),
+    GLARE("GLARE");
+
+    companion object {
+        fun fromWire(raw: String?): ImageIssue {
+            val trimmed = raw?.trim()?.uppercase() ?: return NONE
+            if (trimmed == "BLURRY") return TOO_BLURRY
+            return entries.firstOrNull { it.wireName.equals(trimmed, ignoreCase = true) } ?: NONE
+        }
+    }
+}
+
+enum class TrustLevel(val wireName: String) {
+    HIGH("HIGH"),
+    MEDIUM("MEDIUM"),
+    LOW("LOW"),
+    RETAKE_REQUIRED("RETAKE_REQUIRED"),
+    PRELIMINARY("PRELIMINARY");
+
+    companion object {
+        fun fromWire(raw: String?): TrustLevel =
+            entries.firstOrNull { it.wireName.equals(raw?.trim(), ignoreCase = true) } ?: MEDIUM
+    }
+}
+
+enum class FeedbackReason(val wireName: String) {
+    WRONG_CROP("WRONG_CROP"),
+    WRONG_DISEASE("WRONG_DISEASE"),
+    UNCLEAR_STEPS("UNCLEAR_STEPS");
+
+    fun label(strings: UiStrings): String = when (this) {
+        WRONG_CROP -> strings.feedbackReasonWrongCrop
+        WRONG_DISEASE -> strings.feedbackReasonWrongDisease
+        UNCLEAR_STEPS -> strings.feedbackReasonUnclearSteps
+    }
+
+    companion object {
+        fun fromWire(raw: String?): FeedbackReason? =
+            entries.firstOrNull { it.wireName.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
+data class CandidateDisease(
+    val name: String,
+    val scientificName: String = "",
+    val confidencePercent: Int = 0,
+    val distinguishingHint: String = ""
+) {
+    fun toWireString(): String {
+        val cleanName = name.replace("|", "/").trim().take(90)
+        val cleanSci = scientificName.replace("|", "/").trim().take(70)
+        val safeConf = confidencePercent.coerceIn(0, 100)
+        val cleanHint = distinguishingHint.replace("|", "/").trim().take(120)
+        return "$cleanName|$cleanSci|$safeConf|$cleanHint".take(300)
+    }
+
+    companion object {
+        fun fromWire(raw: String): CandidateDisease? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val parts = trimmed.split("|")
+            return if (parts.size >= 3) {
+                CandidateDisease(
+                    name = parts[0].trim(),
+                    scientificName = parts.getOrNull(1)?.trim().orEmpty(),
+                    confidencePercent = parts.getOrNull(2)?.trim()?.toIntOrNull()?.coerceIn(0, 100) ?: 0,
+                    distinguishingHint = parts.getOrNull(3)?.trim().orEmpty()
+                ).takeIf { it.name.isNotBlank() }
+            } else {
+                CandidateDisease(name = trimmed.take(120))
+            }
+        }
+    }
+}
+
+data class RecommendedProduct(
+    val id: String,
+    val title: String,
+    val activeIngredient: String,
+    val doseGuide: String,
+    val waitingPeriod: String,
+    val category: String = "",
+    val verificationRequired: Boolean = true,
+    val preHarvestDays: Int? = null,
+    val maxApplications: Int? = null,
+    val reapplyIntervalDays: Int? = null,
+    val protectiveGear: String = "",
+    val source: String = ""
+) {
+    fun toWireString(): String {
+        val cleanId = id.replace("|", "_").trim().take(36)
+        val cleanTitle = title.replace("|", "/").trim().take(64)
+        val cleanAi = activeIngredient.replace("|", "/").trim().take(44)
+        val cleanDose = doseGuide.replace("|", "/").trim().take(42)
+        val cleanPhi = waitingPeriod.replace("|", "/").trim().take(24)
+        val cleanCat = category.replace("|", "_").trim().take(18)
+        val cleanGear = protectiveGear.replace("|", "/").trim().take(36)
+        val cleanSource = source.replace("|", "/").trim().take(24)
+        val phiDays = preHarvestDays?.takeIf { it >= 0 }?.toString().orEmpty()
+        val maxApps = maxApplications?.takeIf { it > 0 }?.toString().orEmpty()
+        val reapply = reapplyIntervalDays?.takeIf { it > 0 }?.toString().orEmpty()
+        return "$cleanId|$cleanTitle|$cleanAi|$cleanDose|$cleanPhi|$cleanCat|$verificationRequired|$phiDays|$maxApps|$reapply|$cleanGear|$cleanSource".take(300)
+    }
+
+    companion object {
+        fun fromWire(raw: String): RecommendedProduct? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val parts = trimmed.split("|")
+            return if (parts.size >= 5) {
+                RecommendedProduct(
+                    id = parts[0].trim(),
+                    title = parts[1].trim(),
+                    activeIngredient = parts[2].trim(),
+                    doseGuide = parts[3].trim(),
+                    waitingPeriod = parts[4].trim(),
+                    category = parts.getOrNull(5)?.trim().orEmpty(),
+                    verificationRequired = parts.getOrNull(6)?.trim()?.toBooleanStrictOrNull() ?: true,
+                    preHarvestDays = parts.getOrNull(7)?.trim()?.toIntOrNull(),
+                    maxApplications = parts.getOrNull(8)?.trim()?.toIntOrNull(),
+                    reapplyIntervalDays = parts.getOrNull(9)?.trim()?.toIntOrNull(),
+                    protectiveGear = parts.getOrNull(10)?.trim().orEmpty(),
+                    source = parts.getOrNull(11)?.trim().orEmpty()
+                ).takeIf { it.title.isNotBlank() }
+            } else {
+                RecommendedProduct(
+                    id = "custom",
+                    title = trimmed.take(120),
+                    activeIngredient = "TODO: Verify with Upazila Agriculture Officer",
+                    doseGuide = "TODO: Verify dose",
+                    waitingPeriod = "TODO: Verify PHI",
+                    verificationRequired = true
+                )
+            }
+        }
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class FarmRecord(
@@ -160,15 +304,28 @@ data class ScanRecord(
     val parentScanId: String? = null,
     val lastFollowUpScanId: String? = null,
     val recoveryProbability: Long? = null,
+    val imageIssue: String = ImageIssue.NONE.wireName,
+    val trustLevel: String = TrustLevel.MEDIUM.wireName,
+    val candidateDiseases: List<String> = emptyList(),
+    val recommendedProducts: List<String> = emptyList(),
+    val feedbackHelpful: Boolean? = null,
+    val feedbackReason: String? = null,
+    val feedbackAt: Timestamp? = null,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 ) {
     fun cropEnum(): CropType = CropType.fromWire(cropType)
     fun statusEnum(): HealthStatus = HealthStatus.fromWire(healthStatus)
+    fun imageIssueEnum(): ImageIssue = ImageIssue.fromWire(imageIssue)
+    fun trustLevelEnum(): TrustLevel = TrustLevel.fromWire(trustLevel)
+    fun feedbackReasonEnum(): FeedbackReason? = FeedbackReason.fromWire(feedbackReason)
+    fun parsedCandidateDiseases(): List<CandidateDisease> =
+        candidateDiseases.mapNotNull { CandidateDisease.fromWire(it) }.take(3)
+    fun parsedRecommendedProducts(): List<RecommendedProduct> =
+        recommendedProducts.mapNotNull { RecommendedProduct.fromWire(it) }.take(5)
 
     fun toCreateMap(uid: String): Map<String, Any> {
-        val safeLat = latitude?.takeIf { !it.isNaN() && !it.isInfinite() && it in -90.0..90.0 }
-        val safeLon = longitude?.takeIf { !it.isNaN() && !it.isInfinite() && it in -180.0..180.0 }
+        val (coarseLat, coarseLon) = LocationPrivacy.coarsenLatLon(latitude, longitude)
         val raw = mutableMapOf<String, Any?>(
             "userId" to uid,
             "cropType" to CropType.fromWire(cropType).wireName,
@@ -180,8 +337,8 @@ data class ScanRecord(
             "farmName" to farmName?.takeIf { it.isNotBlank() }?.take(80),
             "imageBase64" to imageBase64?.takeIf { it.isNotBlank() && it.length <= 160_000 },
             "locationLabel" to locationLabel?.trim()?.takeIf { it.isNotBlank() }?.take(140),
-            "latitude" to safeLat,
-            "longitude" to safeLon,
+            "latitude" to coarseLat,
+            "longitude" to coarseLon,
             "nearbySummary" to nearbySummary?.trim()?.takeIf { it.isNotBlank() }?.take(1000),
             "nearbyAgroPlaces" to nearbyAgroPlaces.map { it.trim() }.filter { it.isNotEmpty() }.take(8)
                 .takeIf { it.isNotEmpty() },
@@ -197,6 +354,18 @@ data class ScanRecord(
             "parentScanId" to parentScanId?.trim()?.takeIf { it.matches(VALID_DOC_ID_REGEX) },
             "lastFollowUpScanId" to lastFollowUpScanId?.trim()?.takeIf { it.matches(VALID_DOC_ID_REGEX) },
             "recoveryProbability" to recoveryProbability?.coerceIn(0L, 100L),
+            "imageIssue" to ImageIssue.fromWire(imageIssue).wireName,
+            "trustLevel" to TrustLevel.fromWire(trustLevel).wireName,
+            "candidateDiseases" to candidateDiseases.map { it.trim().take(300) }
+                .filter { it.isNotEmpty() }
+                .take(3)
+                .takeIf { it.isNotEmpty() },
+            "recommendedProducts" to recommendedProducts.map { it.trim().take(300) }
+                .filter { it.isNotEmpty() }
+                .take(5)
+                .takeIf { it.isNotEmpty() },
+            "feedbackHelpful" to feedbackHelpful,
+            "feedbackReason" to feedbackReasonEnum()?.wireName,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -224,7 +393,11 @@ data class CropDiagnosisResult(
     val immediateActions: List<String>,
     val preventionTips: List<String>,
     val agronomistNote: String,
-    val nearbySolutionsAdvisory: String = ""
+    val nearbySolutionsAdvisory: String = "",
+    val imageIssue: ImageIssue = ImageIssue.NONE,
+    val trustLevel: TrustLevel = TrustLevel.MEDIUM,
+    val candidateDiseases: List<CandidateDisease> = emptyList(),
+    val recommendedProducts: List<RecommendedProduct> = emptyList()
 )
 
 data class BeforeAfterComparisonResult(
@@ -247,7 +420,9 @@ data class TranslatedScanContent(
     val comparisonSummary: String? = null,
     val observedDifferences: List<String> = emptyList(),
     val followUpQuestion: String? = null,
-    val followUpAnswer: String? = null
+    val followUpAnswer: String? = null,
+    val candidateDiseases: List<CandidateDisease> = emptyList(),
+    val recommendedProducts: List<RecommendedProduct> = emptyList()
 )
 
 enum class RepeatRule(val wireName: String) {
@@ -836,6 +1011,8 @@ data class NearbyPlace(
     val longitude: Double,
     val distanceMeters: Int,
     val address: String? = null,
-    val phone: String? = null
+    val phone: String? = null,
+    val isFallbackReference: Boolean = false,
+    val sourceLabel: String? = null
 )
 

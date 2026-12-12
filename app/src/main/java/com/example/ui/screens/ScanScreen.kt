@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,9 +33,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -54,13 +52,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.data.local.NearbyAgroCacheEntity
@@ -68,11 +69,14 @@ import com.example.data.model.CareReminder
 import com.example.data.model.CropType
 import com.example.data.model.CropVarietyCatalog
 import com.example.data.model.FarmRecord
+import com.example.data.model.FeedbackReason
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
 import com.example.data.model.VisualSymptomProfile
+import com.example.data.offline.OfflineCropAnalyzer
 import com.example.data.offline.OfflinePreliminaryReport
 import com.example.data.offline.OfflineSymptomAnswers
+import com.example.data.repository.RemoteConfigRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.DiagnosisDetailContent
@@ -80,15 +84,16 @@ import com.example.ui.components.OfflinePreliminaryCard
 import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.cropIconFor
-import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.AppIcons
+import com.example.ui.theme.actionCardBorder
 import com.example.ui.theme.appCardBorder
-import com.example.ui.theme.appCardElevation
 import com.example.ui.theme.appFilterChipBorder
 import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appOutlinedButtonBorder
 import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
+import com.example.ui.theme.elevatedTonalSurfaceColor
+import com.example.ui.theme.standardTonalSurfaceColor
 import com.example.ui.viewmodel.DiagnosisUiState
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
@@ -117,6 +122,7 @@ fun ScanScreen(
     onRefineOfflineSymptom: (VisualSymptomProfile) -> Unit,
     onAskFollowUp: (ScanRecord, String) -> Unit,
     onResetScan: () -> Unit,
+    modifier: Modifier = Modifier,
     followUpParentScan: ScanRecord? = null,
     allScans: List<ScanRecord> = emptyList(),
     cachedNearbyAgro: NearbyAgroCacheEntity? = null,
@@ -131,23 +137,44 @@ fun ScanScreen(
     allReminders: List<CareReminder> = emptyList(),
     onUpdateReminder: (String, Long, RepeatRule, Int?, String?) -> Unit = { _, _, _, _, _ -> },
     onOpenNearby: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onReauthenticateClick: () -> Unit = {},
+    onSubmitFeedback: (ScanRecord, Boolean, FeedbackReason?) -> Unit = { _, _, _ -> },
+    initialBitmap: Bitmap? = null,
+    blurMin: Double = RemoteConfigRepository.DEFAULT_BLUR_MIN,
+    dailyScanCount: Int = 0,
+    dailyScanSoftCap: Int = RemoteConfigRepository.DEFAULT_DAILY_SCAN_SOFT_CAP
 ) {
     val context = LocalContext.current
     val farms = (farmsState as? UiState.Success)?.data.orEmpty()
     val selectedFarm = farms.firstOrNull { it.id == selectedFarmId }
     val varietyOptions = remember(selectedCrop) { CropVarietyCatalog.optionsFor(selectedCrop) }
 
-    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var capturedBitmap by remember(initialBitmap) { mutableStateOf(initialBitmap) }
+    var photoSharpnessScore by remember(initialBitmap) { mutableStateOf<Double?>(null) }
     var reminderTargetPair by remember { mutableStateOf<Pair<ScanRecord, CareReminder?>?>(null) }
     var offlineReminderQueuedState by remember { mutableStateOf<DiagnosisUiState.OfflineQueued?>(null) }
     var isDecodingPhoto by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var mediaMessage by remember { mutableStateOf<String?>(null) }
-    var showExtraInfo by remember { mutableStateOf(false) }
+    var showOptionalDetails by remember {
+        mutableStateOf(
+            selectedFarmId != null || selectedVariety.isNotBlank() || farmerNotes.isNotBlank()
+        )
+    }
     var lastManualCrop by remember { mutableStateOf(CropType.RICE) }
     val isAutoLens = selectedCrop == CropType.AUTO
     val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(capturedBitmap) {
+        val bmp = capturedBitmap
+        photoSharpnessScore = if (bmp == null) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                OfflineCropAnalyzer.computeSharpnessScore(bmp)
+            }
+        }
+    }
 
     LaunchedEffect(selectedCrop) {
         if (selectedCrop != CropType.AUTO) {
@@ -211,30 +238,84 @@ fun ScanScreen(
     }
 
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("scan_screen"),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
             modifier = Modifier
                 .widthIn(max = 720.dp)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .testTag("scan_list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // 1. Concise Header
             item {
                 Text(
                     text = strings.scanHeaderTitle,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
+            // 1b. Daily Scan Soft-Cap Advisory (Remote Config daily_scan_soft_cap)
+            if (dailyScanSoftCap > 0 && dailyScanCount >= dailyScanSoftCap) {
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("scan_daily_cap_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = String.format(
+                                        strings.scanDailyCapWarningTitleFmt,
+                                        dailyScanCount,
+                                        dailyScanSoftCap
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = strings.scanDailyCapWarningDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Follow-Up Banner (only when doing a tracked recovery scan)
             if (followUpParentScan != null) {
                 item {
                     Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
                         shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("followup_context_banner")
@@ -273,7 +354,9 @@ fun ScanScreen(
                             }
                             TextButton(
                                 onClick = onClearFollowUpParent,
-                                modifier = Modifier.testTag("followup_banner_clear")
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("followup_banner_clear")
                             ) {
                                 Text(strings.followUpBannerClear)
                             }
@@ -282,91 +365,219 @@ fun ScanScreen(
                 }
             }
 
-            // Mode Selector: Auto (AI Lens) vs. Manual Crop Select
+            // 3. Photo-First Hero Capture Card (Right at the top!)
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = appCardBorder(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ScanModeTabButton(
-                                label = strings.scanModeAutoLens,
-                                icon = AppIcons.FocusScan,
-                                selected = isAutoLens,
-                                onClick = { onSelectCrop(CropType.AUTO) },
-                                tag = "scan_mode_auto_lens",
-                                modifier = Modifier.weight(1f)
-                            )
-                            ScanModeTabButton(
-                                label = strings.scanModeSelectCrop,
-                                icon = AppIcons.Leaf,
-                                selected = !isAutoLens,
-                                onClick = {
-                                    onSelectCrop(
-                                        if (selectedCrop == CropType.AUTO) lastManualCrop else selectedCrop
-                                    )
-                                },
-                                tag = "scan_mode_select_crop",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+                val bmp = capturedBitmap
+                val hasReadyResult = diagnosisState is DiagnosisUiState.Success ||
+                    diagnosisState is DiagnosisUiState.OfflineQueued
 
-                    if (isAutoLens) {
-                        if (isOnline) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                shape = RoundedCornerShape(16.dp),
-                                border = appCardBorder(accent = true),
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = elevatedTonalSurfaceColor(),
+                    tonalElevation = 1.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("scan_photo_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = strings.scanPhotoPromptTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        if (isDecodingPhoto) {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("scan_auto_lens_card")
+                                    .height(196.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Sparkles,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
+                                CircularProgressIndicator()
+                            }
+                        } else if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = selectedCrop.label(strings),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(220.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .testTag("scan_photo_preview")
+                            )
+                        } else {
+                            val bracketColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(196.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(
+                                        width = 1.2.dp,
+                                        color = MaterialTheme.colorScheme.outline,
+                                        shape = RoundedCornerShape(18.dp)
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = strings.scanAutoLensCardTitle,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = strings.scanAutoLensCardDesc,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    .testTag("scan_viewfinder_placeholder"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val pad = 16.dp.toPx()
+                                    val len = 24.dp.toPx()
+                                    val stroke = 2.5.dp.toPx()
+                                    val w = size.width
+                                    val h = size.height
+                                    drawLine(bracketColor, Offset(pad, pad), Offset(pad + len, pad), stroke, StrokeCap.Round)
+                                    drawLine(bracketColor, Offset(pad, pad), Offset(pad, pad + len), stroke, StrokeCap.Round)
+                                    drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad - len, pad), stroke, StrokeCap.Round)
+                                    drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad, pad + len), stroke, StrokeCap.Round)
+                                    drawLine(bracketColor, Offset(pad, h - pad), Offset(pad + len, h - pad), stroke, StrokeCap.Round)
+                                    drawLine(bracketColor, Offset(pad, h - pad), Offset(pad, h - pad - len), stroke, StrokeCap.Round)
+                                    drawLine(bracketColor, Offset(w - pad, h - pad), Offset(w - pad - len, h - pad), stroke, StrokeCap.Round)
+                                    drawLine(bracketColor, Offset(w - pad, h - pad), Offset(w - pad, h - pad - len), stroke, StrokeCap.Round)
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(24.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.FocusScan,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(28.dp)
                                         )
                                     }
+                                    Text(
+                                        text = strings.scanPhotoPlaceholder,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
-                        } else {
-                            Surface(
+                        }
+
+                        // Capture Buttons: Take Photo is filled primary ONLY when no photo is loaded yet;
+                        // once a photo is ready, Analyze becomes the single filled CTA.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (bmp == null) {
+                                Button(
+                                    onClick = { launchCamera() },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = appPrimaryButtonColors(),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 54.dp)
+                                        .testTag("scan_take_photo_button")
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Camera,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.scanTakePhoto,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { launchCamera() },
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = appOutlinedButtonColors(),
+                                    border = appOutlinedButtonBorder(),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 52.dp)
+                                        .testTag("scan_take_photo_button")
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Camera,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.scanTakePhoto,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    galleryLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
                                 shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-                                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                                colors = appOutlinedButtonColors(),
+                                border = appOutlinedButtonBorder(),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = if (bmp == null) 54.dp else 52.dp)
+                                    .testTag("scan_pick_gallery_button")
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Gallery,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = strings.scanPickGallery,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (mediaMessage != null) {
+                            Text(
+                                text = mediaMessage.orEmpty(),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+
+                        if (!isOnline) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("scan_auto_lens_offline_card")
+                                    .testTag("scan_offline_notice")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
@@ -376,76 +587,369 @@ fun ScanScreen(
                                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.size(18.dp)
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strings.scanOfflineNotice,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+
+                        val isPhotoBlurry = bmp != null &&
+                            photoSharpnessScore != null &&
+                            (photoSharpnessScore ?: 1.0) < blurMin
+                        if (isPhotoBlurry && !hasReadyResult) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("scan_blur_warning_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.AlertTriangle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            text = strings.scanAutoLensOfflineTitle,
+                                            text = strings.scanBlurWarningTitle,
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
                                         Text(
-                                            text = strings.scanAutoLensOfflineDesc,
+                                            text = strings.scanBlurWarningDesc,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
-                                    }
-                                    TextButton(
-                                        onClick = { onSelectCrop(lastManualCrop) },
-                                        modifier = Modifier.testTag("scan_switch_manual_button")
-                                    ) {
-                                        Text(
-                                            text = strings.scanAutoLensSwitchManualBtn,
-                                            style = MaterialTheme.typography.labelLarge
                                         )
                                     }
                                 }
                             }
                         }
 
-                        VoiceOutlinedTextField(
-                            value = farmerNotes,
-                            onValueChange = onUpdateFarmerNotes,
-                            language = language,
-                            isOnline = isOnline,
-                            strings = strings,
-                            labelText = strings.scanFarmerNotesLabel,
-                            placeholderText = strings.scanFarmerNotesHint,
-                            singleLine = false,
-                            maxLines = 3,
-                            maxLength = 240,
-                            shape = RoundedCornerShape(16.dp),
-                            testTagPrefix = "scan_farmer_notes_input",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("scan_farmer_notes_input")
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = strings.scanStep1Crop,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onBackground
+                        if (bmp != null && !hasReadyResult) {
+                            Button(
+                                onClick = {
+                                    onAnalyzePhoto(
+                                        bmp,
+                                        selectedCrop,
+                                        selectedVariety.takeIf { it.isNotBlank() },
+                                        farmerNotes.takeIf { it.isNotBlank() },
+                                        selectedFarm
+                                    )
+                                },
+                                enabled = diagnosisState !is DiagnosisUiState.Analyzing,
+                                shape = RoundedCornerShape(18.dp),
+                                colors = appPrimaryButtonColors(),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 58.dp)
+                                    .testTag("scan_analyze_button")
+                            ) {
+                                if (diagnosisState is DiagnosisUiState.Analyzing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        strokeWidth = 2.5.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = strings.scanAnalyzingTitle,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = AppIcons.Sparkles,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = when {
+                                            isOnline && isAutoLens -> strings.scanAutoAnalyzeButton
+                                            isOnline -> strings.scanAnalyzeButton
+                                            else -> strings.scanAnalyzeOfflineButton
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Inline Analyzing / Error Feedback (immediately visible below Photo Card)
+            when (diagnosisState) {
+                DiagnosisUiState.Analyzing -> item {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("scan_analyzing_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(26.dp),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = strings.scanAnalyzingTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = strings.scanAnalyzingSubtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+                is DiagnosisUiState.Error -> item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("scan_error_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (diagnosisState.requiresReauth) {
+                                Text(
+                                    text = strings.authSessionExpiredTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = strings.authSessionExpiredDesc,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            } else {
+                                Text(
+                                    text = diagnosisState.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                            val bmp = capturedBitmap
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (diagnosisState.requiresReauth) {
+                                    Button(
+                                        onClick = onReauthenticateClick,
+                                        colors = appPrimaryButtonColors(),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("reauth_action_button")
+                                    ) {
+                                        Text(strings.authReauthenticateBtn)
+                                    }
+                                }
+                                if (bmp != null) {
+                                    if (diagnosisState.requiresReauth) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onAnalyzePhoto(
+                                                    bmp,
+                                                    selectedCrop,
+                                                    selectedVariety.takeIf { it.isNotBlank() },
+                                                    farmerNotes.takeIf { it.isNotBlank() },
+                                                    selectedFarm
+                                                )
+                                            },
+                                            colors = appOutlinedButtonColors(),
+                                            border = appOutlinedButtonBorder(),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("scan_retry_button")
+                                        ) {
+                                            Text(strings.scanRetry)
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                onAnalyzePhoto(
+                                                    bmp,
+                                                    selectedCrop,
+                                                    selectedVariety.takeIf { it.isNotBlank() },
+                                                    farmerNotes.takeIf { it.isNotBlank() },
+                                                    selectedFarm
+                                                )
+                                            },
+                                            colors = appPrimaryButtonColors(),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("scan_retry_button")
+                                        ) {
+                                            Text(strings.scanRetry)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> Unit
+            }
+
+            // 5. Streamlined Crop & Detection Mode Strip (Standard Tonal Surface)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = standardTonalSurfaceColor(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("scan_crop_section")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = actionCardBorder(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ScanModeTabButton(
+                                    label = strings.scanModeAutoLens,
+                                    icon = AppIcons.FocusScan,
+                                    selected = isAutoLens,
+                                    onClick = { onSelectCrop(CropType.AUTO) },
+                                    tag = "scan_mode_auto_lens",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ScanModeTabButton(
+                                    label = strings.scanModeSelectCrop,
+                                    icon = AppIcons.Leaf,
+                                    selected = !isAutoLens,
+                                    onClick = {
+                                        onSelectCrop(
+                                            if (selectedCrop == CropType.AUTO) lastManualCrop else selectedCrop
+                                        )
+                                    },
+                                    tag = "scan_mode_select_crop",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        if (isAutoLens) {
+                            if (isOnline) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("scan_auto_lens_card")
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Sparkles,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = strings.scanAutoLensCardDesc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("scan_auto_lens_offline_card")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.CloudOff,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = strings.scanAutoLensOfflineDesc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = { onSelectCrop(lastManualCrop) },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("scan_switch_manual_button")
+                                        ) {
+                                            Text(
+                                                text = strings.scanAutoLensSwitchManualBtn,
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(CropType.manualCropEntries) { crop ->
                                     val isSelected = crop == selectedCrop
                                     Surface(
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = RoundedCornerShape(16.dp),
                                         color = if (isSelected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.surface,
                                         border = BorderStroke(
-                                            1.2.dp,
+                                            1.dp,
                                             if (isSelected) MaterialTheme.colorScheme.primary
                                             else MaterialTheme.colorScheme.outline
                                         ),
-                                        tonalElevation = 0.dp,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(18.dp))
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(16.dp))
                                             .clickable { onSelectCrop(crop) }
                                             .testTag("scan_crop_${crop.wireName.lowercase()}")
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
@@ -454,11 +958,12 @@ fun ScanScreen(
                                                 contentDescription = null,
                                                 tint = if (isSelected) MaterialTheme.colorScheme.onPrimary
                                                 else MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
+                                                modifier = Modifier.size(18.dp)
                                             )
                                             Text(
                                                 text = crop.label(strings),
-                                                style = MaterialTheme.typography.titleSmall,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
                                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary
                                                 else MaterialTheme.colorScheme.onSurface
                                             )
@@ -468,8 +973,7 @@ fun ScanScreen(
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
                                     imageVector = AppIcons.Info,
@@ -483,67 +987,169 @@ fun ScanScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+                }
+            }
 
-                            // Crop Variety / Auto-detect & Voice-Enabled Additional Info
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 6. Single Collapsible Optional Details Card (Farm + Variety + Farmer Notes)
+            item {
+                val summaryParts = remember(selectedFarm, selectedVariety, farmerNotes) {
+                    listOfNotNull(
+                        selectedFarm?.name?.takeIf { it.isNotBlank() },
+                        selectedVariety.takeIf { it.isNotBlank() },
+                        farmerNotes.takeIf { it.isNotBlank() }?.take(28)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = standardTonalSurfaceColor(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("scan_optional_details_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { showOptionalDetails = !showOptionalDetails }
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                .testTag("scan_optional_details_toggle")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Edit,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
-                                    text = strings.scanVarietyLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = strings.scanOptionalDetailsTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    item {
-                                        val autoSelected = selectedVariety.isBlank()
-                                        FilterChip(
-                                            selected = autoSelected,
-                                            onClick = { onUpdateVariety("") },
-                                            colors = appFilterChipColors(),
-                                            border = appFilterChipBorder(autoSelected),
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = AppIcons.Sparkles,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
+                                Text(
+                                    text = if (summaryParts.isNotEmpty()) {
+                                        summaryParts.joinToString(" • ")
+                                    } else {
+                                        strings.scanOptionalDetailsEmpty
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showOptionalDetails) AppIcons.ChevronUp else AppIcons.ChevronDown,
+                                contentDescription = strings.scanOptionalDetailsTitle,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        AnimatedVisibility(visible = showOptionalDetails) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                            ) {
+                                if (farms.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = strings.scanOptionalFarmLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            item {
+                                                val noFarmSelected = selectedFarmId == null
+                                                FilterChip(
+                                                    selected = noFarmSelected,
+                                                    onClick = { onSelectFarm(null) },
+                                                    colors = appFilterChipColors(),
+                                                    border = appFilterChipBorder(noFarmSelected),
+                                                    label = { Text(strings.scanNoFarmSelected) },
+                                                    modifier = Modifier.testTag("scan_farm_chip_none")
                                                 )
-                                            },
-                                            label = { Text(strings.scanVarietyAutoDetect) },
-                                            modifier = Modifier.testTag("scan_variety_auto_detect")
-                                        )
-                                    }
-                                    items(varietyOptions, key = { it.id }) { option ->
-                                        val label = option.label(language)
-                                        val varSelected = selectedVariety == label
-                                        FilterChip(
-                                            selected = varSelected,
-                                            onClick = {
-                                                onUpdateVariety(if (selectedVariety == label) "" else label)
-                                            },
-                                            colors = appFilterChipColors(),
-                                            border = appFilterChipBorder(varSelected),
-                                            label = { Text(label) },
-                                            modifier = Modifier.testTag("scan_variety_${option.id}")
-                                        )
+                                            }
+                                            items(farms, key = { it.id }) { farm ->
+                                                val farmSelected = selectedFarmId == farm.id
+                                                FilterChip(
+                                                    selected = farmSelected,
+                                                    onClick = { onSelectFarm(farm.id) },
+                                                    colors = appFilterChipColors(),
+                                                    border = appFilterChipBorder(farmSelected),
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = AppIcons.Farms,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    },
+                                                    label = { Text(farm.name) },
+                                                    modifier = Modifier.testTag("scan_farm_chip_${farm.id}")
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 
-                                TextButton(
-                                    onClick = { showExtraInfo = !showExtraInfo },
-                                    modifier = Modifier.testTag("scan_extra_info_toggle")
-                                ) {
-                                    Icon(
-                                        imageVector = if (showExtraInfo) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = strings.scanExtraInfoToggle,
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
-
-                                AnimatedVisibility(visible = showExtraInfo) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (!isAutoLens) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = strings.scanVarietyLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            item {
+                                                val autoSelected = selectedVariety.isBlank()
+                                                FilterChip(
+                                                    selected = autoSelected,
+                                                    onClick = { onUpdateVariety("") },
+                                                    colors = appFilterChipColors(),
+                                                    border = appFilterChipBorder(autoSelected),
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = AppIcons.Sparkles,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    },
+                                                    label = { Text(strings.scanVarietyAutoDetect) },
+                                                    modifier = Modifier.testTag("scan_variety_auto_detect")
+                                                )
+                                            }
+                                            items(varietyOptions, key = { it.id }) { option ->
+                                                val label = option.label(language)
+                                                val varSelected = selectedVariety == label
+                                                FilterChip(
+                                                    selected = varSelected,
+                                                    onClick = {
+                                                        onUpdateVariety(if (selectedVariety == label) "" else label)
+                                                    },
+                                                    colors = appFilterChipColors(),
+                                                    border = appFilterChipBorder(varSelected),
+                                                    label = { Text(label) },
+                                                    modifier = Modifier.testTag("scan_variety_${option.id}")
+                                                )
+                                            }
+                                        }
                                         VoiceOutlinedTextField(
                                             value = selectedVariety,
                                             onValueChange = onUpdateVariety,
@@ -560,66 +1166,25 @@ fun ScanScreen(
                                                 .fillMaxWidth()
                                                 .testTag("scan_custom_variety_input")
                                         )
-                                        VoiceOutlinedTextField(
-                                            value = farmerNotes,
-                                            onValueChange = onUpdateFarmerNotes,
-                                            language = language,
-                                            isOnline = isOnline,
-                                            strings = strings,
-                                            labelText = strings.scanFarmerNotesLabel,
-                                            placeholderText = strings.scanFarmerNotesHint,
-                                            singleLine = false,
-                                            maxLines = 3,
-                                            maxLength = 240,
-                                            shape = RoundedCornerShape(14.dp),
-                                            testTagPrefix = "scan_farmer_notes_input",
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("scan_farmer_notes_input")
-                                        )
                                     }
                                 }
-                            }
-                        }
-                    }
-                }
-            }
 
-            // Step 2: Optional Farm Selector
-            if (farms.isNotEmpty()) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = strings.scanStep2Farm,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item {
-                                val noFarmSelected = selectedFarmId == null
-                                FilterChip(
-                                    selected = noFarmSelected,
-                                    onClick = { onSelectFarm(null) },
-                                    colors = appFilterChipColors(),
-                                    border = appFilterChipBorder(noFarmSelected),
-                                    label = { Text(strings.scanNoFarmSelected) }
-                                )
-                            }
-                            items(farms, key = { it.id }) { farm ->
-                                val farmSelected = selectedFarmId == farm.id
-                                FilterChip(
-                                    selected = farmSelected,
-                                    onClick = { onSelectFarm(farm.id) },
-                                    colors = appFilterChipColors(),
-                                    border = appFilterChipBorder(farmSelected),
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = AppIcons.Farms,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    label = { Text(farm.name) }
+                                VoiceOutlinedTextField(
+                                    value = farmerNotes,
+                                    onValueChange = onUpdateFarmerNotes,
+                                    language = language,
+                                    isOnline = isOnline,
+                                    strings = strings,
+                                    labelText = strings.scanFarmerNotesLabel,
+                                    placeholderText = strings.scanFarmerNotesHint,
+                                    singleLine = false,
+                                    maxLines = 3,
+                                    maxLength = 240,
+                                    shape = RoundedCornerShape(14.dp),
+                                    testTagPrefix = "scan_farmer_notes_input",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("scan_farmer_notes_input")
                                 )
                             }
                         }
@@ -627,327 +1192,8 @@ fun ScanScreen(
                 }
             }
 
-            // Step 3: Photo Frame + Capture Buttons (permission card removed; handled on first login)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = strings.scanStep3Photo,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-
-                    Card(
-                        shape = RoundedCornerShape(26.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = appCardBorder(accent = true),
-                        elevation = appCardElevation(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            val bmp = capturedBitmap
-                            if (isDecodingPhoto) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(225.dp)
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator()
-                                }
-                            } else if (bmp != null) {
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = selectedCrop.label(strings),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(250.dp)
-                                        .clip(RoundedCornerShape(20.dp))
-                                )
-                            } else {
-                                val bracketColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(210.dp)
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                        .border(
-                                            width = 1.4.dp,
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                            shape = RoundedCornerShape(20.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val pad = 18.dp.toPx()
-                                        val len = 26.dp.toPx()
-                                        val stroke = 2.5.dp.toPx()
-                                        val w = size.width
-                                        val h = size.height
-                                        // Top-left bracket
-                                        drawLine(bracketColor, Offset(pad, pad), Offset(pad + len, pad), stroke, StrokeCap.Round)
-                                        drawLine(bracketColor, Offset(pad, pad), Offset(pad, pad + len), stroke, StrokeCap.Round)
-                                        // Top-right bracket
-                                        drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad - len, pad), stroke, StrokeCap.Round)
-                                        drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad, pad + len), stroke, StrokeCap.Round)
-                                        // Bottom-left bracket
-                                        drawLine(bracketColor, Offset(pad, h - pad), Offset(pad + len, h - pad), stroke, StrokeCap.Round)
-                                        drawLine(bracketColor, Offset(pad, h - pad), Offset(pad, h - pad - len), stroke, StrokeCap.Round)
-                                        // Bottom-right bracket
-                                        drawLine(bracketColor, Offset(w - pad, h - pad), Offset(w - pad - len, h - pad), stroke, StrokeCap.Round)
-                                        drawLine(bracketColor, Offset(w - pad, h - pad), Offset(w - pad, h - pad - len), stroke, StrokeCap.Round)
-                                    }
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.padding(28.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(64.dp)
-                                                .clip(RoundedCornerShape(18.dp))
-                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = AppIcons.FocusScan,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(30.dp)
-                                            )
-                                        }
-                                        Text(
-                                            text = strings.scanPhotoPlaceholder,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { launchCamera() },
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = appOutlinedButtonColors(),
-                                    border = appOutlinedButtonBorder(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(58.dp)
-                                        .testTag("scan_take_photo_button")
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Camera,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = strings.scanTakePhoto,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        galleryLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = appOutlinedButtonColors(),
-                                    border = appOutlinedButtonBorder(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(58.dp)
-                                        .testTag("scan_pick_gallery_button")
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Gallery,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = strings.scanPickGallery,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
-                            if (mediaMessage != null) {
-                                Text(
-                                    text = mediaMessage.orEmpty(),
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-
-                            if (!isOnline) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-                                    shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("scan_offline_notice")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = AppIcons.CloudOff,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Text(
-                                            text = strings.scanOfflineNotice,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (bmp != null &&
-                                diagnosisState !is DiagnosisUiState.Success &&
-                                diagnosisState !is DiagnosisUiState.OfflineQueued
-                            ) {
-                                Button(
-                                    onClick = {
-                                        onAnalyzePhoto(
-                                            bmp,
-                                            selectedCrop,
-                                            selectedVariety.takeIf { it.isNotBlank() },
-                                            farmerNotes.takeIf { it.isNotBlank() },
-                                            selectedFarm
-                                        )
-                                    },
-                                    enabled = diagnosisState !is DiagnosisUiState.Analyzing,
-                                    shape = RoundedCornerShape(20.dp),
-                                    colors = appPrimaryButtonColors(),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(62.dp)
-                                        .testTag("scan_analyze_button")
-                                ) {
-                                    if (diagnosisState is DiagnosisUiState.Analyzing) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(22.dp),
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            strokeWidth = 2.5.dp
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = strings.scanAnalyzingTitle,
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = AppIcons.Sparkles,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Text(
-                                            text = when {
-                                                isOnline && isAutoLens -> strings.scanAutoAnalyzeButton
-                                                isOnline -> strings.scanAnalyzeButton
-                                                else -> strings.scanAnalyzeOfflineButton
-                                            },
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Analysis Progress / Error / Results
+            // 7. Results: Offline Rough Check OR Full Grounded Diagnosis
             when (diagnosisState) {
-                DiagnosisUiState.Idle -> Unit
-                DiagnosisUiState.Analyzing -> item {
-                    Card(
-                        shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = appCardBorder(accent = true),
-                        elevation = appCardElevation(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = strings.scanAnalyzingTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = strings.scanAnalyzingSubtitle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-                is DiagnosisUiState.Error -> item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = diagnosisState.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            val bmp = capturedBitmap
-                            if (bmp != null) {
-                                Button(
-                                    onClick = {
-                                        onAnalyzePhoto(
-                                            bmp,
-                                            selectedCrop,
-                                            selectedVariety.takeIf { it.isNotBlank() },
-                                            farmerNotes.takeIf { it.isNotBlank() },
-                                            selectedFarm
-                                        )
-                                    },
-                                    colors = appPrimaryButtonColors(),
-                                    modifier = Modifier.testTag("scan_retry_button")
-                                ) {
-                                    Text(strings.scanRetry)
-                                }
-                            }
-                        }
-                    }
-                }
                 is DiagnosisUiState.OfflineQueued -> {
                     item {
                         OfflinePreliminaryCard(
@@ -977,7 +1223,7 @@ fun ScanScreen(
                             border = appOutlinedButtonBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .heightIn(min = 52.dp)
                                 .testTag("scan_new_button")
                         ) {
                             Icon(
@@ -1000,6 +1246,9 @@ fun ScanScreen(
                                 treatmentStartedAt = remoteMatch.treatmentStartedAt ?: diagnosisState.scan.treatmentStartedAt,
                                 lastFollowUpScanId = remoteMatch.lastFollowUpScanId ?: diagnosisState.scan.lastFollowUpScanId,
                                 recoveryProbability = remoteMatch.recoveryProbability ?: diagnosisState.scan.recoveryProbability,
+                                feedbackHelpful = remoteMatch.feedbackHelpful ?: diagnosisState.scan.feedbackHelpful,
+                                feedbackReason = remoteMatch.feedbackReason ?: diagnosisState.scan.feedbackReason,
+                                feedbackAt = remoteMatch.feedbackAt ?: diagnosisState.scan.feedbackAt,
                                 nearbyAgroPlaces = diagnosisState.scan.nearbyAgroPlaces.ifEmpty { remoteMatch.nearbyAgroPlaces },
                                 locationLabel = diagnosisState.scan.locationLabel ?: remoteMatch.locationLabel
                             )
@@ -1024,7 +1273,15 @@ fun ScanScreen(
                             onReminderBarClick = {
                                 reminderTargetPair = liveScan to liveActiveReminder
                             },
-                            onViewAllNearbyMapClick = onOpenNearby
+                            onViewAllNearbyMapClick = onOpenNearby,
+                            onRetakePhotoClick = {
+                                capturedBitmap = null
+                                onResetScan()
+                            },
+                            onReauthenticateClick = onReauthenticateClick,
+                            onSubmitFeedback = { helpful, reason ->
+                                onSubmitFeedback(liveScan, helpful, reason)
+                            }
                         )
                     }
                     item {
@@ -1038,7 +1295,7 @@ fun ScanScreen(
                             border = appOutlinedButtonBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .heightIn(min = 52.dp)
                                 .testTag("scan_new_button")
                         ) {
                             Icon(
@@ -1051,6 +1308,7 @@ fun ScanScreen(
                         }
                     }
                 }
+                else -> Unit
             }
         }
     }
@@ -1119,23 +1377,23 @@ fun ScanScreen(
 @Composable
 private fun ScanModeTabButton(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
     tag: String,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(15.dp),
+        shape = RoundedCornerShape(13.dp),
         color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        shadowElevation = if (selected) 2.dp else 0.dp,
         modifier = modifier
-            .clip(RoundedCornerShape(15.dp))
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(13.dp))
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1143,15 +1401,16 @@ private fun ScanModeTabButton(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

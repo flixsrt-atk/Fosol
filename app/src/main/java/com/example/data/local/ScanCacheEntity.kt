@@ -3,7 +3,9 @@ package com.example.data.local
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.example.data.model.ImageIssue
 import com.example.data.model.ScanRecord
+import com.example.data.model.TrustLevel
 import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.google.firebase.Timestamp
 import java.util.Date
@@ -41,6 +43,13 @@ data class ScanCacheEntity(
     val parentScanId: String? = null,
     val lastFollowUpScanId: String? = null,
     val recoveryProbability: Long? = null,
+    val imageIssue: String = ImageIssue.NONE.wireName,
+    val trustLevel: String = TrustLevel.MEDIUM.wireName,
+    val candidateDiseasesJson: String = "[]",
+    val recommendedProductsJson: String = "[]",
+    val feedbackHelpful: Boolean? = null,
+    val feedbackReason: String? = null,
+    val feedbackAtEpochMs: Long? = null,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
     val isPendingEnrichment: Boolean = false,
@@ -75,6 +84,13 @@ data class ScanCacheEntity(
         parentScanId = parentScanId,
         lastFollowUpScanId = lastFollowUpScanId,
         recoveryProbability = recoveryProbability,
+        imageIssue = imageIssue,
+        trustLevel = trustLevel,
+        candidateDiseases = DiseaseKnowledgeCatalog.decodeStringArray(candidateDiseasesJson),
+        recommendedProducts = DiseaseKnowledgeCatalog.decodeStringArray(recommendedProductsJson),
+        feedbackHelpful = feedbackHelpful,
+        feedbackReason = feedbackReason,
+        feedbackAt = feedbackAtEpochMs?.let { Timestamp(Date(it)) },
         createdAt = Timestamp(Date(createdAtEpochMs)),
         updatedAt = Timestamp(Date(updatedAtEpochMs))
     )
@@ -116,6 +132,13 @@ fun ScanRecord.toCacheEntity(
         parentScanId = parentScanId,
         lastFollowUpScanId = lastFollowUpScanId,
         recoveryProbability = recoveryProbability,
+        imageIssue = ImageIssue.fromWire(imageIssue).wireName,
+        trustLevel = TrustLevel.fromWire(trustLevel).wireName,
+        candidateDiseasesJson = DiseaseKnowledgeCatalog.encodeStringArray(candidateDiseases),
+        recommendedProductsJson = DiseaseKnowledgeCatalog.encodeStringArray(recommendedProducts),
+        feedbackHelpful = feedbackHelpful,
+        feedbackReason = feedbackReasonEnum()?.wireName,
+        feedbackAtEpochMs = feedbackAt?.toDate()?.time,
         createdAtEpochMs = createdMs,
         updatedAtEpochMs = updatedMs,
         isPendingEnrichment = isPendingEnrichment,

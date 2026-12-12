@@ -5,6 +5,7 @@ import android.app.WallpaperManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,12 +33,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.example.data.repository.AppTextScale
 import com.example.data.repository.AppThemePreference
 import com.example.data.repository.ColorSource
 import com.example.data.repository.ThemeBrightnessMode
+
+val LocalAppTextScale = compositionLocalOf { AppTextScale.NORMAL }
+val LocalReduceMotion = compositionLocalOf { false }
 
 val ReferenceLightColorScheme: ColorScheme = lightColorScheme(
     primary = ForestEmerald,
@@ -98,10 +106,10 @@ val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
     inverseSurface = SageSurfaceVariant,
     inverseOnSurface = InkDark,
     surfaceContainerLowest = DarkCanvas,
-    surfaceContainerLow = Color(0xFF1A241D),
+    surfaceContainerLow = DarkSurfaceLow,
     surfaceContainer = DarkSurfaceVariant,
-    surfaceContainerHigh = Color(0xFF26332A),
-    surfaceContainerHighest = Color(0xFF2D3C32),
+    surfaceContainerHigh = DarkSurfaceHigh,
+    surfaceContainerHighest = DarkSurfaceHighest,
     outline = DarkOutline,
     outlineVariant = DarkOutline,
     error = StatusSevereDarkFg,
@@ -174,13 +182,50 @@ fun appPrimaryButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
     contentColor = MaterialTheme.colorScheme.onPrimary
 )
 
+@Composable
+fun appTonalButtonColors(): ButtonColors = ButtonDefaults.filledTonalButtonColors(
+    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+)
+
+/** Standard surface level: tonal container without borders. */
+@Composable
+fun standardTonalSurfaceColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow
+
+/** Elevated standard surface level (e.g., Today summary): distinct tonal step, no border. */
+@Composable
+fun elevatedTonalSurfaceColor(): Color = MaterialTheme.colorScheme.surfaceContainer
+
+/** Action surface level: outlined border strictly for tappable cards and controls. */
+@Composable
+fun actionCardBorder(): BorderStroke = BorderStroke(
+    width = 1.dp,
+    color = MaterialTheme.colorScheme.outline
+)
+
+@Composable
+fun rememberReduceMotionEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            val scale = Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+            scale <= 0f
+        }.getOrDefault(false)
+    }
+}
+
 fun resolveEffectiveThemePreference(
     saved: AppThemePreference,
     isLoginScreen: Boolean
 ): AppThemePreference = if (isLoginScreen) {
     AppThemePreference(
         colorSource = ColorSource.Botanical,
-        brightnessMode = ThemeBrightnessMode.LIGHT
+        brightnessMode = ThemeBrightnessMode.LIGHT,
+        textScale = saved.textScale
     )
 } else {
     saved
@@ -270,7 +315,21 @@ fun HealthyCroppingTheme(
         }
     }
 
-    CompositionLocalProvider(LocalUseDarkTheme provides useDark) {
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, themePreference.textScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * themePreference.textScale.multiplier
+        )
+    }
+    val reduceMotion = rememberReduceMotionEnabled()
+
+    CompositionLocalProvider(
+        LocalUseDarkTheme provides useDark,
+        LocalAppTextScale provides themePreference.textScale,
+        LocalReduceMotion provides reduceMotion,
+        LocalDensity provides scaledDensity
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,

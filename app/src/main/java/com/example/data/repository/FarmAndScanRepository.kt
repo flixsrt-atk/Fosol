@@ -8,6 +8,7 @@ import com.example.data.local.FarmCacheDao
 import com.example.data.local.ScanCacheDao
 import com.example.data.local.toCacheEntity
 import com.example.data.model.FarmRecord
+import com.example.data.model.FeedbackReason
 import com.example.data.model.ScanRecord
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
@@ -342,6 +343,43 @@ class FarmAndScanRepository(
             awaitOfflineSafe(task, OperationType.UPDATE, docPath)
             runCatching {
                 scanCacheDao?.linkFollowUp(parentScanId, followUpScanId)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitScanFeedback(
+        userId: String,
+        scanId: String,
+        helpful: Boolean,
+        reason: FeedbackReason? = null
+    ): Result<Unit> {
+        val docPath = "users/$userId/scans/$scanId"
+        return try {
+            val uid = requireAuthorizedUser(userId)
+            require(scanId.isNotBlank()) { "Scan ID must not be blank." }
+            val resolvedReason = if (!helpful) reason?.wireName else null
+            val updates = mapOf<String, Any>(
+                "feedbackHelpful" to helpful,
+                "feedbackReason" to (resolvedReason ?: FieldValue.delete()),
+                "feedbackAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val task = db.collection("users").document(uid).collection("scans").document(scanId)
+                .update(updates)
+            awaitOfflineSafe(task, OperationType.UPDATE, docPath)
+            runCatching {
+                scanCacheDao?.saveFeedback(
+                    scanId = scanId,
+                    helpful = helpful,
+                    reason = resolvedReason,
+                    feedbackAtMs = System.currentTimeMillis()
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

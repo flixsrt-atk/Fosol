@@ -3,6 +3,7 @@ package com.example.data.offline
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.core.graphics.get
 import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.HealthStatus
@@ -69,7 +70,9 @@ data class OfflinePreliminaryReport(
     val activeProfile: VisualSymptomProfile,
     val matchedGuides: List<DiseaseGuideEntry>,
     val looksHealthy: Boolean = false,
-    val primaryDiagnosis: OfflineDiagnosisResult? = null
+    val primaryDiagnosis: OfflineDiagnosisResult? = null,
+    val sharpnessScore: Double = 1.0,
+    val isBlurry: Boolean = false
 ) {
     val lowLightWarning: Boolean
         get() = avgBrightnessPct < 24
@@ -94,7 +97,8 @@ class OfflineCropAnalyzer(
         cropVariety: String? = null,
         farmerNotes: String? = null,
         selectedProfile: VisualSymptomProfile? = null,
-        symptomAnswers: OfflineSymptomAnswers = OfflineSymptomAnswers()
+        symptomAnswers: OfflineSymptomAnswers = OfflineSymptomAnswers(),
+        blurMin: Double = 0.25
     ): OfflinePreliminaryReport = withContext(Dispatchers.Default) {
         val width = bitmap.width.coerceAtLeast(1)
         val height = bitmap.height.coerceAtLeast(1)
@@ -117,7 +121,7 @@ class OfflineCropAnalyzer(
         while (y < height) {
             var x = 0
             while (x < width) {
-                val pixel = bitmap.getPixel(x, y)
+                val pixel = bitmap[x, y]
                 Color.colorToHSV(pixel, hsv)
                 val hue = hsv[0]
                 val sat = hsv[1]
@@ -234,6 +238,7 @@ class OfflineCropAnalyzer(
             hasExplicitProfileSelection = selectedProfile != null
         )
 
+        val sharpness = computeSharpnessScore(bitmap)
         OfflinePreliminaryReport(
             cropType = cropType,
             cropVariety = cleanVariety,
@@ -252,7 +257,9 @@ class OfflineCropAnalyzer(
             activeProfile = active,
             matchedGuides = ranked.singlePrimaryGuideList,
             looksHealthy = looksHealthy,
-            primaryDiagnosis = ranked.diagnosisResult
+            primaryDiagnosis = ranked.diagnosisResult,
+            sharpnessScore = sharpness,
+            isBlurry = sharpness < blurMin.coerceIn(0.05, 0.95)
         )
     }
 
@@ -589,5 +596,54 @@ class OfflineCropAnalyzer(
         SymptomAnswer.YES -> if (matchesTrait) yesBoost else 0f
         SymptomAnswer.NO -> if (matchesTrait) noPenalty else 2.5f
         SymptomAnswer.UNSURE -> 0f
+    }
+
+    companion object {
+        /**
+         * Computes a normalized [0.0..1.0] focus/sharpness estimate from downsampled
+         * luminance gradients so pre-scan blur checks can compare against Remote Config's blur_min.
+         */
+        fun computeSharpnessScore(bitmap: Bitmap): Double {
+            val width = bitmap.width
+            val height = bitmap.height
+            if (width < 4 || height < 4) return 0.0
+            val step = max(1, max(width, height) / 64)
+            val cols = ((width - 1) / step) + 1
+            val rows = ((height - 1) / step) + 1
+            if (cols < 2 || rows < 2) return 0.0
+
+            val lums = FloatArray(cols * rows)
+            for (r in 0 until rows) {
+                val py = (r * step).coerceAtMost(height - 1)
+                for (c in 0 until cols) {
+                    val px = (c * step).coerceAtMost(width - 1)
+                    val argb = bitmap[px, py]
+                    val lum = (0.299f * Color.red(argb) +
+                        0.587f * Color.green(argb) +
+                        0.114f * Color.blue(argb)) / 255f
+                    lums[r * cols + c] = lum
+                }
+            }
+
+            var edgeSum = 0.0
+            var edgeCount = 0
+            for (r in 0 until rows) {
+                val rowOffset = r * cols
+                for (c in 0 until cols) {
+                    val center = lums[rowOffset + c]
+                    if (c + 1 < cols) {
+                        edgeSum += abs(lums[rowOffset + c + 1] - center)
+                        edgeCount++
+                    }
+                    if (r + 1 < rows) {
+                        edgeSum += abs(lums[rowOffset + cols + c] - center)
+                        edgeCount++
+                    }
+                }
+            }
+            if (edgeCount == 0) return 0.0
+            val meanEdge = edgeSum / edgeCount
+            return (meanEdge / 0.14).coerceIn(0.0, 1.0)
+        }
     }
 }

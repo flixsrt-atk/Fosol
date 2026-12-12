@@ -8,9 +8,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.analytics.AnalyticsEvents
+import com.example.data.firebase.currentAppCheckMode
 import com.example.data.local.DiseaseGuideDao
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.local.toEntity
+import com.example.data.location.LocationPrivacy
 import com.example.data.location.LocationSnapshot
 import com.example.data.location.NearbyContextReport
 import com.example.data.location.NearbyLocatorService
@@ -19,6 +22,7 @@ import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
+import com.example.data.model.FeedbackReason
 import com.example.data.model.NearbyPlace
 import com.example.data.model.PlaceType
 import com.example.data.model.RepeatRule
@@ -37,7 +41,9 @@ import com.example.data.offline.ProcessSyncLock
 import com.example.data.offline.ScanImageCodec
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
+import com.example.data.repository.LanguageRepository
 import com.example.data.repository.ReminderRepository
+import com.example.data.repository.RemoteConfigRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
 import com.example.notifications.ScanNotificationHelper
@@ -87,14 +93,20 @@ sealed interface DiagnosisUiState {
         val savedLocally: Boolean
     ) : DiagnosisUiState
 
-    data class Error(val message: String) : DiagnosisUiState
+    data class Error(
+        val message: String,
+        val requiresReauth: Boolean = false
+    ) : DiagnosisUiState
 }
 
 sealed interface FollowUpUiState {
     data object Idle : FollowUpUiState
     data class Streaming(val question: String, val answer: String) : FollowUpUiState
     data class Done(val question: String, val answer: String) : FollowUpUiState
-    data class Error(val message: String) : FollowUpUiState
+    data class Error(
+        val message: String,
+        val requiresReauth: Boolean = false
+    ) : FollowUpUiState
 }
 
 data class BeforeAfterUiState(
@@ -108,6 +120,7 @@ data class BeforeAfterUiState(
     val isGeneratingExpected: Boolean = false,
     val isComparingActual: Boolean = false,
     val errorMessage: String? = null,
+    val requiresReauth: Boolean = false,
     val hasRemovedAfter: Boolean = false
 )
 
@@ -122,6 +135,7 @@ data class NearbyPlacesUiState(
     val isLoading: Boolean = false,
     val isApproximateLocation: Boolean = false,
     val fromOfflineCache: Boolean = false,
+    val usingFallbackOffices: Boolean = false,
     val hasLocationPermission: Boolean = false,
     val errorMessage: String? = null
 ) {
@@ -144,10 +158,21 @@ class MainViewModel(
     private val notificationHelper: ScanNotificationHelper? = null,
     private val reminderRepository: ReminderRepository? = null,
     private val diseaseGuideDao: DiseaseGuideDao? = null,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val languageRepository: LanguageRepository? = null,
+    private val remoteConfigRepository: RemoteConfigRepository = RemoteConfigRepository.shared()
 ) : ViewModel() {
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+
+    private val fallbackDailyScanCount = MutableStateFlow(0)
+    val dailyScanCount: StateFlow<Int> =
+        (languageRepository?.dailyScanCountFlow ?: fallbackDailyScanCount)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = 0
+            )
 
     val pendingScans: StateFlow<List<PendingScanItem>> = pendingQueue.observePending(currentUserId)
         .stateIn(
@@ -337,6 +362,10 @@ class MainViewModel(
                 syncSignal.trySend(0L)
             }
             isOnline.collect { online ->
+                AnalyticsEvents.updateDiagnosticKeys(
+                    isOnline = online,
+                    appCheckMode = currentAppCheckMode.label
+                )
                 if (online) {
                     launch(Dispatchers.IO) {
                         runCatching { aiRepository.warmUpAppCheckIfReady() }
@@ -403,12 +432,18 @@ class MainViewModel(
         )
     }
 
-    fun loadNearbyPlaces(language: AppLanguage = _currentLanguage.value, forceRefresh: Boolean = true) {
+    fun loadNearbyPlaces(
+        language: AppLanguage = _currentLanguage.value,
+        forceRefresh: Boolean = true,
+        debounceMs: Long = 0L
+    ) {
         val locator = nearbyLocator ?: return
         refreshLocationPermissionFlag()
         if (!forceRefresh && _nearbyUiState.value.places.isNotEmpty()) return
         nearbySearchJob?.cancel()
         val radiusMeters = (_nearbyUiState.value.radiusKm * 1000).coerceIn(1_000, 25_000)
+        val selectedCategories = _nearbyUiState.value.selectedTypeFilter?.let { setOf(it) }
+            ?: PlaceType.entries.toSet()
         val cachedFallback = cachedNearbyAgro.value
         _nearbyUiState.value = _nearbyUiState.value.copy(
             isLoading = true,
@@ -424,12 +459,17 @@ class MainViewModel(
         )
         nearbySearchJob = viewModelScope.launch {
             try {
+                if (debounceMs > 0L) {
+                    delay(debounceMs)
+                }
                 val farmHint = (farmsState.value as? UiState.Success)?.data?.firstOrNull()?.location
                 val result = locator.searchNearbyPlaces(
                     radiusMeters = radiusMeters,
                     farmLocationHint = farmHint,
                     language = language,
-                    userId = currentUserId
+                    userId = currentUserId,
+                    forceRefresh = forceRefresh,
+                    categories = selectedCategories
                 )
                 val currentSelectedId = _nearbyUiState.value.selectedPlace?.id
                 _nearbyUiState.value = _nearbyUiState.value.copy(
@@ -443,6 +483,7 @@ class MainViewModel(
                     isLoading = false,
                     isApproximateLocation = result.isApproximateLocation,
                     fromOfflineCache = result.fromOfflineCache,
+                    usingFallbackOffices = result.usingFallbackOffices,
                     hasLocationPermission = locator.hasLocationPermission(),
                     errorMessage = null
                 )
@@ -474,13 +515,16 @@ class MainViewModel(
             selectedTypeFilter = nextFilter,
             selectedPlace = keepSelected
         )
+        if (_nearbyUiState.value.places.isEmpty() && nearbyLocator != null) {
+            loadNearbyPlaces(language = _currentLanguage.value, forceRefresh = false, debounceMs = 350L)
+        }
     }
 
     fun setNearbyRadiusKm(radiusKm: Int, language: AppLanguage = _currentLanguage.value) {
         val safeKm = radiusKm.coerceIn(1, 25)
         if (_nearbyUiState.value.radiusKm == safeKm && _nearbyUiState.value.places.isNotEmpty()) return
         _nearbyUiState.value = _nearbyUiState.value.copy(radiusKm = safeKm)
-        loadNearbyPlaces(language = language, forceRefresh = true)
+        loadNearbyPlaces(language = language, forceRefresh = false, debounceMs = 350L)
     }
 
     fun selectNearbyPlace(place: NearbyPlace?) {
@@ -551,6 +595,7 @@ class MainViewModel(
     fun setLanguage(language: AppLanguage) {
         val changed = _currentLanguage.value != language
         _currentLanguage.value = language
+        AnalyticsEvents.updateDiagnosticKeys(languageCode = language.code)
         if (!changed) return
 
         // 1) Immediately translate active ScanScreen diagnosis result if present
@@ -758,6 +803,16 @@ class MainViewModel(
         immediateActions = t.immediateActions.ifEmpty { base.immediateActions },
         preventionTips = t.preventionTips.ifEmpty { base.preventionTips },
         nearbySummary = t.nearbySummary ?: base.nearbySummary,
+        candidateDiseases = if (t.candidateDiseases.isNotEmpty()) {
+            t.candidateDiseases.map { it.toWireString() }
+        } else {
+            base.candidateDiseases
+        },
+        recommendedProducts = if (t.recommendedProducts.isNotEmpty()) {
+            t.recommendedProducts.map { it.toWireString() }
+        } else {
+            base.recommendedProducts
+        },
         languageCode = targetLang.code
     )
 
@@ -813,7 +868,10 @@ class MainViewModel(
         id = other.id.ifBlank { id },
         treatmentStartedAt = other.treatmentStartedAt ?: treatmentStartedAt,
         lastFollowUpScanId = other.lastFollowUpScanId ?: lastFollowUpScanId,
-        recoveryProbability = other.recoveryProbability ?: recoveryProbability
+        recoveryProbability = other.recoveryProbability ?: recoveryProbability,
+        feedbackHelpful = other.feedbackHelpful ?: feedbackHelpful,
+        feedbackReason = other.feedbackReason ?: feedbackReason,
+        feedbackAt = other.feedbackAt ?: feedbackAt
     )
 
     fun refreshNetworkAndSync(language: AppLanguage = _currentLanguage.value) {
@@ -863,6 +921,28 @@ class MainViewModel(
 
     fun clearSyncStatusMessage() {
         _syncStatusMessage.value = null
+    }
+
+    fun onReauthSucceeded(language: AppLanguage = _currentLanguage.value) {
+        val currentDiag = _diagnosisState.value
+        if (currentDiag is DiagnosisUiState.Error && currentDiag.requiresReauth) {
+            _diagnosisState.value = DiagnosisUiState.Idle
+        }
+        val currentFollowUp = _followUpState.value
+        if (currentFollowUp is FollowUpUiState.Error && currentFollowUp.requiresReauth) {
+            _followUpState.value = FollowUpUiState.Idle
+        }
+        val currentBa = _beforeAfterState.value
+        if (currentBa.requiresReauth) {
+            _beforeAfterState.value = currentBa.copy(
+                errorMessage = null,
+                requiresReauth = false
+            )
+        }
+        _syncStatusMessage.value = stringsFor(language).authReauthSuccessMsg
+        if (networkMonitor.refresh()) {
+            syncSignal.trySend(0L)
+        }
     }
 
     fun canScheduleExactAlarms(): Boolean = reminderRepository?.canScheduleExactAlarms() ?: true
@@ -919,7 +999,7 @@ class MainViewModel(
                 !linkedFollowUp?.imageBase64.isNullOrBlank()
             ) {
                 viewModelScope.launch {
-                    val afterBmp = ScanImageCodec.decodeFromBase64Async(linkedFollowUp?.imageBase64)
+                    val afterBmp = ScanImageCodec.decodeFromBase64Async(linkedFollowUp.imageBase64)
                     if (afterBmp != null &&
                         _beforeAfterState.value.activeScanId == scanKey &&
                         !_beforeAfterState.value.hasRemovedAfter &&
@@ -928,8 +1008,8 @@ class MainViewModel(
                         activeActualAfterBitmap = afterBmp
                         _beforeAfterState.value = _beforeAfterState.value.copy(
                             actualAfterImage = afterBmp.asImageBitmap(),
-                            recoveryProbability = (linkedFollowUp?.recoveryProbability ?: scan.recoveryProbability)?.toInt(),
-                            comparisonSummary = linkedFollowUp?.summary?.takeIf { it.isNotBlank() }
+                            recoveryProbability = (linkedFollowUp.recoveryProbability ?: scan.recoveryProbability)?.toInt(),
+                            comparisonSummary = linkedFollowUp.summary.takeIf { it.isNotBlank() }
                         )
                     }
                 }
@@ -1055,7 +1135,8 @@ class MainViewModel(
                         comparisonSummary = cmp.comparisonSummary,
                         observedDifferences = cmp.observedDifferences,
                         isComparingActual = false,
-                        errorMessage = null
+                        errorMessage = null,
+                        requiresReauth = false
                     )
                     if (scan.id.isNotBlank()) {
                         launch(Dispatchers.IO) {
@@ -1091,6 +1172,7 @@ class MainViewModel(
                             val saved = repository.saveScan(currentUserId, followUpRecord).getOrNull()
                             if (saved != null && saved.id.isNotBlank()) {
                                 repository.linkFollowUpScan(currentUserId, scan.id, saved.id)
+                                AnalyticsEvents.logFollowUpAdded()
                             }
                         }
                     }
@@ -1098,7 +1180,8 @@ class MainViewModel(
                 onFailure = { err ->
                     _beforeAfterState.value = _beforeAfterState.value.copy(
                         isComparingActual = false,
-                        errorMessage = err.localizedMessage ?: strings.errorGeneric
+                        errorMessage = err.localizedMessage ?: strings.errorGeneric,
+                        requiresReauth = CropAiRepository.isAuthExpiredError(err)
                     )
                 }
             )
@@ -1118,7 +1201,8 @@ class MainViewModel(
             recoveryProbability = null,
             comparisonSummary = null,
             observedDifferences = emptyList(),
-            errorMessage = null
+            errorMessage = null,
+            requiresReauth = false
         )
     }
 
@@ -1128,6 +1212,7 @@ class MainViewModel(
         viewModelScope.launch {
             repository.markTreatmentStarted(currentUserId, scan.id).fold(
                 onSuccess = {
+                    AnalyticsEvents.logTreatmentStarted()
                     val nowTs = Timestamp.now()
                     val currentDiag = _diagnosisState.value
                     if (currentDiag is DiagnosisUiState.Success && currentDiag.scan.id == scan.id) {
@@ -1145,6 +1230,51 @@ class MainViewModel(
                     _actionError.value = e.localizedMessage ?: strings.errorGeneric
                 }
             )
+        }
+    }
+
+    fun submitScanFeedback(
+        scan: ScanRecord,
+        helpful: Boolean,
+        reason: FeedbackReason? = null,
+        language: AppLanguage = _currentLanguage.value
+    ) {
+        val strings = stringsFor(language)
+        AnalyticsEvents.logFeedbackGiven()
+        val resolvedReason = if (!helpful) reason?.wireName else null
+        val nowTs = Timestamp.now()
+        val currentDiag = _diagnosisState.value
+        if (currentDiag is DiagnosisUiState.Success &&
+            (currentDiag.scan.id == scan.id || (scan.id.isBlank() && scanCacheKey(currentDiag.scan) == scanCacheKey(scan)))
+        ) {
+            _diagnosisState.value = currentDiag.copy(
+                scan = currentDiag.scan.copy(
+                    feedbackHelpful = helpful,
+                    feedbackReason = resolvedReason,
+                    feedbackAt = nowTs
+                )
+            )
+        }
+        val currentHist = _historySelectedScan.value
+        if (currentHist != null &&
+            (currentHist.id == scan.id || (scan.id.isBlank() && scanCacheKey(currentHist) == scanCacheKey(scan)))
+        ) {
+            _historySelectedScan.value = currentHist.copy(
+                feedbackHelpful = helpful,
+                feedbackReason = resolvedReason,
+                feedbackAt = nowTs
+            )
+        }
+        if (scan.id.isBlank()) return
+        viewModelScope.launch {
+            repository.submitScanFeedback(
+                userId = currentUserId,
+                scanId = scan.id,
+                helpful = helpful,
+                reason = reason
+            ).onFailure { e ->
+                _actionError.value = e.localizedMessage ?: strings.errorGeneric
+            }
         }
     }
 
@@ -1168,6 +1298,7 @@ class MainViewModel(
                 note = note
             ).fold(
                 onSuccess = {
+                    AnalyticsEvents.logReminderCreated()
                     _syncStatusMessage.value = strings.reminderScheduledMsg
                     if (!networkMonitor.refresh()) {
                         appContext?.let { OfflineSyncScheduler.enqueueConnectedSync(it) }
@@ -1309,12 +1440,18 @@ class MainViewModel(
         followUpJob?.cancel()
         _followUpState.value = FollowUpUiState.Idle
         _diagnosisState.value = DiagnosisUiState.Analyzing
+        AnalyticsEvents.logScanStarted()
         val strings = stringsFor(language)
         val cleanVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }
         val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
         val activeParentScan = _followUpParentScan.value
 
         analyzeJob = viewModelScope.launch {
+            if (languageRepository != null) {
+                runCatching { languageRepository.incrementDailyScanCount() }
+            } else {
+                fallbackDailyScanCount.value = fallbackDailyScanCount.value + 1
+            }
             try {
                 // Capture quick location snapshot (<=2.5s) & encode JPEG thumbnail concurrently.
                 val (locationSnapshot, encodedImage) = coroutineScope {
@@ -1341,6 +1478,10 @@ class MainViewModel(
                         locationSnapshot = locationSnapshot,
                         language = language,
                         parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() }
+                    )
+                    AnalyticsEvents.logScanCompleted(
+                        trustLevel = "preliminary_offline",
+                        online = false
                     )
                     _followUpParentScan.value = null
                     return@launch
@@ -1394,6 +1535,10 @@ class MainViewModel(
                             .takeIf { it.isNotBlank() }
                         val resolvedOverview = diagnosis.plantOverview.trim().takeIf { it.isNotBlank() }
                         val parentId = activeParentScan?.id?.takeIf { it.isNotBlank() }
+                        val (coarseLat, coarseLon) = LocationPrivacy.coarsenLatLon(
+                            nearbyContext?.latitude,
+                            nearbyContext?.longitude
+                        )
                         val draftScan = ScanRecord(
                             userId = currentUserId,
                             cropType = resolvedCrop.wireName,
@@ -1405,8 +1550,8 @@ class MainViewModel(
                             farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
                             imageBase64 = encodedImage,
                             locationLabel = nearbyContext?.locationLabel,
-                            latitude = nearbyContext?.latitude,
-                            longitude = nearbyContext?.longitude,
+                            latitude = coarseLat,
+                            longitude = coarseLon,
                             nearbySummary = diagnosis.nearbySolutionsAdvisory.takeIf { it.isNotBlank() },
                             nearbyAgroPlaces = nearbyContext?.nearbyAgroPlaces.orEmpty(),
                             diseaseName = diagnosis.diseaseName,
@@ -1419,12 +1564,17 @@ class MainViewModel(
                             symptoms = diagnosis.symptoms,
                             immediateActions = diagnosis.immediateActions,
                             preventionTips = diagnosis.preventionTips,
-                            languageCode = language.code
+                            languageCode = language.code,
+                            imageIssue = diagnosis.imageIssue.wireName,
+                            trustLevel = diagnosis.trustLevel.wireName,
+                            candidateDiseases = diagnosis.candidateDiseases.map { it.toWireString() },
+                            recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() }
                         )
                         val saveResult = repository.saveScan(currentUserId, draftScan)
                         val savedScan = saveResult.getOrNull() ?: draftScan
                         if (saveResult.isSuccess && parentId != null && savedScan.id.isNotBlank()) {
                             repository.linkFollowUpScan(currentUserId, parentId, savedScan.id)
+                            AnalyticsEvents.logFollowUpAdded()
                         }
                         _followUpParentScan.value = null
                         originalScanByKey[scanCacheKey(savedScan)] = savedScan to diagnosis.agronomistNote
@@ -1433,14 +1583,19 @@ class MainViewModel(
                             savedToHistory = saveResult.isSuccess,
                             agronomistNote = diagnosis.agronomistNote
                         )
+                        AnalyticsEvents.logScanCompleted(
+                            trustLevel = diagnosis.trustLevel.wireName,
+                            online = true
+                        )
                         val activeLang = _currentLanguage.value
                         if (activeLang != language) {
                             setLanguage(activeLang)
                         }
                     },
                     onFailure = { error ->
+                        val authExpired = CropAiRepository.isAuthExpiredError(error)
                         val currentlyOnline = networkMonitor.refresh()
-                        if (!currentlyOnline || aiRepository.isLikelyNetworkError(error)) {
+                        if (!authExpired && (!currentlyOnline || aiRepository.isLikelyNetworkError(error))) {
                             handleOfflinePreliminaryCheck(
                                 bitmap = bitmap,
                                 cropType = cropType,
@@ -1451,10 +1606,19 @@ class MainViewModel(
                                 language = language,
                                 parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() }
                             )
+                            AnalyticsEvents.logScanCompleted(
+                                trustLevel = "preliminary_offline",
+                                online = false
+                            )
                             _followUpParentScan.value = null
                         } else {
+                            AnalyticsEvents.logScanFailed(
+                                reason = AnalyticsEvents.categorizeError(error),
+                                throwable = error
+                            )
                             _diagnosisState.value = DiagnosisUiState.Error(
-                                error.localizedMessage ?: strings.errorGeneric
+                                message = error.localizedMessage ?: strings.errorGeneric,
+                                requiresReauth = authExpired
                             )
                         }
                     }
@@ -1463,8 +1627,13 @@ class MainViewModel(
                 throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "Unexpected error during crop photo analysis", e)
+                AnalyticsEvents.logScanFailed(
+                    reason = AnalyticsEvents.categorizeError(e),
+                    throwable = e
+                )
                 _diagnosisState.value = DiagnosisUiState.Error(
-                    e.localizedMessage ?: strings.errorGeneric
+                    message = e.localizedMessage ?: strings.errorGeneric,
+                    requiresReauth = CropAiRepository.isAuthExpiredError(e)
                 )
             }
         }
@@ -1485,7 +1654,8 @@ class MainViewModel(
             bitmap = bitmap,
             cropType = cropType,
             cropVariety = cropVariety,
-            farmerNotes = farmerNotes
+            farmerNotes = farmerNotes,
+            blurMin = remoteConfigRepository.current().blurMin
         )
         val queuedItem = runCatching {
             pendingQueue.enqueue(
@@ -1539,7 +1709,8 @@ class MainViewModel(
                 cropType = suggestedCrop,
                 cropVariety = current.report.cropVariety,
                 farmerNotes = current.report.farmerNotes,
-                symptomAnswers = current.report.symptomAnswers
+                symptomAnswers = current.report.symptomAnswers,
+                blurMin = remoteConfigRepository.current().blurMin
             )
             _diagnosisState.value = current.copy(
                 cropType = suggestedCrop,
@@ -1631,6 +1802,10 @@ class MainViewModel(
                                 .ifBlank { item.cropVariety.orEmpty() }
                                 .takeIf { it.isNotBlank() }
                             val resolvedOverview = diagnosis.plantOverview.trim().takeIf { it.isNotBlank() }
+                            val (coarseLat, coarseLon) = LocationPrivacy.coarsenLatLon(
+                                nearbyContext.latitude,
+                                nearbyContext.longitude
+                            )
                             val draftScan = ScanRecord(
                                 userId = currentUserId,
                                 cropType = resolvedCrop.wireName,
@@ -1642,8 +1817,8 @@ class MainViewModel(
                                 farmName = item.farmName,
                                 imageBase64 = encodedImage,
                                 locationLabel = nearbyContext.locationLabel,
-                                latitude = nearbyContext.latitude,
-                                longitude = nearbyContext.longitude,
+                                latitude = coarseLat,
+                                longitude = coarseLon,
                                 nearbySummary = diagnosis.nearbySolutionsAdvisory.takeIf { it.isNotBlank() },
                                 nearbyAgroPlaces = nearbyContext.nearbyAgroPlaces,
                                 diseaseName = diagnosis.diseaseName,
@@ -1656,7 +1831,11 @@ class MainViewModel(
                                 symptoms = diagnosis.symptoms,
                                 immediateActions = diagnosis.immediateActions,
                                 preventionTips = diagnosis.preventionTips,
-                                languageCode = itemLang.code
+                                languageCode = itemLang.code,
+                                imageIssue = diagnosis.imageIssue.wireName,
+                                trustLevel = diagnosis.trustLevel.wireName,
+                                candidateDiseases = diagnosis.candidateDiseases.map { it.toWireString() },
+                                recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() }
                             )
                             val saveResult = repository.saveScan(currentUserId, draftScan)
                             if (saveResult.isSuccess) {
@@ -1777,7 +1956,8 @@ class MainViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Follow-up stream failed", e)
                 _followUpState.value = FollowUpUiState.Error(
-                    e.localizedMessage ?: stringsFor(language).errorGeneric
+                    message = e.localizedMessage ?: stringsFor(language).errorGeneric,
+                    requiresReauth = CropAiRepository.isAuthExpiredError(e)
                 )
             }
         }

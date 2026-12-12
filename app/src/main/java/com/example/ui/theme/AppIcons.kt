@@ -944,4 +944,68 @@ object AppIcons {
             }
         }
     }
+
+    val Share: ImageVector by lazy {
+        linearIcon("Share") { s ->
+            strokePath(s) {
+                moveTo(18f, 3f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 8f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 3f)
+                moveTo(6f, 9.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 6f, 14.5f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 6f, 9.5f)
+                moveTo(18f, 16f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 21f)
+                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 16f)
+            }
+            strokePath(s) {
+                moveTo(8.2f, 10.7f); lineTo(15.8f, 6.8f)
+                moveTo(8.2f, 13.3f); lineTo(15.8f, 17.2f)
+            }
+        }
+    }
+
+    val ThumbUp: ImageVector by lazy {
+        linearIcon("ThumbUp") { s ->
+            strokePath(s) {
+                moveTo(7f, 10.5f); verticalLineTo(20.5f)
+                moveTo(15f, 5.5f)
+                lineTo(11f, 10.5f)
+                horizontalLineTo(4f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 2.5f, 12f)
+                verticalLineTo(19f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 4f, 20.5f)
+                horizontalLineTo(16.8f)
+                arcTo(2f, 2f, 0f, false, false, 18.8f, 18.8f)
+                lineTo(20.1f, 12.2f)
+                arcTo(1.8f, 1.8f, 0f, false, false, 18.3f, 10f)
+                horizontalLineTo(14.5f)
+                verticalLineTo(6.2f)
+                arcTo(2.2f, 2.2f, 0f, false, false, 12.3f, 4f)
+                lineTo(15f, 5.5f)
+            }
+        }
+    }
+
+    val ThumbDown: ImageVector by lazy {
+        linearIcon("ThumbDown") { s ->
+            strokePath(s) {
+                moveTo(17f, 13.5f); verticalLineTo(3.5f)
+                moveTo(9f, 18.5f)
+                lineTo(13f, 13.5f)
+                horizontalLineTo(20f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 21.5f, 12f)
+                verticalLineTo(5f)
+                arcTo(1.5f, 1.5f, 0f, false, false, 20f, 3.5f)
+                horizontalLineTo(7.2f)
+                arcTo(2f, 2f, 0f, false, false, 5.2f, 5.2f)
+                lineTo(3.9f, 11.8f)
+                arcTo(1.8f, 1.8f, 0f, false, false, 5.7f, 14f)
+                horizontalLineTo(9.5f)
+                verticalLineTo(17.8f)
+                arcTo(2.2f, 2.2f, 0f, false, false, 11.7f, 20f)
+                lineTo(9f, 18.5f)
+            }
+        }
+    }
 }

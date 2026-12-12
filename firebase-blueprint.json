@@ -169,6 +169,38 @@
           "type": "integer",
           "description": "Optional AI-assessed plant recovery probability percentage (0 to 100)."
         },
+        "imageIssue": {
+          "type": "string",
+          "enum": ["NONE", "TOO_BLURRY", "BLURRY", "TOO_DARK", "TOO_FAR", "NOT_A_PLANT", "GLARE"],
+          "description": "Photo quality triage flag detected before/during diagnosis."
+        },
+        "trustLevel": {
+          "type": "string",
+          "enum": ["HIGH", "MEDIUM", "LOW", "RETAKE_REQUIRED", "PRELIMINARY"],
+          "description": "Diagnosis confidence/trust tier computed by DiagnosisTrustEvaluator."
+        },
+        "candidateDiseases": {
+          "type": "array",
+          "description": "Optional differential candidate disease entries (up to 3 encoded strings)."
+        },
+        "recommendedProducts": {
+          "type": "array",
+          "description": "Optional whitelisted approved input guide entries matched locally (up to 5 encoded strings)."
+        },
+        "feedbackHelpful": {
+          "type": "boolean",
+          "description": "Optional quick helpfulness rating submitted by the farmer."
+        },
+        "feedbackReason": {
+          "type": "string",
+          "enum": ["WRONG_CROP", "WRONG_DISEASE", "UNCLEAR_STEPS"],
+          "description": "Optional reason when feedbackHelpful is false."
+        },
+        "feedbackAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp when helpfulness feedback was recorded."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

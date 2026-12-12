@@ -95,6 +95,7 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.actionCardBorder
 import com.example.ui.theme.appAssistChipColors
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appCardElevation
@@ -103,6 +104,7 @@ import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appOutlinedButtonBorder
 import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
+import com.example.ui.theme.standardTonalSurfaceColor
 import com.example.ui.theme.statusHealthyColors
 import com.example.ui.theme.statusMildColors
 import com.example.ui.theme.statusSevereColors
@@ -125,70 +127,128 @@ fun DiagnosisQuickActionsRow(
     language: AppLanguage,
     onSetReminderClick: (() -> Unit)?,
     onMarkTreatmentStarted: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onShareClick: (() -> Unit)? = null
 ) {
-    if (onSetReminderClick == null && onMarkTreatmentStarted == null && scan.treatmentStartedAt == null) {
+    val markTreatment = onMarkTreatmentStarted.takeIf { scan.treatmentStartedAt == null && scan.id.isNotBlank() }
+    val showMarkTreated = markTreatment != null
+    if (onSetReminderClick == null && !showMarkTreated && scan.treatmentStartedAt == null && onShareClick == null) {
         return
     }
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (onSetReminderClick != null) {
-                Button(
-                    onClick = onSetReminderClick,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = appPrimaryButtonColors(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 50.dp)
-                        .testTag("set_care_reminder_button")
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Bell,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = strings.actionSetCareReminder,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+        val hasTwoPrimaryActions = onSetReminderClick != null && showMarkTreated
+        if (onSetReminderClick != null || showMarkTreated || (onShareClick != null && !hasTwoPrimaryActions)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (onSetReminderClick != null) {
+                    Button(
+                        onClick = onSetReminderClick,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = appPrimaryButtonColors(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp)
+                            .testTag("set_care_reminder_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Bell,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.actionSetCareReminder,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (markTreatment != null) {
+                    OutlinedButton(
+                        onClick = markTreatment,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp)
+                            .testTag("mark_treated_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.actionMarkTreated,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (onShareClick != null) {
+                    OutlinedButton(
+                        onClick = onShareClick,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp)
+                            .testTag("diagnosis_share_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Share,
+                            contentDescription = strings.actionShareDiagnosis,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = strings.actionShareDiagnosis,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
+        }
 
-            if (scan.treatmentStartedAt == null && onMarkTreatmentStarted != null && scan.id.isNotBlank()) {
-                OutlinedButton(
-                    onClick = onMarkTreatmentStarted,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = appOutlinedButtonColors(),
-                    border = appOutlinedButtonBorder(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 50.dp)
-                        .testTag("mark_treated_button")
-                ) {
-                    Icon(
-                        imageVector = AppIcons.CheckCircle,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = strings.actionMarkTreated,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+        if (hasTwoPrimaryActions && onShareClick != null) {
+            OutlinedButton(
+                onClick = onShareClick,
+                shape = RoundedCornerShape(16.dp),
+                colors = appOutlinedButtonColors(),
+                border = appOutlinedButtonBorder(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("diagnosis_share_button")
+            ) {
+                Icon(
+                    imageVector = AppIcons.Share,
+                    contentDescription = strings.actionShareDiagnosis,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.actionShareDiagnosis,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -236,13 +296,14 @@ private enum class BeforeAfterMode {
 fun BeforeAfterRecoveryCard(
     scan: ScanRecord,
     followUpScan: ScanRecord?,
-    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
     strings: UiStrings,
+    modifier: Modifier = Modifier,
+    beforeAfterState: BeforeAfterUiState = BeforeAfterUiState(),
     onSelectAfterPhotoUri: ((Uri) -> Unit)? = null,
     onRemoveAfterPhoto: (() -> Unit)? = null,
     onTakeFollowUpScan: (() -> Unit)? = null,
     onOpenFollowUpScan: ((ScanRecord) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onReauthenticateClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -666,12 +727,31 @@ fun BeforeAfterRecoveryCard(
                             .fillMaxWidth()
                             .testTag("before_after_error_banner")
                     ) {
-                        Text(
-                            text = activeError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (beforeAfterState.requiresReauth) {
+                                    strings.authSessionExpiredDesc
+                                } else {
+                                    activeError
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            if (beforeAfterState.requiresReauth && onReauthenticateClick != null) {
+                                Button(
+                                    onClick = onReauthenticateClick,
+                                    colors = appPrimaryButtonColors(),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("before_after_reauth_button")
+                                ) {
+                                    Text(strings.authReauthenticateBtn)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1525,6 +1605,31 @@ private fun applyDaysOffsetPreservingOrBumpingTime(currentTriggerMs: Long, daysF
     return nowMs + 30 * 60_000L
 }
 
+private enum class HomeReminderBucket {
+    TODAY,
+    TOMORROW,
+    LATER
+}
+
+private fun classifyReminderBucket(triggerAtEpochMs: Long, nowMs: Long): HomeReminderBucket {
+    val endOfToday = Calendar.getInstance().apply {
+        timeInMillis = nowMs
+        set(Calendar.HOUR_OF_DAY, 23)
+        set(Calendar.MINUTE, 59)
+        set(Calendar.SECOND, 59)
+        set(Calendar.MILLISECOND, 999)
+    }.timeInMillis
+    val endOfTomorrow = Calendar.getInstance().apply {
+        timeInMillis = endOfToday
+        add(Calendar.DAY_OF_YEAR, 1)
+    }.timeInMillis
+    return when {
+        triggerAtEpochMs <= endOfToday -> HomeReminderBucket.TODAY
+        triggerAtEpochMs <= endOfTomorrow -> HomeReminderBucket.TOMORROW
+        else -> HomeReminderBucket.LATER
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeCareRemindersCard(
@@ -1532,14 +1637,14 @@ fun HomeCareRemindersCard(
     canScheduleExactAlarms: Boolean,
     strings: UiStrings,
     language: AppLanguage,
+    modifier: Modifier = Modifier,
     onDone: (String) -> Unit = {},
     onSnooze: (String) -> Unit = {},
     onDelete: (String) -> Unit = {},
     onOpenScan: (String) -> Unit = {},
     onRequestExactAlarmPermission: () -> Unit = {},
     onAddReminderClick: () -> Unit = {},
-    onOpenReminderHub: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onOpenReminderHub: () -> Unit = {}
 ) {
     val nowMs = remember(reminders) { System.currentTimeMillis() }
     val activeUpcoming = remember(reminders) {
@@ -1547,13 +1652,15 @@ fun HomeCareRemindersCard(
             .filter { it.statusEnum() != ReminderStatus.DONE }
             .sortedBy { it.triggerAtEpochMs }
     }
+    val grouped = remember(activeUpcoming, nowMs) {
+        activeUpcoming.groupBy { classifyReminderBucket(it.triggerAtEpochMs, nowMs) }
+    }
     val mildColors = statusMildColors()
 
-    Card(
+    // Standard surface level: tonal container, no outer border
+    Surface(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = appCardBorder(),
-        elevation = appCardElevation(),
+        color = standardTonalSurfaceColor(),
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_care_reminders_card")
@@ -1581,19 +1688,29 @@ fun HomeCareRemindersCard(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                Text(
-                    text = strings.homeRemindersTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.homeRemindersTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (activeUpcoming.isEmpty()) {
+                        Text(
+                            text = strings.homeRemindersCompactEmpty,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 OutlinedButton(
                     onClick = onAddReminderClick,
                     shape = RoundedCornerShape(12.dp),
                     colors = appOutlinedButtonColors(),
-                    border = appOutlinedButtonBorder(),
+                    border = actionCardBorder(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -1618,7 +1735,6 @@ fun HomeCareRemindersCard(
                 Surface(
                     color = mildColors.container,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, mildColors.content.copy(alpha = 0.25f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1638,7 +1754,7 @@ fun HomeCareRemindersCard(
                             onClick = onRequestExactAlarmPermission,
                             shape = RoundedCornerShape(12.dp),
                             colors = appOutlinedButtonColors(),
-                            border = appOutlinedButtonBorder(),
+                            border = actionCardBorder(),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("enable_exact_alarm_button")
@@ -1652,39 +1768,34 @@ fun HomeCareRemindersCard(
                 }
             }
 
-            if (activeUpcoming.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = appCardBorder(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = strings.homeRemindersEmptyTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = strings.homeRemindersEmptyDesc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            if (activeUpcoming.isNotEmpty()) {
+                val orderedBuckets = listOf(
+                    HomeReminderBucket.TODAY to (strings.homeRemindersGroupToday to "home_reminders_group_today"),
+                    HomeReminderBucket.TOMORROW to (strings.homeRemindersGroupTomorrow to "home_reminders_group_tomorrow"),
+                    HomeReminderBucket.LATER to (strings.homeRemindersGroupLater to "home_reminders_group_later")
+                )
+                orderedBuckets.forEach { (bucket, labelAndTag) ->
+                    val bucketItems = grouped[bucket].orEmpty()
+                    if (bucketItems.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = labelAndTag.first,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag(labelAndTag.second)
+                            )
+                            bucketItems.forEach { reminder ->
+                                HomeCareReminderRow(
+                                    reminder = reminder,
+                                    isDueNow = reminder.triggerAtEpochMs <= nowMs,
+                                    strings = strings,
+                                    language = language,
+                                    onOpenReminderHub = onOpenReminderHub
+                                )
+                            }
+                        }
                     }
-                }
-            } else {
-                activeUpcoming.forEach { reminder ->
-                    HomeCareReminderRow(
-                        reminder = reminder,
-                        isDueNow = reminder.triggerAtEpochMs <= nowMs,
-                        strings = strings,
-                        language = language,
-                        onOpenReminderHub = onOpenReminderHub
-                    )
                 }
             }
         }
@@ -1716,23 +1827,24 @@ private fun HomeCareReminderRow(
         formatRelativeDateTime(reminder.triggerAtEpochMs, strings, language)
     }
 
+    // Action surface level: outlined strictly because the row is tappable
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = appCardBorder(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = actionCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onOpenReminderHub)
             .testTag("reminder_row_${reminder.id}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val bmp = thumbBitmap
             if (bmp != null) {
@@ -1741,14 +1853,14 @@ private fun HomeCareReminderRow(
                     contentDescription = reminder.cropDisplayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1756,63 +1868,56 @@ private fun HomeCareReminderRow(
                         imageVector = AppIcons.Bell,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = "${reminder.cropDisplayName} • ${reminder.diseaseName}",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = timeText,
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlusJakartaFontFamily),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
                         color = if (isDueNow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-                if (repeatRule != RepeatRule.ONCE || isDueNow || isSnoozed) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (repeatRule != RepeatRule.ONCE) {
-                            ReminderBadgePill(
-                                text = repeatRule.label(strings, reminder.customIntervalDays?.toInt()),
-                                bg = MaterialTheme.colorScheme.primaryContainer,
-                                fg = MaterialTheme.colorScheme.onPrimaryContainer,
-                                icon = AppIcons.Repeat
-                            )
-                        }
-                        if (isDueNow) {
-                            val severeColors = statusSevereColors()
-                            ReminderBadgePill(
-                                text = strings.reminderDueNowBadge,
-                                bg = severeColors.container,
-                                fg = severeColors.content
-                            )
-                        } else if (isSnoozed) {
-                            val mildColors = statusMildColors()
-                            ReminderBadgePill(
-                                text = strings.reminderSnoozedBadge,
-                                bg = mildColors.container,
-                                fg = mildColors.content
-                            )
-                        }
+                    if (repeatRule != RepeatRule.ONCE) {
+                        ReminderBadgePill(
+                            text = repeatRule.label(strings, reminder.customIntervalDays?.toInt()),
+                            bg = MaterialTheme.colorScheme.primaryContainer,
+                            fg = MaterialTheme.colorScheme.onPrimaryContainer,
+                            icon = AppIcons.Repeat
+                        )
+                    }
+                    if (isDueNow) {
+                        val severeColors = statusSevereColors()
+                        ReminderBadgePill(
+                            text = strings.reminderDueNowBadge,
+                            bg = severeColors.container,
+                            fg = severeColors.content
+                        )
+                    } else if (isSnoozed) {
+                        val mildColors = statusMildColors()
+                        ReminderBadgePill(
+                            text = strings.reminderSnoozedBadge,
+                            bg = mildColors.container,
+                            fg = mildColors.content
+                        )
                     }
                 }
             }

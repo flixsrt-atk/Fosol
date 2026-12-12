@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import androidx.core.graphics.scale
 import com.example.data.model.CropType
 import com.example.i18n.AppLanguage
 import kotlinx.coroutines.CoroutineScope
@@ -239,7 +240,7 @@ class PendingScanQueue(context: Context) {
         val ratio = minOf(maxDim.toFloat() / width, maxDim.toFloat() / height)
         val targetW = (width * ratio).toInt().coerceAtLeast(1)
         val targetH = (height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        return source.scale(targetW, targetH)
     }
 
     private companion object {

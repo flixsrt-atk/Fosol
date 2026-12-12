@@ -9,6 +9,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.i18n.AppLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.Calendar
 
 private val Context.languageDataStore by preferencesDataStore(name = "healthycropping_prefs")
 
@@ -70,9 +71,24 @@ sealed interface ColorSource {
     }
 }
 
+enum class AppTextScale(
+    val wireName: String,
+    val multiplier: Float
+) {
+    NORMAL("normal", 1.0f),
+    LARGE("large", 1.2f),
+    EXTRA_LARGE("extra_large", 1.4f);
+
+    companion object {
+        fun fromWireName(value: String?): AppTextScale =
+            entries.firstOrNull { it.wireName == value } ?: NORMAL
+    }
+}
+
 data class AppThemePreference(
     val colorSource: ColorSource = ColorSource.Botanical,
-    val brightnessMode: ThemeBrightnessMode = ThemeBrightnessMode.FOLLOW_SYSTEM
+    val brightnessMode: ThemeBrightnessMode = ThemeBrightnessMode.FOLLOW_SYSTEM,
+    val textScale: AppTextScale = AppTextScale.NORMAL
 )
 
 class LanguageRepository(private val context: Context) {
@@ -82,6 +98,9 @@ class LanguageRepository(private val context: Context) {
     private val legacyThemeModeKey = stringPreferencesKey("theme_color_mode_v1")
     private val legacyThemeCustomSeedKey = intPreferencesKey("theme_custom_seed_argb_v1")
     private val themeBrightnessKey = stringPreferencesKey("theme_brightness_mode_v1")
+    private val appTextScaleKey = stringPreferencesKey("app_text_scale_v1")
+    private val dailyScanDayKey = intPreferencesKey("daily_scan_day_v1")
+    private val dailyScanCountKey = intPreferencesKey("daily_scan_count_v1")
 
     val languageFlow: Flow<AppLanguage> = context.languageDataStore.data.map { prefs ->
         AppLanguage.fromCode(prefs[languageKey])
@@ -96,8 +115,15 @@ class LanguageRepository(private val context: Context) {
         val legacySeed = prefs[legacyThemeCustomSeedKey]
         AppThemePreference(
             colorSource = ColorSource.deserialize(rawSource, legacySeed),
-            brightnessMode = ThemeBrightnessMode.fromWireName(prefs[themeBrightnessKey])
+            brightnessMode = ThemeBrightnessMode.fromWireName(prefs[themeBrightnessKey]),
+            textScale = AppTextScale.fromWireName(prefs[appTextScaleKey])
         )
+    }
+
+    val dailyScanCountFlow: Flow<Int> = context.languageDataStore.data.map { prefs ->
+        val today = currentCalendarDayKey()
+        val storedDay = prefs[dailyScanDayKey]
+        if (storedDay == today) (prefs[dailyScanCountKey] ?: 0).coerceAtLeast(0) else 0
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -116,8 +142,30 @@ class LanguageRepository(private val context: Context) {
         context.languageDataStore.edit { prefs ->
             prefs[themeColorSourceKey] = ColorSource.serialize(preference.colorSource)
             prefs[themeBrightnessKey] = preference.brightnessMode.wireName
+            prefs[appTextScaleKey] = preference.textScale.wireName
             prefs.remove(legacyThemeModeKey)
             prefs.remove(legacyThemeCustomSeedKey)
         }
+    }
+
+    suspend fun incrementDailyScanCount(): Int {
+        val today = currentCalendarDayKey()
+        var updatedCount = 1
+        context.languageDataStore.edit { prefs ->
+            val current = if (prefs[dailyScanDayKey] == today) {
+                (prefs[dailyScanCountKey] ?: 0).coerceAtLeast(0)
+            } else {
+                0
+            }
+            updatedCount = current + 1
+            prefs[dailyScanDayKey] = today
+            prefs[dailyScanCountKey] = updatedCount
+        }
+        return updatedCount
+    }
+
+    private fun currentCalendarDayKey(): Int {
+        val cal = Calendar.getInstance()
+        return cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
     }
 }

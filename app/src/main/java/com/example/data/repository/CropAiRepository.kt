@@ -2,26 +2,57 @@ package com.example.data.repository
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Base64
 import android.util.Log
+import androidx.core.graphics.scale
 import com.example.data.firebase.AppCheckTokenStatus
 import com.example.data.firebase.currentAppCheckMode
 import com.example.data.firebase.ensureValidAppCheckToken
 import com.example.data.firebase.warmUpAppCheck
+import com.example.data.location.LocationPrivacy
 import com.example.data.location.NearbyContextReport
 import com.example.data.model.BeforeAfterComparisonResult
+import com.example.data.model.CandidateDisease
 import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
 import com.example.data.model.HealthStatus
+import com.example.data.model.ImageIssue
+import com.example.data.model.RecommendedProduct
 import com.example.data.model.ScanRecord
 import com.example.data.model.TranslatedScanContent
+import com.example.data.offline.AiProductRecommendationInput
+import com.example.data.offline.ApprovedProductCatalog
+import com.example.data.offline.DiagnosisTrustEvaluator
+import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.i18n.AppLanguage
 import com.google.firebase.Firebase
+import com.google.firebase.ai.FirebaseAI
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.TemplateGenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.APINotConfiguredException
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ContentBlockedException
+import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.InvalidAPIKeyException
+import com.google.firebase.ai.type.PermissionMissingException
+import com.google.firebase.ai.type.PromptBlockedException
+import com.google.firebase.ai.type.PublicPreviewAPI
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.SerializationException
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ServiceDisabledException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.UnsupportedUserLocationException
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -29,26 +60,281 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "CropAiRepository"
-private const val PRIMARY_MODEL_NAME = "gemini-3.8-flash"
-private const val FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
-private const val PRIMARY_TIMEOUT_MS = 18_000L
-private const val FALLBACK_TIMEOUT_MS = 28_000L
-private const val CHAT_TIMEOUT_MS = 25_000L
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val CHAT_PRIMARY_TIMEOUT_MS = 25_000L
+private const val CHAT_FALLBACK_TIMEOUT_MS = 35_000L
+private const val TRANSLATION_PRIMARY_TIMEOUT_MS = 15_000L
+private const val TRANSLATION_FALLBACK_TIMEOUT_MS = 22_000L
 private const val PRIMARY_COOLDOWN_MS = 120_000L
 
-class CropAiRepository(
-    private val appContext: Context? = null
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|500|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val AUTH_HTTP_STATUS_REGEX = Regex("\\b401\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+    "try again later"
+)
+
+class AuthExpiredException(
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause)
+
+internal enum class StructuredTaskType {
+    DIAGNOSIS,
+    COMPARISON,
+    TRANSLATION
+}
+
+internal interface AiExecutionClient {
+    suspend fun generateDirectJson(
+        modelName: String,
+        thinkingLevel: ThinkingLevel,
+        task: StructuredTaskType,
+        prompt: Content
+    ): String
+
+    fun generateDirectStream(
+        modelName: String,
+        thinkingLevel: ThinkingLevel,
+        prompt: String
+    ): Flow<String>
+
+    suspend fun generateTemplateText(
+        templateId: String,
+        inputs: Map<String, Any>
+    ): String
+
+    fun generateTemplateStream(
+        templateId: String,
+        inputs: Map<String, Any>
+    ): Flow<String>
+}
+
+private data class ModelCacheKey(
+    val modelName: String,
+    val thinkingLevel: ThinkingLevel,
+    val task: StructuredTaskType?
+)
+
+internal fun sanitizePromptInput(raw: String?, maxLength: Int): String {
+    if (raw.isNullOrBlank() || maxLength <= 0) return ""
+    val cleaned = buildString(raw.length) {
+        for (ch in raw) {
+            when {
+                ch == '\n' || ch == '\r' || ch == '\t' -> append(' ')
+                ch.isISOControl() -> Unit
+                ch == '"' -> append('\'')
+                else -> append(ch)
+            }
+        }
+    }
+    return cleaned
+        .replace("{{", "(")
+        .replace("}}", ")")
+        .replace("<|", "<")
+        .replace("|>", ">")
+        .replace("---", "-")
+        .replace(Regex("\\s{2,}"), " ")
+        .trim()
+        .take(maxLength)
+}
+
+internal fun safeThinkingLevelForModel(modelName: String, desired: ThinkingLevel): ThinkingLevel {
+    val lower = modelName.trim().lowercase()
+    return when {
+        lower.contains("flash-lite") -> desired
+        lower.contains("nano-banana") -> if (desired == ThinkingLevel.LOW) ThinkingLevel.MINIMAL else desired
+        else -> if (desired == ThinkingLevel.MINIMAL) ThinkingLevel.LOW else desired
+    }
+}
+
+@OptIn(PublicPreviewAPI::class)
+private class FirebaseAiExecutionClient(
+    private val diagnosisSchema: Schema,
+    private val comparisonSchema: Schema,
+    private val translationSchema: Schema
+) : AiExecutionClient {
+
+    private val firebaseAi: FirebaseAI by lazy {
+        Firebase.ai(
+            backend = GenerativeBackend.googleAI(),
+            useLimitedUseAppCheckTokens = true
+        )
+    }
+
+    private val templateModel: TemplateGenerativeModel by lazy {
+        firebaseAi.templateGenerativeModel()
+    }
+
+    private val cachedModels = ConcurrentHashMap<ModelCacheKey, GenerativeModel>()
+
+    private fun getOrCreateStructuredModel(
+        modelName: String,
+        thinkingLevel: ThinkingLevel,
+        task: StructuredTaskType
+    ): GenerativeModel {
+        val safeLevel = safeThinkingLevelForModel(modelName, thinkingLevel)
+        val key = ModelCacheKey(modelName, safeLevel, task)
+        return cachedModels.getOrPut(key) {
+            val schema = when (task) {
+                StructuredTaskType.DIAGNOSIS -> diagnosisSchema
+                StructuredTaskType.COMPARISON -> comparisonSchema
+                StructuredTaskType.TRANSLATION -> translationSchema
+            }
+            val temp = if (task == StructuredTaskType.TRANSLATION) 0.1f else 0.2f
+            firebaseAi.generativeModel(
+                modelName = modelName,
+                generationConfig = generationConfig {
+                    responseMimeType = "application/json"
+                    responseSchema = schema
+                    temperature = temp
+                    maxOutputTokens = 4096
+                    thinkingConfig = thinkingConfig {
+                        this.thinkingLevel = safeLevel
+                    }
+                }
+            )
+        }
+    }
+
+    private fun getOrCreateChatModel(
+        modelName: String,
+        thinkingLevel: ThinkingLevel
+    ): GenerativeModel {
+        val safeLevel = safeThinkingLevelForModel(modelName, thinkingLevel)
+        val key = ModelCacheKey(modelName, safeLevel, null)
+        return cachedModels.getOrPut(key) {
+            firebaseAi.generativeModel(
+                modelName = modelName,
+                generationConfig = generationConfig {
+                    temperature = 0.35f
+                    maxOutputTokens = 4096
+                    thinkingConfig = thinkingConfig {
+                        this.thinkingLevel = safeLevel
+                    }
+                }
+            )
+        }
+    }
+
+    override suspend fun generateDirectJson(
+        modelName: String,
+        thinkingLevel: ThinkingLevel,
+        task: StructuredTaskType,
+        prompt: Content
+    ): String {
+        val model = getOrCreateStructuredModel(modelName, thinkingLevel, task)
+        val buffer = StringBuilder()
+        model.generateContentStream(prompt).collect { chunk ->
+            val delta = chunk.text
+            if (!delta.isNullOrEmpty()) {
+                buffer.append(delta)
+            }
+        }
+        return buffer.toString().also {
+            if (it.isBlank()) throw IllegalStateException("Empty AI response from $modelName")
+        }
+    }
+
+    override fun generateDirectStream(
+        modelName: String,
+        thinkingLevel: ThinkingLevel,
+        prompt: String
+    ): Flow<String> = flow {
+        val model = getOrCreateChatModel(modelName, thinkingLevel)
+        val accumulated = StringBuilder()
+        model.generateContentStream(prompt).collect { chunk ->
+            val delta = chunk.text
+            if (!delta.isNullOrEmpty()) {
+                accumulated.append(delta)
+                emit(accumulated.toString())
+            }
+        }
+    }
+
+    override suspend fun generateTemplateText(
+        templateId: String,
+        inputs: Map<String, Any>
+    ): String {
+        val buffer = StringBuilder()
+        templateModel.generateContentStream(templateId, inputs).collect { chunk ->
+            val delta = chunk.text
+            if (!delta.isNullOrEmpty()) {
+                buffer.append(delta)
+            }
+        }
+        return buffer.toString().also {
+            if (it.isBlank()) throw IllegalStateException("Empty response from template $templateId")
+        }
+    }
+
+    override fun generateTemplateStream(
+        templateId: String,
+        inputs: Map<String, Any>
+    ): Flow<String> = flow {
+        val accumulated = StringBuilder()
+        templateModel.generateContentStream(templateId, inputs).collect { chunk ->
+            val delta = chunk.text
+            if (!delta.isNullOrEmpty()) {
+                accumulated.append(delta)
+                emit(accumulated.toString())
+            }
+        }
+    }
+}
+
+class CropAiRepository internal constructor(
+    private val appContext: Context?,
+    private val aiClientOverride: AiExecutionClient?,
+    private val remoteConfigProvider: () -> RemoteConfigSnapshot,
+    private val appCheckVerifier: suspend (Context?, Boolean) -> AppCheckTokenStatus,
+    private val authRefresher: suspend () -> Boolean
 ) {
+    constructor(appContext: Context? = null) : this(
+        appContext = appContext,
+        aiClientOverride = null,
+        remoteConfigProvider = { RemoteConfigRepository.shared().current() },
+        appCheckVerifier = { ctx, force -> ensureValidAppCheckToken(ctx, forceRefresh = force) },
+        authRefresher = {
+            runCatching {
+                val user = Firebase.auth.currentUser ?: return@runCatching false
+                user.getIdToken(true).await()
+                true
+            }.getOrDefault(false)
+        }
+    )
 
     @Volatile
     private var primaryCooldownUntilMs: Long = 0L
 
     @Volatile
     private var lastTokenStatus: AppCheckTokenStatus? = null
+
+    private val aiClient: AiExecutionClient by lazy {
+        aiClientOverride ?: FirebaseAiExecutionClient(
+            diagnosisSchema = diagnosisSchema,
+            comparisonSchema = beforeAfterComparisonSchema,
+            translationSchema = translationSchema
+        )
+    }
 
     suspend fun warmUpAppCheckIfReady() {
         val ctx = appContext ?: return
@@ -94,40 +380,43 @@ class CropAiRepository(
             ),
             "agronomistNote" to Schema.string(description = "Short note on when to contact a local agriculture officer or horticulturist"),
             "nearbySolutionsAdvisory" to Schema.string(
-                description = "2-3 practical sentences on (1) what specific active ingredient / agro-input or organic input to ask for at local Upazila agro/pesticide dealers or Upazila Agriculture Office (DAE / Krishi Office) in the user's area, and (2) local regional management advice for that location"
+                description = "2-3 practical sentences on getting lab/field verification from the local Upazila Agriculture Office (DAE) or consulting licensed agro dealers. Do not invent specific pesticide brand dosages or waiting periods."
+            ),
+            "imageIssue" to Schema.enumeration(
+                values = listOf("NONE", "NOT_A_PLANT", "TOO_BLURRY", "TOO_DARK", "TOO_FAR", "GLARE"),
+                description = "Photo quality assessment: NONE if foliage/symptoms are clear; otherwise NOT_A_PLANT, TOO_BLURRY, TOO_DARK, TOO_FAR, or GLARE"
+            ),
+            "candidateDiseases" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "name" to Schema.string(description = "Alternative disease or condition name in requested language"),
+                        "scientificName" to Schema.string(description = "Latin pathogen/pest name if applicable, else empty string"),
+                        "confidencePercent" to Schema.integer(description = "Estimated integer likelihood 0-100"),
+                        "distinguishingHint" to Schema.string(description = "1 short sentence on how to tell this condition apart from the top finding")
+                    ),
+                    optionalProperties = listOf("scientificName", "distinguishingHint")
+                ),
+                description = "Up to 3 differential/alternative diagnoses if uncertain, or empty array when highly clear"
+            ),
+            "recommendedProducts" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "id" to Schema.string(description = "Exact allowlist id from the approved products allowlist provided in the prompt"),
+                        "doseNote" to Schema.string(description = "Concise dose guidance aligned with the allowlist entry"),
+                        "preHarvestIntervalDays" to Schema.integer(description = "Pre-harvest waiting period in days from the allowlist entry"),
+                        "protectiveGear" to Schema.string(description = "Required protective gear note (e.g., gloves, mask)")
+                    ),
+                    optionalProperties = listOf("doseNote", "preHarvestIntervalDays", "protectiveGear")
+                ),
+                description = "Up to 3 approved inputs chosen ONLY by exact id from the allowlist provided in the prompt, or empty array if healthy/unsure"
+            ),
+            "recommendedProductQueries" to Schema.array(
+                items = Schema.string(),
+                description = "Up to 3 short keywords for problem/disease matching against the local DAE-verified whitelist (do not invent brand doses)"
             )
-        )
+        ),
+        optionalProperties = listOf("candidateDiseases", "recommendedProducts", "recommendedProductQueries")
     )
-
-    private val structuredConfig by lazy {
-        generationConfig {
-            responseMimeType = "application/json"
-            responseSchema = diagnosisSchema
-            temperature = 0.2f
-        }
-    }
-
-    private val primaryStructuredModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL_NAME,
-            generationConfig = structuredConfig
-        )
-    }
-
-    private val fallbackStructuredModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL_NAME,
-            generationConfig = structuredConfig
-        )
-    }
-
-    private val primaryChatModel by lazy {
-        Firebase.ai.generativeModel(modelName = PRIMARY_MODEL_NAME)
-    }
-
-    private val fallbackChatModel by lazy {
-        Firebase.ai.generativeModel(modelName = FALLBACK_MODEL_NAME)
-    }
 
     private val beforeAfterComparisonSchema = Schema.obj(
         properties = mapOf(
@@ -144,28 +433,6 @@ class CropAiRepository(
         )
     )
 
-    private val comparisonConfig by lazy {
-        generationConfig {
-            responseMimeType = "application/json"
-            responseSchema = beforeAfterComparisonSchema
-            temperature = 0.2f
-        }
-    }
-
-    private val primaryComparisonModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL_NAME,
-            generationConfig = comparisonConfig
-        )
-    }
-
-    private val fallbackComparisonModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL_NAME,
-            generationConfig = comparisonConfig
-        )
-    }
-
     private val translationSchema = Schema.obj(
         properties = mapOf(
             "cropDisplayName" to Schema.string(description = "Translated common name of the crop or plant"),
@@ -181,7 +448,32 @@ class CropAiRepository(
             "comparisonSummary" to Schema.string(description = "Translated Before/After comparison summary, or empty string if blank"),
             "observedDifferences" to Schema.array(items = Schema.string(), description = "Translated list of observed Before/After differences"),
             "followUpQuestion" to Schema.string(description = "Translated follow-up Q&A question, or empty string if blank"),
-            "followUpAnswer" to Schema.string(description = "Translated follow-up Q&A answer, or empty string if blank")
+            "followUpAnswer" to Schema.string(description = "Translated follow-up Q&A answer, or empty string if blank"),
+            "candidateDiseases" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "name" to Schema.string(),
+                        "scientificName" to Schema.string(),
+                        "confidencePercent" to Schema.integer(),
+                        "distinguishingHint" to Schema.string()
+                    ),
+                    optionalProperties = listOf("scientificName", "distinguishingHint")
+                ),
+                description = "Translated candidate disease names and hints, preserving order and scientificName/confidencePercent"
+            ),
+            "recommendedProducts" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "id" to Schema.string(),
+                        "title" to Schema.string(),
+                        "doseGuide" to Schema.string(),
+                        "waitingPeriod" to Schema.string(),
+                        "protectiveGear" to Schema.string()
+                    ),
+                    optionalProperties = listOf("doseGuide", "waitingPeriod", "protectiveGear")
+                ),
+                description = "Translated recommended product display fields, preserving id values"
+            )
         ),
         optionalProperties = listOf(
             "cropVariety",
@@ -191,33 +483,11 @@ class CropAiRepository(
             "comparisonSummary",
             "observedDifferences",
             "followUpQuestion",
-            "followUpAnswer"
+            "followUpAnswer",
+            "candidateDiseases",
+            "recommendedProducts"
         )
     )
-
-    private fun translationConfig(level: ThinkingLevel) = generationConfig {
-        responseMimeType = "application/json"
-        responseSchema = translationSchema
-        temperature = 0.1f
-        maxOutputTokens = 4096
-        thinkingConfig = thinkingConfig {
-            thinkingLevel = level
-        }
-    }
-
-    private val primaryTranslationModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL_NAME,
-            generationConfig = translationConfig(ThinkingLevel.MINIMAL)
-        )
-    }
-
-    private val fallbackTranslationModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL_NAME,
-            generationConfig = translationConfig(ThinkingLevel.LOW)
-        )
-    }
 
     suspend fun diagnoseCropImage(
         bitmap: Bitmap,
@@ -231,21 +501,21 @@ class CropAiRepository(
     ): Result<CropDiagnosisResult> {
         return try {
             val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 800)
-            val cropContext = when (cropType) {
-                CropType.AUTO -> "Unselected / AI Lens mode — identify any crop, fruit, vegetable, tree, herb, or flower directly from the photo"
-                CropType.RICE -> "Rice / Paddy (ধান - Boro, Aman, or Aus leaf, stem, or panicle)"
-                CropType.WHEAT -> "Wheat (গম - leaf, stem, or spike)"
-                CropType.POTATO -> "Potato (আলু - foliage or tuber)"
-                CropType.CHILI -> "Chili / Pepper (মরিচ - green/red chili leaves, curled shoots, or pods)"
-                CropType.VEGETABLES -> "Vegetables (শাকসবজি - e.g., tomato, brinjal/eggplant, bottle gourd, cucumber, bitter gourd, okra)"
-                CropType.JUTE -> "Jute & Mustard (পাট ও সরিষা - jute stem/leaves or mustard foliage/pods)"
-                CropType.MANGO -> "Mango & Litchi (আম ও লিচু - leaves, panicles/blossoms, or developing fruit)"
-                CropType.BANANA -> "Banana & Papaya (কলা ও পেঁপে - leaf or fruit)"
-                CropType.FLOWER -> "Flowers & Garden Plants (ফুল ও বাগানের গাছ - e.g., rose, hibiscus, marigold, bougainvillea, jasmine, orchid)"
-                CropType.OTHER -> "Other local crop or plant (ভুট্টা/ডাল/পান বা অন্যান্য — e.g., maize, lentil, pulse, betel leaf, or local fruit)"
-            }
-            val cleanVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }
-            val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
+            val cropContext = buildCropContextDescription(cropType)
+            val cleanVariety = sanitizePromptInput(cropVariety, maxLength = 100).ifBlank { null }
+            val cleanNotes = sanitizePromptInput(farmerNotes, maxLength = 240).ifBlank { null }
+            val catalogMatches = DiseaseKnowledgeCatalog.findTopMatches(
+                context = appContext,
+                cropType = cropType,
+                farmerNotes = cleanNotes,
+                maxEntries = 3
+            )
+            val catalogReferenceBlock = DiseaseKnowledgeCatalog.formatGroundingReferenceBlock(catalogMatches)
+            val allowedProductsBlock = ApprovedProductCatalog.buildPromptAllowlistBlock(
+                context = appContext,
+                cropType = cropType,
+                language = language
+            )
             val varietyInstruction = if (cropType == CropType.AUTO) {
                 "AI Lens auto-detection is active: no crop or variety was pre-selected. Inspect every visual detail (petals, stamens, leaf venation, panicle vs. spike, fruit/pod shape) to identify the exact species, cultivar/type in detectedVariety, exact common name in detectedCropName, category in detectedCropCategory, and rich origin + plant info in plantOverview."
             } else if (cleanVariety != null) {
@@ -276,21 +546,28 @@ class CropAiRepository(
             } else {
                 ""
             }
+            val locLabel = (nearbyContext?.locationLabel ?: locationLabelHint)?.trim()?.takeIf { it.isNotBlank() }
+            val coarseLocationForAi = LocationPrivacy.formatCoarseLocationForAi(
+                locationLabel = locLabel,
+                latitude = nearbyContext?.latitude,
+                longitude = nearbyContext?.longitude
+            )
+            val agroPlacesText = nearbyContext?.nearbyAgroPlaces.orEmpty()
+                .take(3)
+                .joinToString("; ") { it.substringBefore('|').trim() }
             val locationInstruction = buildString {
-                val locLabel = (nearbyContext?.locationLabel ?: locationLabelHint)?.trim()?.takeIf { it.isNotBlank() }
-                if (locLabel != null) {
-                    appendLine("Nearby Location Context: The farmer is in or near \"$locLabel\" (Bangladesh).")
+                if (coarseLocationForAi.isNotBlank()) {
+                    appendLine("Nearby Coarse Location Context (exact GPS hidden): $coarseLocationForAi (Bangladesh).")
                 } else {
-                    appendLine("Nearby Location Context: Exact GPS area not provided; give general Bangladesh Upazila-level guidance.")
+                    appendLine("Nearby Location Context: Exact GPS hidden; give general Bangladesh Upazila-level guidance.")
                 }
-                val agroList = nearbyContext?.nearbyAgroPlaces.orEmpty()
-                if (agroList.isNotEmpty()) {
-                    appendLine("Mapped nearby markets / agro / agriculture offices: ${agroList.take(3).joinToString("; ") { it.substringBefore('|') }}.")
+                if (agroPlacesText.isNotBlank()) {
+                    appendLine("Mapped nearby markets / agro / agriculture offices: $agroPlacesText.")
                 }
-                append("Populate nearbySolutionsAdvisory with practical guidance on: (a) what specific pesticide/fungicide active ingredient or bio-control input to ask for from an approved Upazila agro dealer / BCIC dealer / local market, and (b) getting free lab verification from the local Upazila Agriculture Office (DAE / উপসহকারী কৃষি কর্মকর্তা). NEVER invent fake shop names.")
+                append("Populate nearbySolutionsAdvisory with practical guidance on consulting an approved Upazila agro dealer or getting verification from the local Upazila Agriculture Office (DAE / উপসহকারী কৃষি কর্মকর্তা). NEVER invent shop names, commercial chemical brand dosages, or pre-harvest waiting periods.")
             }
             val langInstruction = if (language == AppLanguage.BANGLA) {
-                "Respond strictly in natural, easy-to-understand Bangla (বাংলা) suitable for Bangladeshi farmers and gardeners (except scientificName in Latin). Keep sentences clear and practical."
+                "Respond strictly in natural, easy-to-understand Bangla (বাংলা) suitable for Bangladeshi farmers and gardeners (except scientificName in Latin and allowlist id strings). Keep sentences clear and practical."
             } else {
                 "Respond in clear, simple English suitable for Bangladeshi farmers and gardeners (except scientificName in Latin)."
             }
@@ -319,7 +596,18 @@ class CropAiRepository(
                 $notesInstruction
                 $followUpInstruction
                 $locationInstruction
-                If the photo is blurry or does not clearly show a plant/flower, give an honest cautious assessment with MILD status and lower confidencePercent, advising a clearer daylight photo.
+
+                GROUNDED CATALOG REFERENCES (match symptoms carefully; use as reference only if consistent with the photo):
+                $catalogReferenceBlock
+
+                APPROVED CHEMICAL/INPUT ALLOWLIST (name chemicals ONLY by exact id in recommendedProducts; NEVER invent brand names, doses, or waiting days):
+                $allowedProductsBlock
+
+                SAFETY & GROUNDING RULES:
+                1. Inspect photo quality first: set imageIssue to NONE only if leaves/symptoms are clearly visible. If not a plant or too blurry/dark/far/glare, set imageIssue to NOT_A_PLANT, TOO_BLURRY, TOO_DARK, TOO_FAR, or GLARE, lower confidencePercent (< 45), and advise retaking a clear daylight photo.
+                2. In immediateActions, ALWAYS list cultural, sanitation, drainage, airflow, and Integrated Pest Management (IPM) steps FIRST before any chemical option.
+                3. If diagnosis is not 100% certain, populate candidateDiseases with up to 3 plausible differential conditions and a short distinguishingHint for each.
+                4. Name chemicals in recommendedProducts ONLY using an exact id from the APPROVED CHEMICAL/INPUT ALLOWLIST above; if none fits or plant is HEALTHY, leave recommendedProducts empty and advise consulting the nearest Upazila Agriculture Office (DAE).
                 $langInstruction
             """.trimIndent()
 
@@ -328,14 +616,33 @@ class CropAiRepository(
                 text(prompt)
             }
 
-            if (appContext != null) {
-                lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = false)
-            }
+            val rcSnapshot = remoteConfigProvider()
+            val jsonText = executeStructuredWithTemplatesAndResilience(
+                task = StructuredTaskType.DIAGNOSIS,
+                templateId = rcSnapshot.aiTemplateDiagnosis,
+                rcSnapshot = rcSnapshot,
+                language = language,
+                templateInputsProvider = {
+                    mapOf(
+                        "imageBase64" to encodeBitmapToBase64(scaledBitmap),
+                        "cropMode" to if (cropType == CropType.AUTO) "AI_LENS" else "MANUAL",
+                        "cropContext" to cropContext,
+                        "cropVariety" to cleanVariety.orEmpty(),
+                        "farmerNotes" to cleanNotes.orEmpty(),
+                        "locationLabel" to coarseLocationForAi,
+                        "nearbyPlaces" to agroPlacesText,
+                        "followUpContext" to followUpInstruction,
+                        "catalogReferences" to catalogReferenceBlock,
+                        "allowedProducts" to allowedProductsBlock,
+                        "responseLanguage" to if (language == AppLanguage.BANGLA) "Bangla (বাংলা)" else "English"
+                    )
+                },
+                requestContent = requestContent,
+                primaryTimeoutMs = PRIMARY_TIMEOUT_MS,
+                fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+            )
 
-            val response = executeStructuredWithResilience(requestContent)
-
-            val jsonText = response.text ?: throw IllegalStateException("Empty AI response")
-            val json = JSONObject(jsonText)
+            val json = JSONObject(jsonText.trim())
 
             val parsedCategory = CropType.fromWire(json.optString("detectedCropCategory", ""))
             val resolvedCategory = when {
@@ -360,24 +667,55 @@ class CropAiRepository(
                 }
             }
 
+            val parsedDiseaseName = json.optString("diseaseName").ifBlank {
+                if (language == AppLanguage.BANGLA) "প্রাথমিক পর্যবেক্ষণ" else "Initial Observation"
+            }
+            val parsedScientific = json.optString("scientificName", "")
+            val parsedConfidence = json.optInt("confidencePercent", 75).coerceIn(0, 100)
+            val parsedIssue = ImageIssue.fromWire(json.optString("imageIssue", "NONE"))
+            val parsedCandidates = parseCandidateDiseases(json.optJSONArray("candidateDiseases"))
+            val aiRecommendedProducts = parseRecommendedProductInputs(json.optJSONArray("recommendedProducts"))
+            val productQueries = json.optJSONArray("recommendedProductQueries").toStringList(limit = 5)
+            val whitelistedProducts = ApprovedProductCatalog.validateAndResolveProducts(
+                context = appContext,
+                cropType = resolvedCategory,
+                diseaseName = parsedDiseaseName,
+                scientificName = parsedScientific,
+                aiRecommendedProducts = aiRecommendedProducts,
+                aiSuggestedQueries = productQueries,
+                healthStatus = parsedStatus,
+                imageIssue = parsedIssue,
+                language = language
+            )
+            val computedTrust = DiagnosisTrustEvaluator.evaluateTrust(
+                confidencePercent = parsedConfidence,
+                imageIssue = parsedIssue,
+                candidateDiseases = parsedCandidates,
+                highMin = rcSnapshot.trustHighMin,
+                mediumMin = rcSnapshot.trustMediumMin,
+                candidateGapMin = rcSnapshot.trustCandidateGapMin
+            )
+
             val result = CropDiagnosisResult(
                 detectedCropCategory = resolvedCategory,
                 detectedCropName = json.optString("detectedCropName", "").trim(),
                 plantOverview = json.optString("plantOverview", "").trim(),
-                diseaseName = json.optString("diseaseName").ifBlank {
-                    if (language == AppLanguage.BANGLA) "প্রাথমিক পর্যবেক্ষণ" else "Initial Observation"
-                },
-                scientificName = json.optString("scientificName", ""),
+                diseaseName = parsedDiseaseName,
+                scientificName = parsedScientific,
                 detectedVariety = json.optString("detectedVariety", "").ifBlank { cleanVariety.orEmpty() },
                 healthStatus = parsedStatus,
-                confidencePercent = json.optInt("confidencePercent", 75).coerceIn(0, 100),
+                confidencePercent = parsedConfidence,
                 recoveryProbability = resolvedRecovery,
                 summary = json.optString("summary", ""),
                 symptoms = json.optJSONArray("symptoms").toStringList(limit = 6),
                 immediateActions = json.optJSONArray("immediateActions").toStringList(limit = 6),
                 preventionTips = json.optJSONArray("preventionTips").toStringList(limit = 6),
                 agronomistNote = json.optString("agronomistNote", ""),
-                nearbySolutionsAdvisory = json.optString("nearbySolutionsAdvisory", "").trim()
+                nearbySolutionsAdvisory = json.optString("nearbySolutionsAdvisory", "").trim(),
+                imageIssue = parsedIssue,
+                trustLevel = computedTrust,
+                candidateDiseases = parsedCandidates,
+                recommendedProducts = whitelistedProducts
             )
             Result.success(result)
         } catch (e: TimeoutCancellationException) {
@@ -390,10 +728,16 @@ class CropAiRepository(
             Result.failure(Exception(msg, e))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: AuthExpiredException) {
+            Result.failure(e)
         } catch (e: Exception) {
             Log.e(TAG, "Crop diagnosis failed", e)
-            val friendlyMsg = mapFriendlyErrorMessage(e, language)
-            Result.failure(if (friendlyMsg != null) Exception(friendlyMsg, e) else e)
+            if (isAuthExpiredError(e)) {
+                Result.failure(AuthExpiredException(mapAuthExpiredMessage(language), e))
+            } else {
+                val friendlyMsg = mapFriendlyErrorMessage(e, language)
+                Result.failure(if (friendlyMsg != null) Exception(friendlyMsg, e) else e)
+            }
         }
     }
 
@@ -430,18 +774,29 @@ class CropAiRepository(
                 text(prompt)
             }
 
-            if (appContext != null) {
-                lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = false)
-            }
-
-            val response = executeStructuredWithResilience(
+            val rcSnapshot = remoteConfigProvider()
+            val jsonText = executeStructuredWithTemplatesAndResilience(
+                task = StructuredTaskType.COMPARISON,
+                templateId = rcSnapshot.aiTemplateComparison,
+                rcSnapshot = rcSnapshot,
+                language = language,
+                templateInputsProvider = {
+                    mapOf(
+                        "beforeImageBase64" to encodeBitmapToBase64(scaledBefore),
+                        "afterImageBase64" to encodeBitmapToBase64(scaledAfter),
+                        "cropDisplayName" to scan.cropDisplayName,
+                        "diseaseName" to scan.diseaseName,
+                        "healthStatus" to scan.healthStatus,
+                        "previousRecovery" to prevRecovery,
+                        "responseLanguage" to if (language == AppLanguage.BANGLA) "Bangla (বাংলা)" else "English"
+                    )
+                },
                 requestContent = requestContent,
-                primaryModel = primaryComparisonModel,
-                fallbackModel = fallbackComparisonModel
+                primaryTimeoutMs = PRIMARY_TIMEOUT_MS,
+                fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
             )
 
-            val jsonText = response.text ?: throw IllegalStateException("Empty AI comparison response")
-            val json = JSONObject(jsonText)
+            val json = JSONObject(jsonText.trim())
             val prob = json.optInt("recoveryProbability", 65).coerceIn(0, 100)
             val summary = json.optString("comparisonSummary", "").trim().ifBlank {
                 if (language == AppLanguage.BANGLA) {
@@ -468,92 +823,243 @@ class CropAiRepository(
             Result.failure(Exception(msg, e))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: AuthExpiredException) {
+            Result.failure(e)
         } catch (e: Exception) {
             Log.e(TAG, "Before/After comparison failed", e)
-            val friendly = mapFriendlyErrorMessage(e, language)
-            Result.failure(if (friendly != null) Exception(friendly, e) else e)
+            if (isAuthExpiredError(e)) {
+                Result.failure(AuthExpiredException(mapAuthExpiredMessage(language), e))
+            } else {
+                val friendly = mapFriendlyErrorMessage(e, language)
+                Result.failure(if (friendly != null) Exception(friendly, e) else e)
+            }
         }
     }
 
-    private suspend fun executeStructuredWithResilience(
-        requestContent: com.google.firebase.ai.type.Content,
-        primaryModel: com.google.firebase.ai.GenerativeModel = primaryStructuredModel,
-        fallbackModel: com.google.firebase.ai.GenerativeModel = fallbackStructuredModel
-    ): com.google.firebase.ai.type.GenerateContentResponse {
+    private suspend fun executeStructuredWithTemplatesAndResilience(
+        task: StructuredTaskType,
+        templateId: String,
+        rcSnapshot: RemoteConfigSnapshot,
+        language: AppLanguage,
+        templateInputsProvider: () -> Map<String, Any>,
+        requestContent: Content,
+        primaryTimeoutMs: Long,
+        fallbackTimeoutMs: Long
+    ): String {
+        if (rcSnapshot.aiUseTemplates && templateId.isNotBlank()) {
+            try {
+                val inputs = templateInputsProvider()
+                val text = withTimeout(primaryTimeoutMs) {
+                    aiClient.generateTemplateText(templateId, inputs)
+                }
+                if (text.isNotBlank()) {
+                    // Validate JSON shape before accepting template output
+                    JSONObject(text.trim())
+                    return text
+                }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Prompt template $templateId timed out; falling back to direct model", e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isAuthExpiredError(e)) {
+                    return retryTemplateOrFailAuth(templateId, templateInputsProvider(), language, primaryTimeoutMs, e)
+                }
+                if (isAppCheckTokenError(e)) {
+                    throw e
+                }
+                Log.w(TAG, "Prompt template $templateId failed (${e.message}); falling back to direct model")
+            }
+        }
+
+        val primaryName = if (task == StructuredTaskType.TRANSLATION) {
+            rcSnapshot.aiFallbackModel
+        } else {
+            rcSnapshot.aiPrimaryModel
+        }
+        val fallbackName = if (task == StructuredTaskType.TRANSLATION) {
+            rcSnapshot.aiPrimaryModel
+        } else {
+            rcSnapshot.aiFallbackModel
+        }
+        val primaryLevel = if (task == StructuredTaskType.TRANSLATION) ThinkingLevel.MINIMAL else ThinkingLevel.LOW
+        val fallbackLevel = if (task == StructuredTaskType.TRANSLATION) ThinkingLevel.LOW else ThinkingLevel.MINIMAL
+
+        return executeDirectStructuredWithFailover(
+            task = task,
+            primaryModelName = primaryName,
+            primaryThinking = primaryLevel,
+            fallbackModelName = fallbackName,
+            fallbackThinking = fallbackLevel,
+            requestContent = requestContent,
+            language = language,
+            primaryTimeoutMs = primaryTimeoutMs,
+            fallbackTimeoutMs = fallbackTimeoutMs
+        )
+    }
+
+    private suspend fun retryTemplateOrFailAuth(
+        templateId: String,
+        inputs: Map<String, Any>,
+        language: AppLanguage,
+        timeoutMs: Long,
+        originalError: Exception
+    ): String {
+        val refreshed = authRefresher()
+        if (!refreshed) {
+            throw AuthExpiredException(mapAuthExpiredMessage(language), originalError)
+        }
+        return try {
+            withTimeout(timeoutMs) {
+                aiClient.generateTemplateText(templateId, inputs)
+            }
+        } catch (retryErr: Exception) {
+            if (isAuthExpiredError(retryErr)) {
+                throw AuthExpiredException(mapAuthExpiredMessage(language), retryErr)
+            }
+            throw retryErr
+        }
+    }
+
+    private suspend fun executeDirectStructuredWithFailover(
+        task: StructuredTaskType,
+        primaryModelName: String,
+        primaryThinking: ThinkingLevel,
+        fallbackModelName: String,
+        fallbackThinking: ThinkingLevel,
+        requestContent: Content,
+        language: AppLanguage,
+        primaryTimeoutMs: Long,
+        fallbackTimeoutMs: Long
+    ): String {
         val now = System.currentTimeMillis()
-        val skipPrimary = now < primaryCooldownUntilMs
+        val skipPrimary = now < primaryCooldownUntilMs && task != StructuredTaskType.TRANSLATION
 
         if (!skipPrimary) {
             try {
-                return withTimeout(PRIMARY_TIMEOUT_MS) {
-                    primaryModel.generateContent(requestContent)
+                return withTimeout(primaryTimeoutMs) {
+                    aiClient.generateDirectJson(
+                        modelName = primaryModelName,
+                        thinkingLevel = primaryThinking,
+                        task = task,
+                        prompt = requestContent
+                    )
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME timed out (${PRIMARY_TIMEOUT_MS}ms); switching to $FALLBACK_MODEL_NAME", e)
-                primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Primary model $primaryModelName timed out (${primaryTimeoutMs}ms); falling back to $fallbackModelName", e)
+                if (task != StructuredTaskType.TRANSLATION) {
+                    primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 when {
+                    isAuthExpiredError(e) -> {
+                        val refreshed = authRefresher()
+                        if (!refreshed) {
+                            throw AuthExpiredException(mapAuthExpiredMessage(language), e)
+                        }
+                        try {
+                            return withTimeout(primaryTimeoutMs) {
+                                aiClient.generateDirectJson(
+                                    modelName = primaryModelName,
+                                    thinkingLevel = primaryThinking,
+                                    task = task,
+                                    prompt = requestContent
+                                )
+                            }
+                        } catch (retryErr: Exception) {
+                            if (isAuthExpiredError(retryErr)) {
+                                throw AuthExpiredException(mapAuthExpiredMessage(language), retryErr)
+                            }
+                            throw retryErr
+                        }
+                    }
                     isAppCheckTokenError(e) -> {
-                        val preflightAlreadyFailed = lastTokenStatus?.validJwt == false
-                        if (preflightAlreadyFailed) {
+                        if (lastTokenStatus?.validJwt == false) {
                             throw e
                         }
-                        Log.w(TAG, "App Check token rejected on primary model; resetting/refreshing token and retrying", e)
-                        lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
+                        Log.w(TAG, "App Check token rejected on $primaryModelName; refreshing token once (no model failover)", e)
+                        lastTokenStatus = appCheckVerifier(appContext, true)
                         if (lastTokenStatus?.validJwt == false) {
                             throw e
                         }
                         delay(450L)
-                        return runFallbackWithSingleOverloadRetry(requestContent, fallbackModel)
+                        return withTimeout(primaryTimeoutMs) {
+                            aiClient.generateDirectJson(
+                                modelName = primaryModelName,
+                                thinkingLevel = primaryThinking,
+                                task = task,
+                                prompt = requestContent
+                            )
+                        }
                     }
-                    isTransientModelOverloadError(e) -> {
-                        Log.w(TAG, "Primary model $PRIMARY_MODEL_NAME overloaded; cooling down and switching to $FALLBACK_MODEL_NAME", e)
-                        primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
+                    isNonTransientClientError(e) -> {
+                        // Never fail over on HTTP 400 / 401 / 403 or blocked prompts.
+                        throw e
+                    }
+                    isTransientFailoverError(e) -> {
+                        currentCoroutineContext().ensureActive()
+                        Log.w(TAG, "Primary model $primaryModelName hit transient error; switching to $fallbackModelName", e)
+                        if (task != StructuredTaskType.TRANSLATION) {
+                            primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
+                        }
                         delay(350L)
                     }
                     else -> throw e
                 }
             }
         } else {
-            Log.d(TAG, "Primary model in cool-down; using fast $FALLBACK_MODEL_NAME directly.")
+            Log.d(TAG, "Primary model in cool-down; using $fallbackModelName directly.")
         }
 
-        return runFallbackWithSingleOverloadRetry(requestContent, fallbackModel)
+        currentCoroutineContext().ensureActive()
+        return runFallbackWithSingleOverloadRetry(
+            task = task,
+            fallbackModelName = fallbackModelName,
+            fallbackThinking = fallbackThinking,
+            requestContent = requestContent,
+            language = language,
+            fallbackTimeoutMs = fallbackTimeoutMs
+        )
     }
 
     private suspend fun runFallbackWithSingleOverloadRetry(
-        requestContent: com.google.firebase.ai.type.Content,
-        fallbackModel: com.google.firebase.ai.GenerativeModel = fallbackStructuredModel
-    ): com.google.firebase.ai.type.GenerateContentResponse {
+        task: StructuredTaskType,
+        fallbackModelName: String,
+        fallbackThinking: ThinkingLevel,
+        requestContent: Content,
+        language: AppLanguage,
+        fallbackTimeoutMs: Long
+    ): String {
         return try {
-            withTimeout(FALLBACK_TIMEOUT_MS) {
-                fallbackModel.generateContent(requestContent)
+            withTimeout(fallbackTimeoutMs) {
+                aiClient.generateDirectJson(
+                    modelName = fallbackModelName,
+                    thinkingLevel = fallbackThinking,
+                    task = task,
+                    prompt = requestContent
+                )
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             when {
-                isAppCheckTokenError(e) -> {
-                    if (lastTokenStatus?.validJwt == false) {
-                        throw e
-                    }
-                    Log.w(TAG, "App Check token error on fallback model; refreshing once and retrying", e)
-                    lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
-                    if (lastTokenStatus?.validJwt == false) {
-                        throw e
-                    }
-                    delay(450L)
-                    withTimeout(FALLBACK_TIMEOUT_MS) {
-                        fallbackModel.generateContent(requestContent)
-                    }
-                }
-                isTransientModelOverloadError(e) -> {
-                    Log.w(TAG, "Fallback model $FALLBACK_MODEL_NAME briefly busy; retrying once after 1s", e)
+                isAuthExpiredError(e) -> throw AuthExpiredException(mapAuthExpiredMessage(language), e)
+                isAppCheckTokenError(e) -> throw e
+                isNonTransientClientError(e) -> throw e
+                isTransientFailoverError(e) && e !is TimeoutCancellationException -> {
+                    Log.w(TAG, "Fallback model $fallbackModelName briefly busy; retrying once after 1s", e)
                     delay(1_000L)
-                    withTimeout(FALLBACK_TIMEOUT_MS) {
-                        fallbackModel.generateContent(requestContent)
+                    withTimeout(fallbackTimeoutMs) {
+                        aiClient.generateDirectJson(
+                            modelName = fallbackModelName,
+                            thinkingLevel = fallbackThinking,
+                            task = task,
+                            prompt = requestContent
+                        )
                     }
                 }
                 else -> throw e
@@ -561,8 +1067,16 @@ class CropAiRepository(
         }
     }
 
+    private fun mapAuthExpiredMessage(language: AppLanguage): String =
+        if (language == AppLanguage.BANGLA) {
+            "সেশন মেয়াদ শেষ হয়েছে। আবার Google দিয়ে প্রবেশ করুন।"
+        } else {
+            "Your session expired. Please sign in with Google again."
+        }
+
     private fun mapFriendlyErrorMessage(e: Exception, language: AppLanguage): String? {
         return when {
+            isAuthExpiredError(e) -> mapAuthExpiredMessage(language)
             isAppCheckTokenError(e) -> {
                 val status = lastTokenStatus
                 val modeLabel = (status?.mode ?: currentAppCheckMode).label
@@ -598,7 +1112,7 @@ class CropAiRepository(
                     }
                 }
             }
-            isTransientModelOverloadError(e) -> if (language == AppLanguage.BANGLA) {
+            isTransientFailoverError(e) -> if (language == AppLanguage.BANGLA) {
                 "AI সার্ভারে এখন সাময়িকভাবে অতিরিক্ত চাপ রয়েছে। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।"
             } else {
                 "The AI server is experiencing temporary high demand. Please wait a few seconds and try again."
@@ -608,7 +1122,7 @@ class CropAiRepository(
     }
 
     fun isLikelyNetworkError(throwable: Throwable): Boolean {
-        if (isAppCheckTokenError(throwable) || isTransientModelOverloadError(throwable)) {
+        if (isAuthExpiredError(throwable) || isAppCheckTokenError(throwable) || isTransientFailoverError(throwable)) {
             return false
         }
         return generateSequence(throwable) { it.cause }.any { cause ->
@@ -624,36 +1138,52 @@ class CropAiRepository(
         }
     }
 
-    private fun isAppCheckTokenError(throwable: Throwable): Boolean {
+    internal fun isNonTransientClientError(throwable: Throwable): Boolean {
+        if (isAuthExpiredError(throwable) || isAppCheckTokenError(throwable)) return true
         return generateSequence(throwable) { it.cause }.any { cause ->
-            val msg = cause.message.orEmpty().lowercase()
-            val name = cause.javaClass.simpleName.lowercase()
-            msg.contains("app check") ||
-                msg.contains("appcheck") ||
-                msg.contains("firebase token") ||
-                msg.contains("attestation") ||
-                (msg.contains("token") && msg.contains("invalid")) ||
-                (msg.contains("403") && (msg.contains("firebase") || msg.contains("forbidden"))) ||
-                name.contains("appcheck")
+            when (cause) {
+                is InvalidAPIKeyException,
+                is PermissionMissingException,
+                is APINotConfiguredException,
+                is ServiceDisabledException,
+                is UnsupportedUserLocationException,
+                is PromptBlockedException,
+                is ContentBlockedException,
+                is ResponseStoppedException,
+                is SerializationException -> true
+                else -> {
+                    val msg = cause.message.orEmpty().lowercase()
+                    NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
+                        msg.contains("bad request") ||
+                        msg.contains("invalid argument") ||
+                        msg.contains("permission_denied") ||
+                        msg.contains("forbidden")
+                }
+            }
         }
     }
 
-    private fun isTransientModelOverloadError(throwable: Throwable): Boolean {
+    internal fun isTransientFailoverError(throwable: Throwable): Boolean {
+        if (isNonTransientClientError(throwable)) return false
         return generateSequence(throwable) { it.cause }.any { cause ->
-            val name = cause.javaClass.simpleName.lowercase()
-            val msg = cause.message.orEmpty().lowercase()
-            msg.contains("high demand") ||
-                msg.contains("overloaded") ||
-                msg.contains("temporarily unavailable") ||
-                msg.contains("resource exhausted") ||
-                msg.contains("too many requests") ||
-                msg.contains("try again later") ||
-                msg.contains("deadline exceeded") ||
-                msg.contains("503") ||
-                msg.contains("429") ||
-                msg.contains("500") ||
-                name.contains("serviceunavailable") ||
-                name.contains("quota")
+            when (cause) {
+                is TimeoutCancellationException,
+                is RequestTimeoutException,
+                is QuotaExceededException -> true
+                is ServerException -> {
+                    val msg = cause.message.orEmpty().lowercase()
+                    TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
+                        TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in msg }
+                }
+                else -> {
+                    val name = cause.javaClass.simpleName.lowercase()
+                    val msg = cause.message.orEmpty().lowercase()
+                    TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
+                        TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in msg } ||
+                        name.contains("serviceunavailable") ||
+                        name.contains("quota")
+                }
+            }
         }
     }
 
@@ -667,9 +1197,12 @@ class CropAiRepository(
         } else {
             "Answer in clear, concise, user-friendly English with short bullet points."
         }
-        val varietyLine = scan.cropVariety?.takeIf { it.isNotBlank() }?.let { "\n            - Variety/Type: $it" }.orEmpty()
+        val cleanVariety = sanitizePromptInput(scan.cropVariety, maxLength = 100)
+        val cleanNotes = sanitizePromptInput(scan.farmerNotes, maxLength = 240)
+        val cleanQuestion = sanitizePromptInput(question, maxLength = 300).ifBlank { question.trim().take(300) }
+        val varietyLine = cleanVariety.takeIf { it.isNotBlank() }?.let { "\n            - Variety/Type: $it" }.orEmpty()
         val overviewLine = scan.plantOverview?.takeIf { it.isNotBlank() }?.let { "\n            - Plant Origin/Info: $it" }.orEmpty()
-        val notesLine = scan.farmerNotes?.takeIf { it.isNotBlank() }?.let { "\n            - User notes: $it" }.orEmpty()
+        val notesLine = cleanNotes.takeIf { it.isNotBlank() }?.let { "\n            - User notes: $it" }.orEmpty()
         val prompt = """
             You are a helpful Bangladeshi botanist and field agronomist (aligned with BRRI, BARI, and Upazila DAE advisory practices) assisting a user after a plant/crop scan.
             Scan Context:
@@ -678,46 +1211,152 @@ class CropAiRepository(
             - Severity: ${scan.healthStatus}
             - Summary: ${scan.summary}
 
-            User's follow-up question: "$question"
+            User's follow-up question: "$cleanQuestion"
             $langNote
             Always remind the user to consult a local Upazila agriculture officer (উপজেলা কৃষি অফিসার / উপসহকারী কৃষি কর্মকর্তা) before applying strong chemical pesticides.
         """.trimIndent()
 
-        if (appContext != null) {
-            lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = false)
-        }
-
-        val accumulated = StringBuilder()
-        val skipPrimary = System.currentTimeMillis() < primaryCooldownUntilMs
+        val rc = remoteConfigProvider()
         var streamCompleted = false
+        var latestEmitted = ""
 
-        if (!skipPrimary) {
+        if (rc.aiUseTemplates && rc.aiTemplateFollowup.isNotBlank()) {
+            val inputs = mapOf(
+                "cropDisplayName" to scan.cropDisplayName,
+                "cropType" to scan.cropType,
+                "cropVariety" to cleanVariety,
+                "plantOverview" to scan.plantOverview.orEmpty(),
+                "farmerNotes" to cleanNotes,
+                "diseaseName" to scan.diseaseName,
+                "scientificName" to scan.scientificName,
+                "healthStatus" to scan.healthStatus,
+                "summary" to scan.summary,
+                "question" to cleanQuestion,
+                "responseLanguage" to if (language == AppLanguage.BANGLA) "Bangla (বাংলা)" else "English"
+            )
             try {
-                withTimeout(CHAT_TIMEOUT_MS) {
-                    primaryChatModel.generateContentStream(prompt).collect { chunk ->
-                        val text = chunk.text.orEmpty()
-                        if (text.isNotEmpty()) {
-                            accumulated.append(text)
-                            emit(accumulated.toString())
+                withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
+                    aiClient.generateTemplateStream(rc.aiTemplateFollowup, inputs).collect { accumulated ->
+                        if (accumulated.isNotEmpty()) {
+                            latestEmitted = accumulated
+                            emit(accumulated)
                         }
                     }
                 }
-                streamCompleted = accumulated.isNotEmpty()
+                streamCompleted = latestEmitted.isNotBlank()
+            } catch (e: CancellationException) {
+                if (e !is TimeoutCancellationException) throw e
+                if (latestEmitted.isNotBlank()) throw e
+                Log.w(TAG, "Follow-up template ${rc.aiTemplateFollowup} timed out; falling back to direct chat", e)
+            } catch (e: Exception) {
+                if (latestEmitted.isNotBlank()) throw e
+                if (isAuthExpiredError(e)) {
+                    val refreshed = authRefresher()
+                    if (!refreshed) {
+                        throw AuthExpiredException(mapAuthExpiredMessage(language), e)
+                    }
+                    try {
+                        withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
+                            aiClient.generateTemplateStream(rc.aiTemplateFollowup, inputs).collect { accumulated ->
+                                if (accumulated.isNotEmpty()) {
+                                    latestEmitted = accumulated
+                                    emit(accumulated)
+                                }
+                            }
+                        }
+                        streamCompleted = latestEmitted.isNotBlank()
+                    } catch (retryErr: Exception) {
+                        if (latestEmitted.isNotBlank()) throw retryErr
+                        if (isAuthExpiredError(retryErr)) {
+                            throw AuthExpiredException(mapAuthExpiredMessage(language), retryErr)
+                        }
+                        Log.w(TAG, "Follow-up template retry failed (${retryErr.message}); falling back to direct chat")
+                    }
+                } else {
+                    if (isAppCheckTokenError(e)) {
+                        throw Exception(mapFriendlyErrorMessage(e, language) ?: e.localizedMessage, e)
+                    }
+                    Log.w(TAG, "Follow-up template failed (${e.message}); falling back to direct chat")
+                }
+            }
+        }
+
+        if (streamCompleted) return@flow
+
+        val skipPrimary = System.currentTimeMillis() < primaryCooldownUntilMs
+        if (!skipPrimary) {
+            try {
+                withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
+                    aiClient.generateDirectStream(
+                        modelName = rc.aiPrimaryModel,
+                        thinkingLevel = ThinkingLevel.LOW,
+                        prompt = prompt
+                    ).collect { accumulated ->
+                        if (accumulated.isNotEmpty()) {
+                            latestEmitted = accumulated
+                            emit(accumulated)
+                        }
+                    }
+                }
+                streamCompleted = latestEmitted.isNotBlank()
             } catch (e: TimeoutCancellationException) {
-                if (accumulated.isNotEmpty()) throw e
-                Log.w(TAG, "Primary chat model timed out; retrying with $FALLBACK_MODEL_NAME", e)
+                currentCoroutineContext().ensureActive()
+                if (latestEmitted.isNotBlank()) throw e
+                Log.w(TAG, "Primary chat model ${rc.aiPrimaryModel} timed out; retrying with ${rc.aiFallbackModel}", e)
                 primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (accumulated.isNotEmpty()) throw e
+                if (latestEmitted.isNotBlank()) throw e
                 when {
-                    isAppCheckTokenError(e) -> {
-                        lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
-                        delay(450L)
+                    isAuthExpiredError(e) -> {
+                        val refreshed = authRefresher()
+                        if (!refreshed) {
+                            throw AuthExpiredException(mapAuthExpiredMessage(language), e)
+                        }
+                        withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
+                            aiClient.generateDirectStream(
+                                modelName = rc.aiPrimaryModel,
+                                thinkingLevel = ThinkingLevel.LOW,
+                                prompt = prompt
+                            ).collect { accumulated ->
+                                if (accumulated.isNotEmpty()) {
+                                    latestEmitted = accumulated
+                                    emit(accumulated)
+                                }
+                            }
+                        }
+                        streamCompleted = latestEmitted.isNotBlank()
                     }
-                    isTransientModelOverloadError(e) -> {
-                        Log.w(TAG, "Primary chat model busy; retrying with $FALLBACK_MODEL_NAME", e)
+                    isAppCheckTokenError(e) -> {
+                        if (lastTokenStatus?.validJwt == false) {
+                            throw Exception(mapFriendlyErrorMessage(e, language) ?: e.localizedMessage, e)
+                        }
+                        lastTokenStatus = appCheckVerifier(appContext, true)
+                        if (lastTokenStatus?.validJwt == false) {
+                            throw Exception(mapFriendlyErrorMessage(e, language) ?: e.localizedMessage, e)
+                        }
+                        delay(450L)
+                        withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
+                            aiClient.generateDirectStream(
+                                modelName = rc.aiPrimaryModel,
+                                thinkingLevel = ThinkingLevel.LOW,
+                                prompt = prompt
+                            ).collect { accumulated ->
+                                if (accumulated.isNotEmpty()) {
+                                    latestEmitted = accumulated
+                                    emit(accumulated)
+                                }
+                            }
+                        }
+                        streamCompleted = latestEmitted.isNotBlank()
+                    }
+                    isNonTransientClientError(e) -> {
+                        throw Exception(mapFriendlyErrorMessage(e, language) ?: e.localizedMessage, e)
+                    }
+                    isTransientFailoverError(e) -> {
+                        currentCoroutineContext().ensureActive()
+                        Log.w(TAG, "Primary chat model busy; retrying with ${rc.aiFallbackModel}", e)
                         primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
                         delay(350L)
                     }
@@ -728,18 +1367,23 @@ class CropAiRepository(
 
         if (!streamCompleted) {
             try {
-                withTimeout(CHAT_TIMEOUT_MS) {
-                    fallbackChatModel.generateContentStream(prompt).collect { chunk ->
-                        val text = chunk.text.orEmpty()
-                        if (text.isNotEmpty()) {
-                            accumulated.append(text)
-                            emit(accumulated.toString())
+                withTimeout(CHAT_FALLBACK_TIMEOUT_MS) {
+                    aiClient.generateDirectStream(
+                        modelName = rc.aiFallbackModel,
+                        thinkingLevel = ThinkingLevel.MINIMAL,
+                        prompt = prompt
+                    ).collect { accumulated ->
+                        if (accumulated.isNotEmpty()) {
+                            emit(accumulated)
                         }
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (isAuthExpiredError(e)) {
+                    throw AuthExpiredException(mapAuthExpiredMessage(language), e)
+                }
                 val friendly = mapFriendlyErrorMessage(e, language)
                 if (friendly != null) throw Exception(friendly, e) else throw e
             }
@@ -761,28 +1405,51 @@ class CropAiRepository(
             } else {
                 "clear, natural, concise English used by Bangladeshi farmers and gardeners"
             }
+            val origCandidates = scan.parsedCandidateDiseases()
+            val origProducts = scan.parsedRecommendedProducts()
             val payloadJson = JSONObject().apply {
                 put("cropDisplayName", scan.cropDisplayName)
                 put("cropVariety", scan.cropVariety.orEmpty())
                 put("plantOverview", scan.plantOverview.orEmpty())
                 put("diseaseName", scan.diseaseName)
                 put("summary", scan.summary)
-                put("symptoms", org.json.JSONArray(scan.symptoms))
-                put("immediateActions", org.json.JSONArray(scan.immediateActions))
-                put("preventionTips", org.json.JSONArray(scan.preventionTips))
+                put("symptoms", JSONArray(scan.symptoms))
+                put("immediateActions", JSONArray(scan.immediateActions))
+                put("preventionTips", JSONArray(scan.preventionTips))
                 put("nearbySummary", scan.nearbySummary.orEmpty())
                 put("agronomistNote", agronomistNote)
                 put("comparisonSummary", comparisonSummary.orEmpty())
-                put("observedDifferences", org.json.JSONArray(observedDifferences))
+                put("observedDifferences", JSONArray(observedDifferences))
                 put("followUpQuestion", followUpQuestion.orEmpty())
                 put("followUpAnswer", followUpAnswer.orEmpty())
+                put("candidateDiseases", JSONArray().apply {
+                    origCandidates.forEach { c ->
+                        put(JSONObject().apply {
+                            put("name", c.name)
+                            put("scientificName", c.scientificName)
+                            put("confidencePercent", c.confidencePercent)
+                            put("distinguishingHint", c.distinguishingHint)
+                        })
+                    }
+                })
+                put("recommendedProducts", JSONArray().apply {
+                    origProducts.forEach { p ->
+                        put(JSONObject().apply {
+                            put("id", p.id)
+                            put("title", p.title)
+                            put("doseGuide", p.doseGuide)
+                            put("waitingPeriod", p.waitingPeriod)
+                            put("protectiveGear", p.protectiveGear)
+                        })
+                    }
+                })
             }.toString()
 
             val prompt = """
                 Translate the following plant diagnosis JSON accurately into $targetDesc.
                 Rules:
-                - Preserve agronomic accuracy (e.g., BRRI/BARI/DAE terms, dosages, crop varieties, active ingredients).
-                - Preserve list item counts for symptoms, immediateActions, preventionTips, and observedDifferences.
+                - Preserve agronomic accuracy (e.g., BRRI/BARI/DAE terms, dosages, crop varieties, active ingredients, allowlist IDs).
+                - Preserve list item counts for symptoms, immediateActions, preventionTips, observedDifferences, candidateDiseases, and recommendedProducts.
                 - If an optional input string or list is empty, return an empty string or empty array for that field.
                 - Return ONLY raw valid JSON matching the schema.
 
@@ -790,12 +1457,25 @@ class CropAiRepository(
                 $payloadJson
             """.trimIndent()
 
-            if (appContext != null) {
-                lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = false)
-            }
-
-            val jsonText = executeTranslationStreamingWithFailover(prompt)
-            val json = JSONObject(jsonText)
+            val rcSnapshot = remoteConfigProvider()
+            val jsonText = executeStructuredWithTemplatesAndResilience(
+                task = StructuredTaskType.TRANSLATION,
+                templateId = rcSnapshot.aiTemplateTranslation,
+                rcSnapshot = rcSnapshot,
+                language = targetLanguage,
+                templateInputsProvider = {
+                    mapOf(
+                        "targetLanguageDescription" to targetDesc,
+                        "payloadJson" to payloadJson
+                    )
+                },
+                requestContent = content { text(prompt) },
+                primaryTimeoutMs = TRANSLATION_PRIMARY_TIMEOUT_MS,
+                fallbackTimeoutMs = TRANSLATION_FALLBACK_TIMEOUT_MS
+            )
+            val json = JSONObject(jsonText.trim())
+            val translatedCandidates = mergeTranslatedCandidates(origCandidates, json.optJSONArray("candidateDiseases"))
+            val translatedProducts = mergeTranslatedProducts(origProducts, json.optJSONArray("recommendedProducts"))
             Result.success(
                 TranslatedScanContent(
                     cropDisplayName = json.optString("cropDisplayName").trim().ifBlank { scan.cropDisplayName },
@@ -820,7 +1500,9 @@ class CropAiRepository(
                     followUpQuestion = json.optString("followUpQuestion").trim().takeIf { it.isNotBlank() }
                         ?: followUpQuestion,
                     followUpAnswer = json.optString("followUpAnswer").trim().takeIf { it.isNotBlank() }
-                        ?: followUpAnswer
+                        ?: followUpAnswer,
+                    candidateDiseases = translatedCandidates,
+                    recommendedProducts = translatedProducts
                 )
             )
         } catch (e: TimeoutCancellationException) {
@@ -834,37 +1516,18 @@ class CropAiRepository(
         }
     }
 
-    private suspend fun executeTranslationStreamingWithFailover(prompt: String): String {
-        val streamPrompt: suspend (com.google.firebase.ai.GenerativeModel) -> String = { model ->
-            val buf = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val text = chunk.text
-                if (!text.isNullOrEmpty()) buf.append(text)
-            }
-            buf.toString().also {
-                if (it.isBlank()) throw IllegalStateException("Empty translation stream")
-            }
-        }
-        try {
-            return withTimeout(15_000L) {
-                streamPrompt(primaryTranslationModel)
-            }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Fast translation timed out; falling back to $PRIMARY_MODEL_NAME", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (isAppCheckTokenError(e)) {
-                lastTokenStatus = ensureValidAppCheckToken(appContext, forceRefresh = true)
-                delay(350L)
-            } else if (!isTransientModelOverloadError(e)) {
-                Log.w(TAG, "Fast translation error (${e.message}); trying fallback model")
-            }
-        }
-        return withTimeout(22_000L) {
-            streamPrompt(fallbackTranslationModel)
-        }
+    private fun buildCropContextDescription(cropType: CropType): String = when (cropType) {
+        CropType.AUTO -> "Unselected / AI Lens mode — identify any crop, fruit, vegetable, tree, herb, or flower directly from the photo"
+        CropType.RICE -> "Rice / Paddy (ধান - Boro, Aman, or Aus leaf, stem, or panicle)"
+        CropType.WHEAT -> "Wheat (গম - leaf, stem, or spike)"
+        CropType.POTATO -> "Potato (আলু - foliage or tuber)"
+        CropType.CHILI -> "Chili / Pepper (মরিচ - green/red chili leaves, curled shoots, or pods)"
+        CropType.VEGETABLES -> "Vegetables (শাকসবজি - e.g., tomato, brinjal/eggplant, bottle gourd, cucumber, bitter gourd, okra)"
+        CropType.JUTE -> "Jute & Mustard (পাট ও সরিষা - jute stem/leaves or mustard foliage/pods)"
+        CropType.MANGO -> "Mango & Litchi (আম ও লিচু - leaves, panicles/blossoms, or developing fruit)"
+        CropType.BANANA -> "Banana & Papaya (কলা ও পেঁপে - leaf or fruit)"
+        CropType.FLOWER -> "Flowers & Garden Plants (ফুল ও বাগানের গাছ - e.g., rose, hibiscus, marigold, bougainvillea, jasmine, orchid)"
+        CropType.OTHER -> "Other local crop or plant (ভুট্টা/ডাল/পান বা অন্যান্য — e.g., maize, lentil, pulse, betel leaf, or local fruit)"
     }
 
     private fun scaleBitmapForAi(source: Bitmap, maxDim: Int): Bitmap {
@@ -874,10 +1537,16 @@ class CropAiRepository(
         val ratio = minOf(maxDim.toFloat() / width, maxDim.toFloat() / height)
         val targetW = (width * ratio).toInt().coerceAtLeast(1)
         val targetH = (height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        return source.scale(targetW, targetH)
     }
 
-    private fun org.json.JSONArray?.toStringList(limit: Int): List<String> {
+    private fun encodeBitmapToBase64(bitmap: Bitmap): String {
+        val baos = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+        return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private fun JSONArray?.toStringList(limit: Int): List<String> {
         if (this == null) return emptyList()
         val list = mutableListOf<String>()
         for (i in 0 until minOf(length(), limit)) {
@@ -885,5 +1554,118 @@ class CropAiRepository(
             if (v.isNotEmpty()) list.add(v)
         }
         return list
+    }
+
+    private fun parseCandidateDiseases(array: JSONArray?): List<CandidateDisease> {
+        if (array == null) return emptyList()
+        val list = mutableListOf<CandidateDisease>()
+        for (i in 0 until minOf(array.length(), 3)) {
+            val obj = array.optJSONObject(i) ?: continue
+            val name = obj.optString("name").trim()
+            if (name.isEmpty()) continue
+            list.add(
+                CandidateDisease(
+                    name = name,
+                    scientificName = obj.optString("scientificName").trim(),
+                    confidencePercent = obj.optInt("confidencePercent", 0).coerceIn(0, 100),
+                    distinguishingHint = obj.optString("distinguishingHint").trim()
+                )
+            )
+        }
+        return list
+    }
+
+    private fun parseRecommendedProductInputs(array: JSONArray?): List<AiProductRecommendationInput> {
+        if (array == null) return emptyList()
+        val list = mutableListOf<AiProductRecommendationInput>()
+        for (i in 0 until minOf(array.length(), 5)) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString("id").trim()
+            if (id.isEmpty()) continue
+            val phiDays = if (obj.has("preHarvestIntervalDays") && !obj.isNull("preHarvestIntervalDays")) {
+                obj.optInt("preHarvestIntervalDays", -1).takeIf { it >= 0 }
+            } else {
+                null
+            }
+            list.add(
+                AiProductRecommendationInput(
+                    id = id,
+                    doseNote = obj.optString("doseNote").trim(),
+                    preHarvestIntervalDays = phiDays,
+                    protectiveGear = obj.optString("protectiveGear").trim()
+                )
+            )
+        }
+        return list
+    }
+
+    private fun mergeTranslatedCandidates(
+        originals: List<CandidateDisease>,
+        translatedArray: JSONArray?
+    ): List<CandidateDisease> {
+        if (originals.isEmpty() || translatedArray == null) return originals
+        return originals.mapIndexed { idx, orig ->
+            val obj = translatedArray.optJSONObject(idx) ?: return@mapIndexed orig
+            orig.copy(
+                name = obj.optString("name").trim().ifBlank { orig.name },
+                distinguishingHint = obj.optString("distinguishingHint").trim().ifBlank { orig.distinguishingHint }
+            )
+        }
+    }
+
+    private fun mergeTranslatedProducts(
+        originals: List<RecommendedProduct>,
+        translatedArray: JSONArray?
+    ): List<RecommendedProduct> {
+        if (originals.isEmpty() || translatedArray == null) return originals
+        return originals.mapIndexed { idx, orig ->
+            val obj = translatedArray.optJSONObject(idx) ?: return@mapIndexed orig
+            orig.copy(
+                title = obj.optString("title").trim().ifBlank { orig.title },
+                doseGuide = obj.optString("doseGuide").trim().ifBlank { orig.doseGuide },
+                waitingPeriod = obj.optString("waitingPeriod").trim().ifBlank { orig.waitingPeriod },
+                protectiveGear = obj.optString("protectiveGear").trim().ifBlank { orig.protectiveGear }
+            )
+        }
+    }
+
+    companion object {
+        fun isAuthExpiredError(throwable: Throwable?): Boolean {
+            if (throwable == null) return false
+            if (isAppCheckTokenError(throwable)) return false
+            return generateSequence(throwable) { it.cause }.any { cause ->
+                if (cause is AuthExpiredException ||
+                    cause is FirebaseAuthInvalidUserException ||
+                    cause is FirebaseAuthRecentLoginRequiredException
+                ) {
+                    return@any true
+                }
+                val msg = cause.message.orEmpty().lowercase()
+                AUTH_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
+                    msg.contains("unauthenticated") ||
+                    msg.contains("unauthorized") ||
+                    msg.contains("invalid id token") ||
+                    msg.contains("id token has expired") ||
+                    msg.contains("user-token-expired") ||
+                    msg.contains("token expired") ||
+                    msg.contains("requires authentication") ||
+                    msg.contains("requires recent login")
+            }
+        }
+
+        fun isAppCheckTokenError(throwable: Throwable?): Boolean {
+            if (throwable == null) return false
+            return generateSequence(throwable) { it.cause }.any { cause ->
+                val msg = cause.message.orEmpty().lowercase()
+                val name = cause.javaClass.simpleName.lowercase()
+                msg.contains("app check") ||
+                    msg.contains("appcheck") ||
+                    msg.contains("firebase token") ||
+                    msg.contains("attestation") ||
+                    (msg.contains("token") && msg.contains("invalid") && !msg.contains("id token")) ||
+                    (msg.contains("403") && (msg.contains("firebase") || msg.contains("forbidden"))) ||
+                    name.contains("appcheck")
+            }
+        }
     }
 }

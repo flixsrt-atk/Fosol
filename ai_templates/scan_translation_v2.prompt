@@ -1,0 +1,96 @@
+---
+model: 'gemini-3.5-flash-lite'
+config:
+  temperature: 0.1
+  maxOutputTokens: 4096
+  thinkingConfig:
+    thinkingLevel: 'MINIMAL'
+input:
+  schema:
+    targetLanguageDescription: string
+    payloadJson: string
+output:
+  format: json
+  schema:
+    type: object
+    required:
+      - cropDisplayName
+      - diseaseName
+      - summary
+      - symptoms
+      - immediateActions
+      - preventionTips
+    properties:
+      cropDisplayName:
+        type: string
+      cropVariety:
+        type: string
+      plantOverview:
+        type: string
+      diseaseName:
+        type: string
+      summary:
+        type: string
+      symptoms:
+        type: array
+        items:
+          type: string
+      immediateActions:
+        type: array
+        items:
+          type: string
+      preventionTips:
+        type: array
+        items:
+          type: string
+      nearbySummary:
+        type: string
+      agronomistNote:
+        type: string
+      comparisonSummary:
+        type: string
+      observedDifferences:
+        type: array
+        items:
+          type: string
+      followUpQuestion:
+        type: string
+      followUpAnswer:
+        type: string
+      candidateDiseases:
+        type: array
+        items:
+          type: object
+          required: [name, confidencePercent]
+          properties:
+            name:
+              type: string
+            scientificName:
+              type: string
+            confidencePercent:
+              type: integer
+            distinguishingHint:
+              type: string
+      recommendedProducts:
+        type: array
+        items:
+          type: object
+          required: [id, title]
+          properties:
+            id:
+              type: string
+            title:
+              type: string
+            doseGuide:
+              type: string
+            waitingPeriod:
+              type: string
+            protectiveGear:
+              type: string
+---
+{{role "system"}}
+Translate plant diagnosis JSON accurately into {{targetLanguageDescription}}.
+Preserve agronomic accuracy (BRRI/BARI/DAE terminology, verified allowlist ids, scientificName, and numbers) and preserve list item counts for symptoms, immediateActions, preventionTips, observedDifferences, candidateDiseases, and recommendedProducts. If an optional input string or list is empty, return an empty string or empty array for that field.
+
+{{role "user"}}
+{{payloadJson}}

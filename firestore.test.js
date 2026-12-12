@@ -613,3 +613,221 @@ test("CareReminders: owner CRUD with ONCE & CUSTOM repeats succeeds; invalid bou
   await assertSucceeds(aliceReminders.doc("rem_custom").delete());
 });
 
+test("Scan grounding fields: valid imageIssue, trustLevel, candidateDiseases, and recommendedProducts succeed while invalid enums or oversize lists fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const scansRef = aliceDb.collection("users").doc(ALICE_UID).collection("scans");
+
+  // Valid grounded scan payload
+  await assertSucceeds(
+    scansRef.doc("scan_grounded_ok").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "ধান",
+      diseaseName: "ধানের ব্লাস্ট",
+      scientificName: "Pyricularia oryzae",
+      healthStatus: "MILD",
+      confidencePercent: 72,
+      summary: "Possible rice blast on leaves.",
+      symptoms: ["Diamond spots"],
+      immediateActions: ["Drain standing water carefully"],
+      preventionTips: ["Balanced potash"],
+      languageCode: "bn",
+      imageIssue: "NONE",
+      trustLevel: "MEDIUM",
+      candidateDiseases: ["Brown Spot|Bipolaris oryzae|58|Oval uniform spots without gray center"],
+      recommendedProducts: ["dae_todo_rice_fungal|Rice Fungal Care|TODO|TODO|TODO|fungicide|true"],
+      latitude: 23.805,
+      longitude: 90.405,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid RETAKE_REQUIRED photo quality scan
+  await assertSucceeds(
+    scansRef.doc("scan_retake_ok").set({
+      userId: ALICE_UID,
+      cropType: "POTATO",
+      cropDisplayName: "Potato",
+      diseaseName: "Unclear photo",
+      scientificName: "",
+      healthStatus: "MILD",
+      confidencePercent: 25,
+      summary: "Please retake in daylight.",
+      symptoms: [],
+      immediateActions: ["Take a clearer close-up photo"],
+      preventionTips: [],
+      languageCode: "en",
+      imageIssue: "BLURRY",
+      trustLevel: "RETAKE_REQUIRED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject invalid imageIssue enum
+  await assertFails(
+    scansRef.doc("scan_bad_issue").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "Rice",
+      diseaseName: "Test",
+      scientificName: "",
+      healthStatus: "MILD",
+      confidencePercent: 50,
+      summary: "Test",
+      symptoms: [],
+      immediateActions: [],
+      preventionTips: [],
+      languageCode: "en",
+      imageIssue: "HACKED_ISSUE",
+      trustLevel: "LOW",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject invalid trustLevel enum
+  await assertFails(
+    scansRef.doc("scan_bad_trust").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "Rice",
+      diseaseName: "Test",
+      scientificName: "",
+      healthStatus: "MILD",
+      confidencePercent: 50,
+      summary: "Test",
+      symptoms: [],
+      immediateActions: [],
+      preventionTips: [],
+      languageCode: "en",
+      imageIssue: "NONE",
+      trustLevel: "GUARANTEED_100",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject candidateDiseases > 3 items
+  await assertFails(
+    scansRef.doc("scan_too_many_candidates").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "Rice",
+      diseaseName: "Test",
+      scientificName: "",
+      healthStatus: "MILD",
+      confidencePercent: 50,
+      summary: "Test",
+      symptoms: [],
+      immediateActions: [],
+      preventionTips: [],
+      languageCode: "en",
+      imageIssue: "NONE",
+      trustLevel: "MEDIUM",
+      candidateDiseases: ["A||10|", "B||10|", "C||10|", "D||10|"],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject recommendedProducts > 5 items
+  await assertFails(
+    scansRef.doc("scan_too_many_products").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "Rice",
+      diseaseName: "Test",
+      scientificName: "",
+      healthStatus: "MILD",
+      confidencePercent: 50,
+      summary: "Test",
+      symptoms: [],
+      immediateActions: [],
+      preventionTips: [],
+      languageCode: "en",
+      imageIssue: "NONE",
+      trustLevel: "MEDIUM",
+      recommendedProducts: ["1", "2", "3", "4", "5", "6"],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+});
+
+test("Scan helpfulness feedback: owner feedback updates succeed; invalid reason/types and cross-user writes fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const scansRef = aliceDb.collection("users").doc(ALICE_UID).collection("scans");
+
+  await assertSucceeds(
+    scansRef.doc("scan_fb").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "ধান",
+      diseaseName: "ধানের ব্লাস্ট",
+      scientificName: "Pyricularia oryzae",
+      healthStatus: "MILD",
+      confidencePercent: 80,
+      summary: "Leaf lesions spotted.",
+      symptoms: ["Lesions"],
+      immediateActions: ["Drain water"],
+      preventionTips: ["Balanced potash"],
+      languageCode: "bn",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Positive helpfulness feedback update succeeds
+  await assertSucceeds(
+    scansRef.doc("scan_fb").update({
+      feedbackHelpful: true,
+      feedbackAt: new Date(Date.now() - 2000),
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Negative feedback with valid FeedbackReason enum succeeds
+  await assertSucceeds(
+    scansRef.doc("scan_fb").update({
+      feedbackHelpful: false,
+      feedbackReason: "WRONG_DISEASE",
+      feedbackAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject invalid feedbackReason enum
+  await assertFails(
+    scansRef.doc("scan_fb").update({
+      feedbackHelpful: false,
+      feedbackReason: "INVALID_REASON",
+      feedbackAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject wrong type for feedbackHelpful
+  await assertFails(
+    scansRef.doc("scan_fb").update({
+      feedbackHelpful: "yes",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject cross-user feedback update by Bob
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("scans").doc("scan_fb").update({
+      feedbackHelpful: true,
+      feedbackAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+
+

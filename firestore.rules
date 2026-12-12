@@ -37,6 +37,24 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidCandidateList(items) {
+      return items is list &&
+             items.size() <= 3 &&
+             (items.size() < 1 || (items[0] is string && items[0].size() <= 300)) &&
+             (items.size() < 2 || (items[1] is string && items[1].size() <= 300)) &&
+             (items.size() < 3 || (items[2] is string && items[2].size() <= 300));
+    }
+
+    function isValidProductList(items) {
+      return items is list &&
+             items.size() <= 5 &&
+             (items.size() < 1 || (items[0] is string && items[0].size() <= 300)) &&
+             (items.size() < 2 || (items[1] is string && items[1].size() <= 300)) &&
+             (items.size() < 3 || (items[2] is string && items[2].size() <= 300)) &&
+             (items.size() < 4 || (items[3] is string && items[3].size() <= 300)) &&
+             (items.size() < 5 || (items[4] is string && items[4].size() <= 300));
+    }
+
     function isValidScan(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.cropType in ['AUTO', 'RICE', 'WHEAT', 'POTATO', 'CHILI', 'VEGETABLES', 'JUTE', 'MANGO', 'BANANA', 'FLOWER', 'OTHER'] &&
@@ -65,6 +83,13 @@ service cloud.firestore {
              (!('parentScanId' in data) || isValidId(data.parentScanId)) &&
              (!('lastFollowUpScanId' in data) || isValidId(data.lastFollowUpScanId)) &&
              (!('recoveryProbability' in data) || (data.recoveryProbability is int && data.recoveryProbability >= 0 && data.recoveryProbability <= 100)) &&
+             (!('imageIssue' in data) || data.imageIssue in ['NONE', 'TOO_BLURRY', 'BLURRY', 'TOO_DARK', 'TOO_FAR', 'NOT_A_PLANT', 'GLARE']) &&
+             (!('trustLevel' in data) || data.trustLevel in ['HIGH', 'MEDIUM', 'LOW', 'RETAKE_REQUIRED', 'PRELIMINARY']) &&
+             (!('candidateDiseases' in data) || isValidCandidateList(data.candidateDiseases)) &&
+             (!('recommendedProducts' in data) || isValidProductList(data.recommendedProducts)) &&
+             (!('feedbackHelpful' in data) || data.feedbackHelpful is bool) &&
+             (!('feedbackReason' in data) || data.feedbackReason == null || data.feedbackReason in ['WRONG_CROP', 'WRONG_DISEASE', 'UNCLEAR_STEPS']) &&
+             (!('feedbackAt' in data) || (data.feedbackAt is timestamp && data.feedbackAt <= request.time)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -114,7 +139,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(scanId) &&
                        incoming().keys().hasAll(['userId', 'cropType', 'cropDisplayName', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'plantOverview', 'farmerNotes', 'farmId', 'farmName', 'imageBase64', 'locationLabel', 'latitude', 'longitude', 'nearbySummary', 'nearbyAgroPlaces', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'treatmentStartedAt', 'parentScanId', 'lastFollowUpScanId', 'recoveryProbability', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'plantOverview', 'farmerNotes', 'farmId', 'farmName', 'imageBase64', 'locationLabel', 'latitude', 'longitude', 'nearbySummary', 'nearbyAgroPlaces', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'treatmentStartedAt', 'parentScanId', 'lastFollowUpScanId', 'recoveryProbability', 'imageIssue', 'trustLevel', 'candidateDiseases', 'recommendedProducts', 'feedbackHelpful', 'feedbackReason', 'feedbackAt', 'createdAt', 'updatedAt']) &&
                        isValidScan(incoming(), userId);
 
       allow update: if isOwner(userId) &&
@@ -122,7 +147,7 @@ service cloud.firestore {
                        isValidScan(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['farmId', 'farmName', 'treatmentStartedAt', 'lastFollowUpScanId', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['farmId', 'farmName', 'treatmentStartedAt', 'lastFollowUpScanId', 'feedbackHelpful', 'feedbackReason', 'feedbackAt', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(scanId);
     }

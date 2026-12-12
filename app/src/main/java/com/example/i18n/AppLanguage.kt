@@ -26,6 +26,10 @@ interface UiStrings {
     val signOut: String
     val signOutConfirmTitle: String
     val signOutConfirmBody: String
+    val authSessionExpiredTitle: String
+    val authSessionExpiredDesc: String
+    val authReauthenticateBtn: String
+    val authReauthSuccessMsg: String
     val cancel: String
     val confirm: String
     // Bottom Navigation
@@ -33,6 +37,7 @@ interface UiStrings {
     val navScan: String
     val navHistory: String
     val navFarmsAndGuide: String
+    val navFarmsTab: String
     // Network & Sync
     val networkOnlineBadge: String
     val networkOfflineBadge: String
@@ -112,12 +117,19 @@ interface UiStrings {
     val scanRetry: String
     val scanSavedBadge: String
     val scanNewScan: String
+    val scanPhotoPromptTitle: String
+    val scanOptionalDetailsTitle: String
+    val scanOptionalDetailsEmpty: String
+    val scanOptionalFarmLabel: String
+    val scanCropLabel: String
     // Voice Input
     val voiceInputContentDesc: String
     val voiceDialogPrompt: String
     val voiceOfflineFallbackTip: String
     // Offline Preliminary Analysis
     val offlineTriageTitle: String
+    val offlineRoughCheckBadge: String
+    val offlineExpandSignalsLabel: String
     val offlineTriageSubtitle: String
     val offlineQueuedBadge: String
     val offlineHealthyLikelyBadge: String
@@ -169,6 +181,10 @@ interface UiStrings {
     val resultAgronomistTitle: String
     val resultAgronomistDefault: String
     val resultDisclaimer: String
+    val resultLowTrustHeaderTitle: String
+    val resultSafetyLine: String
+    val resultMoreDetailsToggle: String
+    val resultSevereConsultOfficer: String
     val resultAskFollowUpTitle: String
     val resultAskPlaceholder: String
     val resultSendQuestion: String
@@ -176,11 +192,18 @@ interface UiStrings {
     val resultQuickQ2: String
     // History Screen
     val historyTitle: String
+    val historySearchHint: String
+    val historyCountFmt: String
     val historyFilterAll: String
     val historyFilterReminders: String
     val historyActiveReminderBadgeFmt: String
     val historyEmptyTitle: String
     val historyEmptySubtitle: String
+    val historyFilterEmptyTitle: String
+    val historyFilterEmptySubtitle: String
+    val historyClearFiltersBtn: String
+    val historySelectPromptTitle: String
+    val historySelectPromptSubtitle: String
     val historyStartScanBtn: String
     val historyDeleteConfirmTitle: String
     val historyDeleteConfirmBody: String
@@ -204,10 +227,19 @@ interface UiStrings {
     val farmSaveButton: String
     val farmPlotsUnit: String
     val farmNameRequiredError: String
+    val farmCountFmt: String
+    val farmScanCountFmt: String
+    val farmNoScansYet: String
+    val farmDeleteConfirmTitle: String
+    val farmDeleteConfirmBodyFmt: String
+    val farmsSupportingPaneTitle: String
     val guideSubtitle: String
     val guideSearchPlaceholder: String
     val guideFilterAllCrops: String
     val guideNoMatches: String
+    val guideCountFmt: String
+    val guideClearFiltersBtn: String
+    val guideMoreDetailsLabel: String
     val guideSymptomsLabel: String
     val guideControlLabel: String
     // Saved Photo, Sync Notifications & Nearby Agro Analysis
@@ -399,10 +431,101 @@ interface UiStrings {
     val nearbyRecenterDesc: String
     val nearbyViewOnMapsBtn: String
     val nearbyLiveMapBadge: String
+    val nearbyOsmAttributionLabel: String
+    val nearbyOsmAttributionContentDesc: String
+    val nearbyOsmReportIssueLabel: String
+    val nearbyResetFiltersBtn: String
+    val nearbyExpandedListTitle: String
+    val nearbyTilesUnavailableNotice: String
+    val nearbyFallbackDirectoryBanner: String
+    val nearbyFallbackBadge: String
+    // Grounded Diagnosis: Trust Tiers, Retake Advice, Differentials & Product Guide
+    val trustLevelHighLabel: String
+    val trustLevelMediumLabel: String
+    val trustLevelLowLabel: String
+    val trustLevelRetakeLabel: String
+    val trustLevelPreliminaryLabel: String
+    val retakeCardTitle: String
+    val retakeCardActionBtn: String
+    val imageIssueBlurryTip: String
+    val imageIssueTooDarkTip: String
+    val imageIssueTooFarTip: String
+    val imageIssueNotPlantTip: String
+    val imageIssueGlareTip: String
+    val candidateDiseasesTitle: String
+    val candidateDiseasesLowTrustTitle: String
+    val candidateDiseasesSubtitle: String
+    val recommendedProductsTitle: String
+    val recommendedProductsActiveIngredientLabel: String
+    val recommendedProductsDoseLabel: String
+    val recommendedProductsWaitingPeriodLabel: String
+    val recommendedProductsGearLabel: String
+    val recommendedProductsMaxAppsFmt: String
+    val recommendedProductsReapplyFmt: String
+    val recommendedProductsSourceLabel: String
+    val recommendedProductsVerifyBadge: String
+    val recommendedProductsDisclaimer: String
+    // Phase 2: Text Size, Home Today Card, Farm Strip & Grouped Reminders
+    val themeTextSizeLabel: String
+    val themeTextSizeNormal: String
+    val themeTextSizeLarge: String
+    val themeTextSizeExtraLarge: String
+    val homeTodayTitle: String
+    val homeTodayDueFmt: String
+    val homeTodayActiveTreatmentFmt: String
+    val homeTodayClearDesc: String
+    val homeTodayFirstScanAction: String
+    val homeTodayReviewRemindersAction: String
+    val homeTodayAddFarmAction: String
+    val homeWeatherRiskCheckLabel: String
+    val homeWeatherRiskTodoStatus: String
+    val homeWeatherRiskDisabledStatus: String
+    val homeAddFirstFarmTitle: String
+    val homeAddFirstFarmDesc: String
+    val homeAddFirstFarmBtn: String
+    val homeFarmHealthTitle: String
+    val homeFarmCountFmt: String
+    val homeHealthyCountFmt: String
+    val homeAttentionCountFmt: String
+    val homeManageFarmsBtn: String
+    val homeRemindersGroupToday: String
+    val homeRemindersGroupTomorrow: String
+    val homeRemindersGroupLater: String
+    val homeRemindersCompactEmpty: String
+    // Phase 3: Share Diagnosis Report, Helpfulness Feedback & Weather Risk Readiness
+    val actionShareDiagnosis: String
+    val shareDiagnosisChooserTitle: String
+    val shareReportHeader: String
+    val shareReportCropLabel: String
+    val shareReportDiseaseLabel: String
+    val shareReportStatusLabel: String
+    val shareReportConfidenceLabel: String
+    val shareReportSummaryLabel: String
+    val shareReportActionsLabel: String
+    val shareReportProductsLabel: String
+    val shareReportSafetyFooter: String
+    val shareOfflinePreliminaryNote: String
+    val feedbackCardTitle: String
+    val feedbackYesBtn: String
+    val feedbackNoBtn: String
+    val feedbackReasonPrompt: String
+    val feedbackReasonWrongCrop: String
+    val feedbackReasonWrongDisease: String
+    val feedbackReasonUnclearSteps: String
+    val feedbackThanksTitle: String
+    val feedbackThanksPositiveDesc: String
+    val feedbackThanksNegativeDesc: String
+    val weatherRiskDialogDesc: String
+    val weatherRiskStatusOn: String
+    val weatherRiskStatusOff: String
     // Generic
     val loading: String
     val errorGeneric: String
     val cameraUnavailable: String
+    val scanBlurWarningTitle: String
+    val scanBlurWarningDesc: String
+    val scanDailyCapWarningTitleFmt: String
+    val scanDailyCapWarningDesc: String
 }
 
 fun stringsFor(language: AppLanguage): UiStrings = when (language) {
@@ -425,12 +548,17 @@ private object BanglaUiStrings : UiStrings {
     override val signOut = "লগ আউট"
     override val signOutConfirmTitle = "লগ আউট করবেন?"
     override val signOutConfirmBody = "আবার ব্যবহার করতে Google দিয়ে প্রবেশ করুন।"
+    override val authSessionExpiredTitle = "সেশন মেয়াদ শেষ হয়েছে"
+    override val authSessionExpiredDesc = "নিরাপত্তার কারণে আবার Google দিয়ে প্রবেশ করুন। আপনার তোলা ছবি ও নোট নিরাপদ থাকবে।"
+    override val authReauthenticateBtn = "আবার প্রবেশ করুন"
+    override val authReauthSuccessMsg = "সেশন নবায়ন হয়েছে। এখন আবার চেষ্টা করুন।"
     override val cancel = "বাতিল"
     override val confirm = "লগ আউট"
     override val navHome = "হোম"
     override val navScan = "পরীক্ষা"
     override val navHistory = "ইতিহাস"
     override val navFarmsAndGuide = "খামার ও গাইড"
+    override val navFarmsTab = "খামার"
     override val networkOnlineBadge = "অনলাইন"
     override val networkOfflineBadge = "অফলাইন"
     override val statusBarOfflineMsg = "অফলাইন — প্রাথমিক পরীক্ষা চালু; অনলাইনে সিঙ্ক হবে।"
@@ -506,10 +634,17 @@ private object BanglaUiStrings : UiStrings {
     override val scanRetry = "আবার চেষ্টা করুন"
     override val scanSavedBadge = "ইতিহাসে সংরক্ষিত"
     override val scanNewScan = "নতুন ছবি পরীক্ষা"
+    override val scanPhotoPromptTitle = "পাতার পরিষ্কার ছবি দিন"
+    override val scanOptionalDetailsTitle = "বাড়তি তথ্য (ঐচ্ছিক)"
+    override val scanOptionalDetailsEmpty = "খামার, জাত বা নোট যোগ করুন"
+    override val scanOptionalFarmLabel = "খামার"
+    override val scanCropLabel = "ফসল"
     override val voiceInputContentDesc = "ভয়েস ইনপুট"
     override val voiceDialogPrompt = "বাংলা বা ইংরেজিতে বলুন..."
     override val voiceOfflineFallbackTip = "কীবোর্ডের মাইক চাপুন বা টাইপ করুন।"
     override val offlineTriageTitle = "প্রাথমিক অফলাইন ফলাফল"
+    override val offlineRoughCheckBadge = "প্রাথমিক ধারণা (অফলাইন)"
+    override val offlineExpandSignalsLabel = "পাতার রঙ ও ছবির সংকেত দেখুন"
     override val offlineTriageSubtitle = "পাতার রঙ অনুযায়ী প্রাথমিক যাচাই"
     override val offlineQueuedBadge = "অটো-সিঙ্কের জন্য জমা হয়েছে"
     override val offlineHealthyLikelyBadge = "গাছটি তুলনামূলক সুস্থ দেখাচ্ছে"
@@ -560,17 +695,28 @@ private object BanglaUiStrings : UiStrings {
     override val resultAgronomistTitle = "কৃষি পরামর্শ"
     override val resultAgronomistDefault = "রোগ দ্রুত ছড়ালে উপজেলা কৃষি অফিসে যোগাযোগ করুন।"
     override val resultDisclaimer = "প্রাথমিক পরামর্শ — বালাইনাশক ব্যবহারের আগে কৃষি কর্মকর্তার পরামর্শ নিন।"
+    override val resultLowTrustHeaderTitle = "স্পষ্ট ফল পাওয়া যায়নি — আবার ছবি তুলুন"
+    override val resultSafetyLine = "ওষুধের লেবেল পড়ুন, সুরক্ষা পোশাক পরুন, শিশু ও জলাশয় থেকে দূরে রাখুন এবং কাটার আগে অপেক্ষার সময় মানুন।"
+    override val resultMoreDetailsToggle = "আরো তথ্য (লক্ষণ, প্রতিরোধ ও গাছের বিবরণ)"
+    override val resultSevereConsultOfficer = "সমস্যা গুরুতর — যাচাই ছাড়া স্প্রে দেবেন না, দ্রুত নিকটস্থ কৃষি কর্মকর্তার সাথে কথা বলুন।"
     override val resultAskFollowUpTitle = "আরও প্রশ্ন করুন"
     override val resultAskPlaceholder = "যেমন: জৈব উপায় কী?"
     override val resultSendQuestion = "পাঠান"
     override val resultQuickQ1 = "জৈব চিকিৎসা কী?"
     override val resultQuickQ2 = "ছড়ানো কীভাবে আটকাব?"
     override val historyTitle = "পরীক্ষার ইতিহাস"
+    override val historySearchHint = "ফসল বা রোগ খুঁজুন..."
+    override val historyCountFmt = "%dটি ফলাফল"
     override val historyFilterAll = "সব"
     override val historyFilterReminders = "রিমাইন্ডার"
     override val historyActiveReminderBadgeFmt = "রিমাইন্ডার: %s"
     override val historyEmptyTitle = "কোনো পরীক্ষা নেই"
     override val historyEmptySubtitle = "ফসল পরীক্ষার ফলাফল এখানে জমা থাকবে।"
+    override val historyFilterEmptyTitle = "কোনো মিল পাওয়া যায়নি"
+    override val historyFilterEmptySubtitle = "অন্য ফিল্টার বেছে নিন বা সার্চ মুছে দেখুন।"
+    override val historyClearFiltersBtn = "সব দেখুন"
+    override val historySelectPromptTitle = "বাম দিক থেকে একটি পরীক্ষা বেছে নিন"
+    override val historySelectPromptSubtitle = "বিস্তারিত ফলাফল ও করণীয় এখানে দেখতে পাবেন।"
     override val historyStartScanBtn = "পরীক্ষা শুরু করুন"
     override val historyDeleteConfirmTitle = "রেকর্ড মুছবেন?"
     override val historyDeleteConfirmBody = "এই তথ্য স্থায়ীভাবে মুছে যাবে।"
@@ -593,10 +739,19 @@ private object BanglaUiStrings : UiStrings {
     override val farmSaveButton = "সংরক্ষণ"
     override val farmPlotsUnit = "টি প্লট"
     override val farmNameRequiredError = "খামারের নাম লিখুন।"
+    override val farmCountFmt = "%dটি খামার"
+    override val farmScanCountFmt = "%dটি পরীক্ষা"
+    override val farmNoScansYet = "এখনো পরীক্ষা নেই"
+    override val farmDeleteConfirmTitle = "খামার মুছবেন?"
+    override val farmDeleteConfirmBodyFmt = "%s তালিকা থেকে মুছে যাবে। আগের পরীক্ষাগুলো ইতিহাসে থাকবে।"
+    override val farmsSupportingPaneTitle = "তুলনা ও কাছের সেবা"
     override val guideSubtitle = "২৮+ ফসল ও বাগানের রোগ (অফলাইন)"
     override val guideSearchPlaceholder = "রোগ বা ফসল খুঁজুন..."
     override val guideFilterAllCrops = "সব"
     override val guideNoMatches = "কোনো রোগ পাওয়া যায়নি।"
+    override val guideCountFmt = "%dটি রোগের গাইড"
+    override val guideClearFiltersBtn = "সব দেখুন"
+    override val guideMoreDetailsLabel = "কারণ, প্রতিরোধ ও কাছের সেবা"
     override val guideSymptomsLabel = "লক্ষণ"
     override val guideControlLabel = "করণীয়"
     override val scanPhotoSavedServerBadge = "সার্ভারে সংরক্ষিত"
@@ -782,9 +937,97 @@ private object BanglaUiStrings : UiStrings {
     override val nearbyRecenterDesc = "আমার অবস্থানে যান"
     override val nearbyViewOnMapsBtn = "Google Maps-এ পিন"
     override val nearbyLiveMapBadge = "ইন্টারঅ্যাক্টিভ ম্যাপ"
+    override val nearbyOsmAttributionLabel = "© OpenStreetMap অবদানকারীবৃন্দ"
+    override val nearbyOsmAttributionContentDesc = "OpenStreetMap কপিরাইট ও লাইসেন্স দেখুন"
+    override val nearbyOsmReportIssueLabel = "ম্যাপ ভুল জানান"
+    override val nearbyResetFiltersBtn = "সব দেখুন (১৫ কিমি)"
+    override val nearbyExpandedListTitle = "কাছের তালিকা"
+    override val nearbyTilesUnavailableNotice = "ম্যাপ টাইলস লোড হচ্ছে না — ভেক্টর গ্রিড ও পিন চালু আছে"
+    override val nearbyFallbackDirectoryBanner = "আঞ্চলিক কৃষি অফিসের অফলাইন রেফারেন্স দেখানো হচ্ছে। সঠিক উপজেলা অফিস ও নম্বর স্থানীয় DAE অফিসে যাচাই করুন।"
+    override val nearbyFallbackBadge = "অফলাইন রেফারেন্স (DAE যাচাই প্রয়োজন)"
+    override val trustLevelHighLabel = "নিশ্চিত ফলাফল"
+    override val trustLevelMediumLabel = "সম্ভাব্য ফলাফল"
+    override val trustLevelLowLabel = "অনিশ্চিত — যাচাই করুন"
+    override val trustLevelRetakeLabel = "নতুন ছবি প্রয়োজন"
+    override val trustLevelPreliminaryLabel = "প্রাথমিক (অফলাইন)"
+    override val retakeCardTitle = "ছবি স্পষ্ট নয় — আবার তুলুন"
+    override val retakeCardActionBtn = "নতুন ছবি তুলুন"
+    override val imageIssueBlurryTip = "ছবি ঝাপসা এসেছে। হাত স্থির রেখে আক্রান্ত পাতা বা ফলের কাছ থেকে স্পষ্ট ছবি তুলুন।"
+    override val imageIssueTooDarkTip = "আলো খুব কম। পরিষ্কার দিনের আলোতে ছবি তুললে রোগ সহজে ধরা পড়বে।"
+    override val imageIssueTooFarTip = "গাছ অনেক দূরে আছে। আক্রান্ত পাতার কাছ থেকে ফ্রেম ভরে ছবি তুলুন।"
+    override val imageIssueNotPlantTip = "ছবিতে ফসল বা গাছ স্পষ্ট বোঝা যাচ্ছে না। অনুগ্রহ করে ফসলের পাতা বা ফলের ছবি তুলুন।"
+    override val imageIssueGlareTip = "কড়া রোদে ছবি ঝলসে গেছে। পাতার ওপর ছায়া ধরে আবার তুলুন।"
+    override val candidateDiseasesTitle = "আরও সম্ভাব্য রোগ"
+    override val candidateDiseasesLowTrustTitle = "সম্ভাব্য মিল (কম নিশ্চয়তা)"
+    override val candidateDiseasesSubtitle = "নিশ্চিত হতে নিচের লক্ষণগুলোর সাথে মিলিয়ে দেখুন:"
+    override val recommendedProductsTitle = "অনুমোদিত উপকরণ গাইড"
+    override val recommendedProductsActiveIngredientLabel = "উপাদান:"
+    override val recommendedProductsDoseLabel = "মাত্রা:"
+    override val recommendedProductsWaitingPeriodLabel = "বিরতি (PHI):"
+    override val recommendedProductsGearLabel = "সুরক্ষা সরঞ্জাম:"
+    override val recommendedProductsMaxAppsFmt = "সর্বোচ্চ প্রয়োগ: %d বার"
+    override val recommendedProductsReapplyFmt = "পুনঃপ্রয়োগ বিরতি: %d দিন"
+    override val recommendedProductsSourceLabel = "তথ্যসূত্র:"
+    override val recommendedProductsVerifyBadge = "কৃষি অফিসে যাচাই করুন"
+    override val recommendedProductsDisclaimer = "স্প্রে করার আগে উপজেলা কৃষি অফিস বা অনুমোদিত ডিলারের সাথে সঠিক নাম ও মাত্রা যাচাই করুন।"
+    override val themeTextSizeLabel = "লেখার আকার"
+    override val themeTextSizeNormal = "স্বাভাবিক"
+    override val themeTextSizeLarge = "বড়"
+    override val themeTextSizeExtraLarge = "অতি বড়"
+    override val homeTodayTitle = "আজকের কাজ"
+    override val homeTodayDueFmt = "%dটি কাজ আজ বাকি"
+    override val homeTodayActiveTreatmentFmt = "%dটি চিকিৎসা চলছে"
+    override val homeTodayClearDesc = "সব ঠিক আছে। সপ্তাহে একবার পাতা পরীক্ষা করুন।"
+    override val homeTodayFirstScanAction = "প্রথম ছবি তুলুন"
+    override val homeTodayReviewRemindersAction = "কাজগুলো দেখুন"
+    override val homeTodayAddFarmAction = "খামার যোগ করুন"
+    override val homeWeatherRiskCheckLabel = "আবহাওয়া ঝুঁকি"
+    override val homeWeatherRiskTodoStatus = "যাচাই বাকি"
+    override val homeWeatherRiskDisabledStatus = "বন্ধ"
+    override val homeAddFirstFarmTitle = "প্রথম খামার যোগ করুন"
+    override val homeAddFirstFarmDesc = "খামারের নাম ও ফসল যোগ করলে প্রতিটি জমির অবস্থা এক নজরে দেখা যাবে।"
+    override val homeAddFirstFarmBtn = "খামার যোগ"
+    override val homeFarmHealthTitle = "খামারের অবস্থা"
+    override val homeFarmCountFmt = "%dটি খামার"
+    override val homeHealthyCountFmt = "%dটি সুস্থ"
+    override val homeAttentionCountFmt = "%dটি নজরে রাখুন"
+    override val homeManageFarmsBtn = "খামার দেখুন"
+    override val homeRemindersGroupToday = "আজ"
+    override val homeRemindersGroupTomorrow = "আগামীকাল"
+    override val homeRemindersGroupLater = "পরবর্তী"
+    override val homeRemindersCompactEmpty = "চিকিৎসা বা পুনরায় পরীক্ষার রিমাইন্ডার দিন"
+    override val actionShareDiagnosis = "শেয়ার করুন"
+    override val shareDiagnosisChooserTitle = "পরামর্শ শেয়ার করুন"
+    override val shareReportHeader = "সুস্থ ফসল — ফসল পরীক্ষার রিপোর্ট"
+    override val shareReportCropLabel = "ফসল"
+    override val shareReportDiseaseLabel = "সম্ভাব্য সমস্যা"
+    override val shareReportStatusLabel = "অবস্থা"
+    override val shareReportConfidenceLabel = "নিশ্চয়তা"
+    override val shareReportSummaryLabel = "সারসংক্ষেপ"
+    override val shareReportActionsLabel = "তাৎক্ষণিক করণীয়"
+    override val shareReportProductsLabel = "যাচাইযোগ্য উপকরণ"
+    override val shareReportSafetyFooter = "নিরাপত্তা সতর্কতা: প্রাথমিক পরামর্শ — যেকোনো বালাইনাশক ব্যবহারের আগে উপজেলা কৃষি অফিস বা অনুমোদিত ডিলারের সাথে সঠিক নাম, মাত্রা ও কাটার আগের বিরতি (PHI) যাচাই করুন।"
+    override val shareOfflinePreliminaryNote = "প্রাথমিক অফলাইন যাচাই — অনলাইনে এলে চূড়ান্ত পরীক্ষা সম্পন্ন হবে।"
+    override val feedbackCardTitle = "এই পরামর্শ কি কাজে এসেছে?"
+    override val feedbackYesBtn = "হ্যাঁ, কাজে এসেছে"
+    override val feedbackNoBtn = "না, ঠিক নয়"
+    override val feedbackReasonPrompt = "কেন সহায়ক হয়নি? (ঐচ্ছিক)"
+    override val feedbackReasonWrongCrop = "ফসল ভুল চিনেছে"
+    override val feedbackReasonWrongDisease = "রোগটি আলাদা"
+    override val feedbackReasonUnclearSteps = "করণীয় স্পষ্ট নয়"
+    override val feedbackThanksTitle = "মতামতের জন্য ধন্যবাদ!"
+    override val feedbackThanksPositiveDesc = "আপনার মতামত কৃষি পরামর্শ আরও নিখুঁত করতে সাহায্য করবে।"
+    override val feedbackThanksNegativeDesc = "অনিশ্চিত হলে দিনের আলোতে পাতার কাছ থেকে স্পষ্ট ছবি তুলুন বা উপজেলা কৃষি অফিসের সাথে কথা বলুন।"
+    override val weatherRiskDialogDesc = "আবহাওয়া ঝুঁকি সতর্কতা প্রস্তুতি মোডে আছে। যাচাইকৃত কৃষি আবহাওয়া সীমা (BMD/DAE) ও আবহাওয়া সংযোগ যুক্ত হলে বৃষ্টির ঝাপটা, আর্দ্রতা ও কুয়াশাভিত্তিক সতর্কতা দেখাবে। অনুমানভিত্তিক কোনো মাত্রা এখানে দেখানো হয়নি।"
+    override val weatherRiskStatusOn = "আবহাওয়া সতর্কতা ফিচার চালু (যাচাইকৃত সীমা TODO)"
+    override val weatherRiskStatusOff = "আবহাওয়া সতর্কতা সাময়িক বন্ধ আছে"
     override val loading = "লোড হচ্ছে..."
     override val errorGeneric = "সমস্যা হয়েছে। আবার চেষ্টা করুন।"
     override val cameraUnavailable = "ক্যামেরা পাওয়া যায়নি। গ্যালারি থেকে নিন।"
+    override val scanBlurWarningTitle = "ছবি কিছুটা ঝাপসা হতে পারে"
+    override val scanBlurWarningDesc = "আরও স্পষ্ট ফলাফলের জন্য হাত স্থির রেখে পাতার কাছ থেকে ছবি তুলুন, অথবা চাইলে এই ছবি দিয়েই পরীক্ষা করতে পারেন।"
+    override val scanDailyCapWarningTitleFmt = "আজকের দৈনিক পরীক্ষা সীমা (%d/%d) পূর্ণ হয়েছে"
+    override val scanDailyCapWarningDesc = "আপনি আজকের নিয়মিত পরীক্ষা সীমায় পৌঁছেছেন। জরুরি প্রয়োজনে এখনো পরীক্ষা করতে পারবেন, বা History থেকে আগের পরামর্শ দেখুন।"
 }
 
 private object EnglishUiStrings : UiStrings {
@@ -802,12 +1045,17 @@ private object EnglishUiStrings : UiStrings {
     override val signOut = "Sign out"
     override val signOutConfirmTitle = "Sign out?"
     override val signOutConfirmBody = "Sign in with Google again to access saved data."
+    override val authSessionExpiredTitle = "Session expired"
+    override val authSessionExpiredDesc = "Please sign in with Google again to continue. Your photo and notes will stay saved."
+    override val authReauthenticateBtn = "Sign in again"
+    override val authReauthSuccessMsg = "Session refreshed. You can try again now."
     override val cancel = "Cancel"
     override val confirm = "Sign out"
     override val navHome = "Home"
     override val navScan = "Scan"
     override val navHistory = "History"
     override val navFarmsAndGuide = "Farms & Guide"
+    override val navFarmsTab = "Farms"
     override val networkOnlineBadge = "Online"
     override val networkOfflineBadge = "Offline"
     override val statusBarOfflineMsg = "Offline — quick check active; syncs online."
@@ -883,10 +1131,17 @@ private object EnglishUiStrings : UiStrings {
     override val scanRetry = "Try Again"
     override val scanSavedBadge = "Saved to History"
     override val scanNewScan = "Scan Another"
+    override val scanPhotoPromptTitle = "Snap or pick a leaf photo"
+    override val scanOptionalDetailsTitle = "Optional details"
+    override val scanOptionalDetailsEmpty = "Farm, variety, or notes"
+    override val scanOptionalFarmLabel = "Farm"
+    override val scanCropLabel = "Crop"
     override val voiceInputContentDesc = "Voice input"
     override val voiceDialogPrompt = "Speak in Bangla or English..."
     override val voiceOfflineFallbackTip = "Tap your keyboard mic or type here."
     override val offlineTriageTitle = "Offline Check"
+    override val offlineRoughCheckBadge = "Rough check (offline)"
+    override val offlineExpandSignalsLabel = "View leaf color signals"
     override val offlineTriageSubtitle = "On-device leaf color analysis"
     override val offlineQueuedBadge = "Queued for AI sync when online"
     override val offlineHealthyLikelyBadge = "Leaf color looks mostly healthy green"
@@ -937,17 +1192,28 @@ private object EnglishUiStrings : UiStrings {
     override val resultAgronomistTitle = "Agronomist Advice"
     override val resultAgronomistDefault = "Consult your local agriculture office if symptoms spread."
     override val resultDisclaimer = "Advisory only — verify chemical treatments with a local specialist."
+    override val resultLowTrustHeaderTitle = "Unclear result — retake photo needed"
+    override val resultSafetyLine = "Read the label, wear protection, keep away from children and water sources, and observe the pre-harvest interval."
+    override val resultMoreDetailsToggle = "More details (symptoms, prevention & plant info)"
+    override val resultSevereConsultOfficer = "Severe symptoms detected — do not use unverified sprays. Consult your nearest Krishi/DAE officer."
     override val resultAskFollowUpTitle = "Ask Follow-Up"
     override val resultAskPlaceholder = "e.g., Organic treatment?"
     override val resultSendQuestion = "Ask"
     override val resultQuickQ1 = "Organic treatment?"
     override val resultQuickQ2 = "Stop spread?"
     override val historyTitle = "Scan History"
+    override val historySearchHint = "Search crop or disease..."
+    override val historyCountFmt = "%d scans"
     override val historyFilterAll = "All"
     override val historyFilterReminders = "Reminders"
     override val historyActiveReminderBadgeFmt = "Reminder: %s"
     override val historyEmptyTitle = "No scans yet"
     override val historyEmptySubtitle = "Saved plant scans appear here."
+    override val historyFilterEmptyTitle = "No matching scans"
+    override val historyFilterEmptySubtitle = "Try a different filter or clear your search."
+    override val historyClearFiltersBtn = "Show All"
+    override val historySelectPromptTitle = "Select a scan"
+    override val historySelectPromptSubtitle = "Pick a scan from the list to inspect diagnosis and care steps."
     override val historyStartScanBtn = "Start First Scan"
     override val historyDeleteConfirmTitle = "Delete scan?"
     override val historyDeleteConfirmBody = "This record will be permanently removed."
@@ -970,10 +1236,19 @@ private object EnglishUiStrings : UiStrings {
     override val farmSaveButton = "Save"
     override val farmPlotsUnit = "plots"
     override val farmNameRequiredError = "Enter a farm name."
+    override val farmCountFmt = "%d farms"
+    override val farmScanCountFmt = "%d scans"
+    override val farmNoScansYet = "No scans yet"
+    override val farmDeleteConfirmTitle = "Delete farm?"
+    override val farmDeleteConfirmBodyFmt = "Remove %s from your farms? Past scans remain in History."
+    override val farmsSupportingPaneTitle = "Recovery & Nearby"
     override val guideSubtitle = "28+ crop & garden diseases (offline)"
     override val guideSearchPlaceholder = "Search crop or disease..."
     override val guideFilterAllCrops = "All"
     override val guideNoMatches = "No matching diseases found."
+    override val guideCountFmt = "%d guides"
+    override val guideClearFiltersBtn = "Show All"
+    override val guideMoreDetailsLabel = "Cause, prevention & nearby help"
     override val guideSymptomsLabel = "Symptoms"
     override val guideControlLabel = "Control"
     override val scanPhotoSavedServerBadge = "Saved online"
@@ -1159,7 +1434,95 @@ private object EnglishUiStrings : UiStrings {
     override val nearbyRecenterDesc = "Center on my location"
     override val nearbyViewOnMapsBtn = "View on Maps"
     override val nearbyLiveMapBadge = "Interactive Map"
+    override val nearbyOsmAttributionLabel = "© OpenStreetMap contributors"
+    override val nearbyOsmAttributionContentDesc = "View OpenStreetMap copyright and contributors"
+    override val nearbyOsmReportIssueLabel = "Report a map issue"
+    override val nearbyResetFiltersBtn = "Show All (15 km)"
+    override val nearbyExpandedListTitle = "Nearby Places"
+    override val nearbyTilesUnavailableNotice = "Map tiles unavailable — offline vector grid & pins active"
+    override val nearbyFallbackDirectoryBanner = "Showing offline regional DAE references. Verify exact local Upazila office address & phone."
+    override val nearbyFallbackBadge = "Offline Reference (Verify DAE)"
+    override val trustLevelHighLabel = "High confidence"
+    override val trustLevelMediumLabel = "Possible match"
+    override val trustLevelLowLabel = "Low certainty — verify"
+    override val trustLevelRetakeLabel = "Retake photo needed"
+    override val trustLevelPreliminaryLabel = "Preliminary (offline)"
+    override val retakeCardTitle = "Photo unclear — please retake"
+    override val retakeCardActionBtn = "Retake Photo"
+    override val imageIssueBlurryTip = "Photo is blurry. Hold steady and focus closely on the affected leaf or fruit."
+    override val imageIssueTooDarkTip = "Photo is too dark. Take a picture in bright daylight for a reliable check."
+    override val imageIssueTooFarTip = "Subject is too far away. Move closer so the affected leaf fills the frame."
+    override val imageIssueNotPlantTip = "No crop or leaf detected clearly. Please capture a photo of your plant."
+    override val imageIssueGlareTip = "Strong glare on the leaf. Shade the leaf gently and retake the photo."
+    override val candidateDiseasesTitle = "Other possibilities"
+    override val candidateDiseasesLowTrustTitle = "Possible matches (low confidence)"
+    override val candidateDiseasesSubtitle = "Compare these close alternatives before treating:"
+    override val recommendedProductsTitle = "Approved Input Guide"
+    override val recommendedProductsActiveIngredientLabel = "Active ingredient:"
+    override val recommendedProductsDoseLabel = "Dose:"
+    override val recommendedProductsWaitingPeriodLabel = "Harvest waiting period:"
+    override val recommendedProductsGearLabel = "Protective gear:"
+    override val recommendedProductsMaxAppsFmt = "Max applications: %d"
+    override val recommendedProductsReapplyFmt = "Reapply interval: %d days"
+    override val recommendedProductsSourceLabel = "Source:"
+    override val recommendedProductsVerifyBadge = "Verify with Ag Office"
+    override val recommendedProductsDisclaimer = "Verify exact product name, dose, and harvest waiting interval with your Upazila Agriculture Office before spraying."
+    override val themeTextSizeLabel = "Text size"
+    override val themeTextSizeNormal = "Normal"
+    override val themeTextSizeLarge = "Large"
+    override val themeTextSizeExtraLarge = "Extra large"
+    override val homeTodayTitle = "Today"
+    override val homeTodayDueFmt = "%d due today"
+    override val homeTodayActiveTreatmentFmt = "%d active treatment"
+    override val homeTodayClearDesc = "All caught up. Check leaves weekly for early signs."
+    override val homeTodayFirstScanAction = "Take first scan"
+    override val homeTodayReviewRemindersAction = "Review due tasks"
+    override val homeTodayAddFarmAction = "Add a farm"
+    override val homeWeatherRiskCheckLabel = "Weather risk"
+    override val homeWeatherRiskTodoStatus = "Setup pending"
+    override val homeWeatherRiskDisabledStatus = "Off"
+    override val homeAddFirstFarmTitle = "Add your first farm"
+    override val homeAddFirstFarmDesc = "Track your fields, primary crops, and recent health status together."
+    override val homeAddFirstFarmBtn = "Add farm"
+    override val homeFarmHealthTitle = "Farm health"
+    override val homeFarmCountFmt = "%d farms"
+    override val homeHealthyCountFmt = "%d healthy"
+    override val homeAttentionCountFmt = "%d need care"
+    override val homeManageFarmsBtn = "Manage"
+    override val homeRemindersGroupToday = "Today"
+    override val homeRemindersGroupTomorrow = "Tomorrow"
+    override val homeRemindersGroupLater = "Later"
+    override val homeRemindersCompactEmpty = "Set spray or follow-up reminders"
+    override val actionShareDiagnosis = "Share"
+    override val shareDiagnosisChooserTitle = "Share Diagnosis Report"
+    override val shareReportHeader = "সুস্থ ফসল — Crop Diagnosis Report"
+    override val shareReportCropLabel = "Crop"
+    override val shareReportDiseaseLabel = "Assessment"
+    override val shareReportStatusLabel = "Status"
+    override val shareReportConfidenceLabel = "Confidence"
+    override val shareReportSummaryLabel = "Summary"
+    override val shareReportActionsLabel = "Immediate Actions"
+    override val shareReportProductsLabel = "Verified Input Notes"
+    override val shareReportSafetyFooter = "Safety Notice: Advisory only — verify exact product name, dose, and pre-harvest interval (PHI) with your Upazila Agriculture Office before spraying."
+    override val shareOfflinePreliminaryNote = "Preliminary offline check — full AI analysis will sync when online."
+    override val feedbackCardTitle = "Was this diagnosis helpful?"
+    override val feedbackYesBtn = "Yes, helpful"
+    override val feedbackNoBtn = "No, not helpful"
+    override val feedbackReasonPrompt = "What missed the mark? (Optional)"
+    override val feedbackReasonWrongCrop = "Wrong crop"
+    override val feedbackReasonWrongDisease = "Wrong disease"
+    override val feedbackReasonUnclearSteps = "Unclear steps"
+    override val feedbackThanksTitle = "Thanks for your feedback!"
+    override val feedbackThanksPositiveDesc = "Your feedback helps improve crop guidance."
+    override val feedbackThanksNegativeDesc = "Consider retaking a closer leaf photo in daylight or consulting your Upazila DAE officer."
+    override val weatherRiskDialogDesc = "Weather risk advisories are in readiness mode. Once verified BMD/DAE disease-weather thresholds and weather sync are supplied, humidity, rainfall, and fog alerts will appear here. No unverified thresholds are shown."
+    override val weatherRiskStatusOn = "Weather alerts flag enabled (verified thresholds TODO)"
+    override val weatherRiskStatusOff = "Weather alerts are currently turned off"
     override val loading = "Loading..."
     override val errorGeneric = "Something went wrong. Please try again."
     override val cameraUnavailable = "Camera unavailable. Pick from Gallery."
+    override val scanBlurWarningTitle = "Photo looks slightly blurry"
+    override val scanBlurWarningDesc = "For best accuracy, steady your phone and capture a sharper close-up—or analyze this photo anyway."
+    override val scanDailyCapWarningTitleFmt = "Daily scan advisory (%d/%d today)"
+    override val scanDailyCapWarningDesc = "You've reached today's recommended AI scan pace. Urgent checks still work anytime, or review saved results in History."
 }
