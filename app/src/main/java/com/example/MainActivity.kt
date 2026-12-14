@@ -16,6 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,16 +26,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -104,6 +113,9 @@ import com.example.data.repository.FarmAndScanRepository
 import com.example.data.repository.LanguageRepository
 import com.example.data.repository.ReminderRepository
 import com.example.data.repository.RemoteConfigRepository
+import com.example.data.repository.TreatmentPlanRepository
+import com.example.data.units.LocalUnitSettings
+import com.example.data.weather.WeatherAlertWorker
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.i18n.stringsFor
@@ -116,6 +128,7 @@ import com.example.ui.components.AppBottomNavigationBar
 import com.example.ui.components.AppNavigationRail
 import com.example.ui.components.ConnectivityStatusStrip
 import com.example.ui.components.LanguageTogglePill
+import com.example.ui.components.LocalUnitsSettingsDialog
 import com.example.ui.components.NAV_ROUTE_FARMS_GUIDE
 import com.example.ui.components.NAV_ROUTE_FARMS_GUIDE_PATTERN
 import com.example.ui.components.NAV_ROUTE_HISTORY
@@ -139,6 +152,7 @@ import com.example.ui.theme.HealthyCroppingTheme
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.resolveEffectiveThemePreference
+import com.example.ui.viewmodel.AccountDeletionUiState
 import com.example.ui.viewmodel.DiagnosisUiState
 import com.example.ui.viewmodel.MainViewModel
 import com.google.firebase.Firebase
@@ -172,6 +186,7 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 class MainActivity : ComponentActivity() {
     private var openHistoryFlag by mutableStateOf(false)
     private var openScanId by mutableStateOf<String?>(null)
+    private var followUpScanIdExtra by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -194,9 +209,13 @@ class MainActivity : ComponentActivity() {
             HealthyCroppingRoot(
                 pendingOpenHistory = openHistoryFlag,
                 pendingOpenScanId = openScanId,
+                pendingFollowUpScanId = followUpScanIdExtra,
                 onConsumeNotificationOpen = {
                     openHistoryFlag = false
                     openScanId = null
+                },
+                onConsumeFollowUpOpen = {
+                    followUpScanIdExtra = null
                 }
             )
         }
@@ -213,6 +232,11 @@ class MainActivity : ComponentActivity() {
 
     private fun consumeNotificationExtras(intent: Intent?) {
         if (intent == null) return
+        val followUpParentId = intent.getStringExtra(ScanNotificationHelper.EXTRA_FOLLOW_UP_PARENT_SCAN_ID)
+        if (!followUpParentId.isNullOrBlank()) {
+            followUpScanIdExtra = followUpParentId
+            return
+        }
         val shouldOpenHistory = intent.getBooleanExtra(ScanNotificationHelper.EXTRA_OPEN_HISTORY, false)
         val scanId = intent.getStringExtra(ScanNotificationHelper.EXTRA_OPEN_SCAN_ID)
         if (shouldOpenHistory || !scanId.isNullOrBlank()) {
@@ -227,7 +251,9 @@ fun HealthyCroppingRoot(
     auth: FirebaseAuth = Firebase.auth,
     pendingOpenHistory: Boolean = false,
     pendingOpenScanId: String? = null,
-    onConsumeNotificationOpen: () -> Unit = {}
+    pendingFollowUpScanId: String? = null,
+    onConsumeNotificationOpen: () -> Unit = {},
+    onConsumeFollowUpOpen: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -290,7 +316,9 @@ fun HealthyCroppingRoot(
                     languageRepo = languageRepo,
                     pendingOpenHistory = pendingOpenHistory,
                     pendingOpenScanId = pendingOpenScanId,
+                    pendingFollowUpScanId = pendingFollowUpScanId,
                     onConsumeNotificationOpen = onConsumeNotificationOpen,
+                    onConsumeFollowUpOpen = onConsumeFollowUpOpen,
                     onLanguageChange = { newLang ->
                         scope.launch { languageRepo.setLanguage(newLang) }
                     },
@@ -325,7 +353,9 @@ private fun AuthenticatedShell(
     languageRepo: LanguageRepository,
     pendingOpenHistory: Boolean,
     pendingOpenScanId: String?,
+    pendingFollowUpScanId: String?,
     onConsumeNotificationOpen: () -> Unit,
+    onConsumeFollowUpOpen: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onOpenThemePicker: () -> Unit,
     onSignOut: () -> Unit
@@ -351,12 +381,19 @@ private fun AuthenticatedShell(
                     isOnlineProvider = { networkMonitor.checkCurrentlyOnline() },
                     notificationHelper = scanNotifHelper
                 )
+                val planRepo = TreatmentPlanRepository(
+                    context = app,
+                    db = db,
+                    isOnlineProvider = { networkMonitor.checkCurrentlyOnline() },
+                    reminderRepository = reminderRepo
+                )
                 MainViewModel(
                     repository = FarmAndScanRepository(
                         db = db,
                         isOnlineProvider = { networkMonitor.checkCurrentlyOnline() },
                         scanCacheDao = roomDb.scanCacheDao(),
-                        farmCacheDao = roomDb.farmCacheDao()
+                        farmCacheDao = roomDb.farmCacheDao(),
+                        appContext = app
                     ),
                     aiRepository = CropAiRepository(app),
                     networkMonitor = networkMonitor,
@@ -371,7 +408,9 @@ private fun AuthenticatedShell(
                     reminderRepository = reminderRepo,
                     diseaseGuideDao = roomDb.diseaseGuideDao(),
                     appContext = app,
-                    languageRepository = languageRepo
+                    languageRepository = languageRepo,
+                    treatmentPlanRepository = planRepo,
+                    farmWeatherCacheDao = roomDb.farmWeatherCacheDao()
                 )
             }
         }
@@ -432,6 +471,24 @@ private fun AuthenticatedShell(
     val userPreferredCrops by viewModel.userPreferredCrops.collectAsStateWithLifecycle()
     val cameraRationaleShown by viewModel.cameraRationaleShown.collectAsStateWithLifecycle()
     val notificationRationaleShown by viewModel.notificationRationaleShown.collectAsStateWithLifecycle()
+    val historyPageScans by viewModel.historyPageScans.collectAsStateWithLifecycle()
+    val historyHasMore by viewModel.historyHasMore.collectAsStateWithLifecycle()
+    val historyIsLoadingMore by viewModel.historyIsLoadingMore.collectAsStateWithLifecycle()
+    val historySearchResults by viewModel.historySearchResults.collectAsStateWithLifecycle()
+    val farmsStripScans by viewModel.farmsStripScans.collectAsStateWithLifecycle()
+    val farmsStripHasMore by viewModel.farmsStripHasMore.collectAsStateWithLifecycle()
+    val farmsStripIsLoadingMore by viewModel.farmsStripIsLoadingMore.collectAsStateWithLifecycle()
+    val accountDeletionState by viewModel.accountDeletionState.collectAsStateWithLifecycle()
+    val activePlans by viewModel.activePlans.collectAsStateWithLifecycle()
+    val activePlansByScanId by viewModel.activePlansByScanId.collectAsStateWithLifecycle()
+    val farmWeatherCacheByFarmId by viewModel.farmWeatherCacheByFarmId.collectAsStateWithLifecycle()
+    val localUnitSettings by viewModel.localUnitSettings.collectAsStateWithLifecycle()
+
+    LaunchedEffect(userId, remoteConfigSnapshot.weatherAlertsEnabled) {
+        if (remoteConfigSnapshot.weatherAlertsEnabled) {
+            WeatherAlertWorker.enqueueDaily(context)
+        }
+    }
 
     if (onboardingCompleted == null) {
         Box(
@@ -519,11 +576,15 @@ private fun AuthenticatedShell(
             )
         }
     }
+    val nearestOfficeWithPhone = remember(nearbyUiState.places) {
+        nearbyUiState.places.firstOrNull { !it.phone.isNullOrBlank() }
+    }
     var showReminderHub by remember { mutableStateOf(false) }
     var editingReminder by remember { mutableStateOf<CareReminder?>(null) }
     var showHomeReminderPicker by remember { mutableStateOf(false) }
     var homeReminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
+    var showLocalUnitsDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val triggerInPlaceReauth: () -> Unit = {
@@ -576,6 +637,15 @@ private fun AuthenticatedShell(
         }
     }
 
+    fun openGuideEntry(guideId: String) {
+        navController.navigate("$ROUTE_FARMS_GUIDE?guideEntryId=$guideId") {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = false
+            }
+            launchSingleTop = true
+        }
+    }
+
     LaunchedEffect(pendingOpenHistory, pendingOpenScanId, scansState) {
         if (pendingOpenHistory || !pendingOpenScanId.isNullOrBlank()) {
             navigateTab(ROUTE_HISTORY)
@@ -590,6 +660,13 @@ private fun AuthenticatedShell(
                 onConsumeNotificationOpen()
             }
         }
+    }
+
+    LaunchedEffect(pendingFollowUpScanId, scansState) {
+        val targetFollowUpId = pendingFollowUpScanId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        viewModel.startFollowUpScanById(targetFollowUpId)
+        navigateTab(ROUTE_SCAN)
+        onConsumeFollowUpOpen()
     }
 
     val haptic = LocalHapticFeedback.current
@@ -634,6 +711,8 @@ private fun AuthenticatedShell(
                                 onOpenNearby = { openNearbyScreen() },
                                 onOpenReminderHub = { showReminderHub = true },
                                 onOpenThemePicker = onOpenThemePicker,
+                                onOpenAccountDeletion = { viewModel.openAccountDeletionDialog() },
+                                onOpenLocalUnits = { showLocalUnitsDialog = true },
                                 onSignOutClick = { showSignOutConfirm = true }
                             )
                         },
@@ -750,7 +829,15 @@ private fun AuthenticatedShell(
                                 weatherReport = weatherUiState.report,
                                 isWeatherLoading = weatherUiState.isLoading,
                                 weatherError = weatherUiState.errorMessage,
-                                onRefreshWeather = { viewModel.refreshWeather(language, forceRefresh = true) }
+                                onRefreshWeather = { viewModel.refreshWeather(language, forceRefresh = true) },
+                                activePlans = activePlans,
+                                onOpenPlanScan = { scanId ->
+                                    val matched = allScans.firstOrNull { it.id == scanId }
+                                    if (matched != null) {
+                                        viewModel.selectHistoryScan(matched)
+                                        navigateTab(ROUTE_HISTORY)
+                                    }
+                                }
                             )
                         }
                         composable(ROUTE_SCAN) {
@@ -849,10 +936,44 @@ private fun AuthenticatedShell(
                                 },
                                 onToggleActionStepDone = { scan, stepIdx ->
                                     viewModel.toggleActionStepDone(scan.id, stepIdx)
+                                },
+                                onLoadFullPhoto = { scan -> viewModel.loadFullScanPhotoBitmap(scan) },
+                                activePlansByScanId = activePlansByScanId,
+                                localUnitSettings = localUnitSettings,
+                                nearestOfficeWithPhone = nearestOfficeWithPhone,
+                                onStartTreatmentPlan = { scan ->
+                                    viewModel.startTreatmentPlan(scan, language)
+                                    maybePromptNotificationPermission()
+                                },
+                                onTogglePlanStep = { planId, stepId ->
+                                    viewModel.togglePlanStep(planId, stepId)
+                                },
+                                onUpdatePlanCheckpoints = { planId, days, scan ->
+                                    viewModel.updatePlanCheckpoints(planId, days, scan, language)
+                                    maybePromptNotificationPermission()
+                                },
+                                onTakeFollowUpPhoto = { scan ->
+                                    viewModel.startFollowUpScan(scan)
+                                    navigateTab(ROUTE_SCAN)
+                                },
+                                onOpenInGuide = { guideId -> openGuideEntry(guideId) },
+                                onSubmitStructuredFeedback = { scan, verdict, cropId, diseaseId, consent, reason ->
+                                    viewModel.submitStructuredFeedback(
+                                        scan = scan,
+                                        verdict = verdict,
+                                        correctCropId = cropId,
+                                        correctDiseaseId = diseaseId,
+                                        photoConsent = consent,
+                                        reason = reason,
+                                        language = language
+                                    )
                                 }
                             )
                         }
                         composable(ROUTE_HISTORY) {
+                            LaunchedEffect(Unit) {
+                                viewModel.loadHistoryInitial()
+                            }
                             val historyScanId = liveHistorySelectedScan?.id.orEmpty()
                             val historyCheckedSteps by remember(historyScanId) {
                                 if (historyScanId.isNotBlank()) {
@@ -921,6 +1042,44 @@ private fun AuthenticatedShell(
                                 },
                                 onToggleActionStepDone = { scan, stepIdx ->
                                     viewModel.toggleActionStepDone(scan.id, stepIdx)
+                                },
+                                paginatedScans = historyPageScans,
+                                hasMoreScans = historyHasMore,
+                                isLoadingMoreScans = historyIsLoadingMore,
+                                searchResults = historySearchResults,
+                                onLoadMoreScans = { viewModel.loadHistoryNextPage() },
+                                onFilterChange = { status -> viewModel.setHistoryFilter(status) },
+                                onSearchQueryChange = { q -> viewModel.setHistorySearchQuery(q) },
+                                onLoadFullPhoto = { scan -> viewModel.loadFullScanPhotoBitmap(scan) },
+                                activePlansByScanId = activePlansByScanId,
+                                localUnitSettings = localUnitSettings,
+                                nearestOfficeWithPhone = nearestOfficeWithPhone,
+                                onStartTreatmentPlan = { scan ->
+                                    viewModel.startTreatmentPlan(scan, language)
+                                    maybePromptNotificationPermission()
+                                },
+                                onTogglePlanStep = { planId, stepId ->
+                                    viewModel.togglePlanStep(planId, stepId)
+                                },
+                                onUpdatePlanCheckpoints = { planId, days, scan ->
+                                    viewModel.updatePlanCheckpoints(planId, days, scan, language)
+                                    maybePromptNotificationPermission()
+                                },
+                                onTakeFollowUpPhoto = { scan ->
+                                    viewModel.startFollowUpScan(scan)
+                                    navigateTab(ROUTE_SCAN)
+                                },
+                                onOpenInGuide = { guideId -> openGuideEntry(guideId) },
+                                onSubmitStructuredFeedback = { scan, verdict, cropId, diseaseId, consent, reason ->
+                                    viewModel.submitStructuredFeedback(
+                                        scan = scan,
+                                        verdict = verdict,
+                                        correctCropId = cropId,
+                                        correctDiseaseId = diseaseId,
+                                        photoConsent = consent,
+                                        reason = reason,
+                                        language = language
+                                    )
                                 }
                             )
                         }
@@ -931,10 +1090,19 @@ private fun AuthenticatedShell(
                                     type = NavType.StringType
                                     nullable = true
                                     defaultValue = null
+                                },
+                                navArgument("guideEntryId") {
+                                    type = NavType.StringType
+                                    nullable = true
+                                    defaultValue = null
                                 }
                             )
                         ) { backStack ->
+                            LaunchedEffect(Unit) {
+                                viewModel.loadFarmsStripInitial()
+                            }
                             val preselectedScanId = backStack.arguments?.getString("scanId")
+                            val guideEntryId = backStack.arguments?.getString("guideEntryId")
                             FarmsAndGuideScreen(
                                 strings = strings,
                                 language = language,
@@ -972,7 +1140,35 @@ private fun AuthenticatedShell(
                                 },
                                 onReauthenticateClick = triggerInPlaceReauth,
                                 allReminders = allReminders,
-                                onRetry = { viewModel.retryLoadData() }
+                                onRetry = { viewModel.retryLoadData() },
+                                comparisonScans = farmsStripScans,
+                                hasMoreComparisonScans = farmsStripHasMore,
+                                isLoadingMoreComparisonScans = farmsStripIsLoadingMore,
+                                onLoadMoreComparisonScans = { viewModel.loadMoreFarmsStripScans() },
+                                onLoadFullPhoto = { scan -> viewModel.loadFullScanPhotoBitmap(scan) },
+                                initialGuideEntryId = guideEntryId,
+                                activePlans = activePlans,
+                                localUnitSettings = localUnitSettings,
+                                farmWeatherCache = farmWeatherCacheByFarmId,
+                                onToggleFarmWeatherMute = { farm, muted ->
+                                    viewModel.toggleFarmWeatherMute(farm, muted, language)
+                                },
+                                onSaveFarmDetails = { existingId, name, location, primaryCrop, plotCount, notes, growthStage, areaValue, areaUnit, plantingDateEpochMs, expectedHarvestDateEpochMs, onComplete ->
+                                    viewModel.saveFarm(
+                                        existingId = existingId,
+                                        name = name,
+                                        location = location,
+                                        primaryCrop = primaryCrop,
+                                        plotCount = plotCount,
+                                        notes = notes,
+                                        growthStage = growthStage,
+                                        areaValue = areaValue,
+                                        areaUnit = areaUnit,
+                                        plantingDateEpochMs = plantingDateEpochMs,
+                                        expectedHarvestDateEpochMs = expectedHarvestDateEpochMs,
+                                        onComplete = onComplete
+                                    )
+                                }
                             )
                         }
                         composable(ROUTE_NEARBY) {
@@ -1210,6 +1406,30 @@ private fun AuthenticatedShell(
             }
         )
     }
+    if (accountDeletionState !is AccountDeletionUiState.Idle) {
+        AccountDeletionDialog(
+            state = accountDeletionState,
+            isOnline = isOnline,
+            strings = strings,
+            onConfirmDelete = {
+                viewModel.deleteAccountAndData(
+                    context = context,
+                    credentialManager = credentialManager,
+                    language = language
+                )
+            },
+            onDismiss = { viewModel.dismissAccountDeletionDialog() }
+        )
+    }
+    if (showLocalUnitsDialog) {
+        LocalUnitsSettingsDialog(
+            currentSettings = localUnitSettings,
+            strings = strings,
+            language = language,
+            onSave = { updated -> viewModel.updateLocalUnitSettings(updated) },
+            onDismiss = { showLocalUnitsDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -1226,7 +1446,9 @@ internal fun MainTopBarActions(
     onOpenNearby: () -> Unit,
     onOpenReminderHub: () -> Unit,
     onOpenThemePicker: () -> Unit,
-    onSignOutClick: () -> Unit
+    onSignOutClick: () -> Unit,
+    onOpenAccountDeletion: () -> Unit = {},
+    onOpenLocalUnits: () -> Unit = {}
 ) {
     var showOverflowMenu by remember { mutableStateOf(false) }
 
@@ -1354,6 +1576,52 @@ internal fun MainTopBarActions(
                     },
                     modifier = Modifier.testTag("menu_item_theme")
                 )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = strings.menuLocalUnits,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.Flask,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    onClick = {
+                        showOverflowMenu = false
+                        onOpenLocalUnits()
+                    },
+                    modifier = Modifier.testTag("menu_item_local_units")
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = strings.menuAccountAndData,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.ShieldCheck,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    },
+                    onClick = {
+                        showOverflowMenu = false
+                        onOpenAccountDeletion()
+                    },
+                    modifier = Modifier.testTag("menu_item_account_data")
+                )
             }
         }
         IconButton(
@@ -1369,4 +1637,181 @@ internal fun MainTopBarActions(
             )
         }
     }
+}
+
+@Composable
+internal fun AccountDeletionDialog(
+    state: AccountDeletionUiState,
+    isOnline: Boolean,
+    strings: UiStrings,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var acknowledged by remember(state) { mutableStateOf(false) }
+    val isInProgress = state is AccountDeletionUiState.InProgress
+
+    AlertDialog(
+        onDismissRequest = { if (!isInProgress) onDismiss() },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("account_delete_dialog"),
+        icon = {
+            Icon(
+                imageVector = AppIcons.Trash,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error
+            )
+        },
+        title = {
+            Text(
+                text = strings.accountDeleteDialogTitle,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = strings.accountDeleteDialogSummary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Text(
+                        text = strings.accountDeleteDataList,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+                Text(
+                    text = strings.accountDeleteKeepLanguageNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                if (!isOnline && !isInProgress) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("account_delete_offline_error")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.CloudOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = strings.accountDeleteOfflineError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+
+                if (state is AccountDeletionUiState.Error) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("account_delete_error_banner")
+                    ) {
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                if (state is AccountDeletionUiState.InProgress) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .testTag("account_delete_progress")
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.4.dp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            text = state.stepMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Checkbox) { acknowledged = !acknowledged }
+                            .padding(vertical = 4.dp)
+                            .testTag("account_delete_checkbox")
+                    ) {
+                        Checkbox(
+                            checked = acknowledged,
+                            onCheckedChange = null
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.accountDeleteCheckboxLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                enabled = acknowledged && isOnline && !isInProgress,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("account_delete_confirm_button")
+            ) {
+                Text(strings.accountDeleteConfirmBtn)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isInProgress,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("account_delete_cancel_button")
+            ) {
+                Text(strings.cancel)
+            }
+        }
+    )
 }

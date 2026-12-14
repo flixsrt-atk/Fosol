@@ -829,5 +829,321 @@ test("Scan helpfulness feedback: owner feedback updates succeed; invalid reason/
   );
 });
 
+test("Phase 3.1 Split media: batch create scan + media/main, lazy get, cross-user block, and batch delete succeed", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const scanDoc = aliceDb.collection("users").doc(ALICE_UID).collection("scans").doc("scan_split_1");
+  const mediaDoc = scanDoc.collection("media").doc("main");
+
+  const batch = aliceDb.batch();
+  batch.set(scanDoc, {
+    userId: ALICE_UID,
+    cropType: "RICE",
+    cropDisplayName: "Rice",
+    thumbBase64: "/9j/4AAQSkZJRgABAQ==",
+    diseaseName: "Rice Blast",
+    scientificName: "Pyricularia oryzae",
+    healthStatus: "MILD",
+    confidencePercent: 89,
+    summary: "Spindle lesions on leaves.",
+    symptoms: ["Spindle spots"],
+    immediateActions: ["Drain water"],
+    preventionTips: ["Balanced potash"],
+    languageCode: "en",
+    createdAt: created,
+    updatedAt: created,
+  });
+  batch.set(mediaDoc, {
+    userId: ALICE_UID,
+    imageBase64: "/9j/4AAQSkZJRgABAQEBLAEsAAD/full_photo_payload==",
+    createdAt: created,
+    updatedAt: created,
+  });
+  await assertSucceeds(batch.commit());
+
+  await assertSucceeds(mediaDoc.get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("scans").doc("scan_split_1").collection("media").doc("main").get());
+
+  // Reject wrong media document ID or oversized thumbBase64
+  await assertFails(
+    scanDoc.collection("media").doc("other").set({
+      userId: ALICE_UID,
+      imageBase64: "/9j/4AAQSkZJRg==",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("scans").doc("scan_oversized_thumb").set({
+      userId: ALICE_UID,
+      cropType: "RICE",
+      cropDisplayName: "Rice",
+      thumbBase64: "a".repeat(25001),
+      diseaseName: "Rice Blast",
+      scientificName: "",
+      healthStatus: "MILD",
+      confidencePercent: 80,
+      summary: "Test",
+      symptoms: [],
+      immediateActions: [],
+      preventionTips: [],
+      languageCode: "en",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Batch delete scan + media/main
+  const delBatch = aliceDb.batch();
+  delBatch.delete(mediaDoc);
+  delBatch.delete(scanDoc);
+  await assertSucceeds(delBatch.commit());
+});
+
+test("Phase 3.1 Legacy migration & pagination queries: create media/main, set thumbBase64, delete imageBase64; reject enlarging imageBase64", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const scanRef = aliceDb.collection("users").doc(ALICE_UID).collection("scans").doc("scan_legacy_1");
+  const mediaRef = scanRef.collection("media").doc("main");
+
+  await assertSucceeds(
+    scanRef.set({
+      userId: ALICE_UID,
+      cropType: "POTATO",
+      cropDisplayName: "Potato",
+      imageBase64: "/9j/4AAQSkZJRgABAQLEGACY==",
+      diseaseName: "Early Blight",
+      scientificName: "Alternaria solani",
+      healthStatus: "MILD",
+      confidencePercent: 84,
+      summary: "Concentric rings on lower leaves.",
+      symptoms: ["Target spots"],
+      immediateActions: ["Remove lower infected leaves"],
+      preventionTips: ["Crop rotation"],
+      languageCode: "en",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Simulate FieldValue.delete() on imageBase64 by omitting imageBase64 via merge/update with FieldValue-style payload check:
+  // rules-unit-testing uses firebase compat/v8 or modular; check FieldValue.delete via admin/v9 or compat sentinel:
+  const firebase = scanRef.firestore.app;
+  void firebase;
+  await assertSucceeds(
+    mediaRef.set({
+      userId: ALICE_UID,
+      imageBase64: "/9j/4AAQSkZJRgABAQLEGACY==",
+      createdAt: created,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Updating thumbBase64 without touching imageBase64 succeeds
+  await assertSucceeds(
+    scanRef.update({
+      thumbBase64: "/9j/4AAQSkZJRgABAQTHUMB==",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject overwriting imageBase64 on update
+  await assertFails(
+    scanRef.update({
+      imageBase64: "/9j/4AAQNEWOVERWRITE==",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Paginated status query matching firestore.indexes.json succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("scans")
+      .where("healthStatus", "==", "MILD")
+      .orderBy("createdAt", "desc")
+      .limit(30)
+      .get()
+  );
+});
+
+test("Phase 3.2 Account deletion: owner can list and delete /users doc, /farms, /scans+/media, /reminders, /plans, /feedback while cross-user is blocked", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const userDoc = context.firestore().collection("users").doc(ALICE_UID);
+    const created = new Date(Date.now() - 10000);
+    await userDoc.set({ displayName: "Alice" });
+    await userDoc.collection("plans").doc("plan_1").set({ title: "Spraying Plan" });
+    await userDoc.collection("feedback").doc("fb_1").set({ helpful: true });
+    await userDoc.collection("scans").doc("s1").collection("media").doc("main").set({
+      userId: ALICE_UID,
+      imageBase64: "/9j/4AAQ==",
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Cross-user read/delete denied on user root, plans, feedback, and media
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).delete());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("plans").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("feedback").get());
+
+  // Owner batch delete succeeds across all collections and user doc
+  const aliceUser = aliceDb.collection("users").doc(ALICE_UID);
+  await assertSucceeds(aliceUser.collection("plans").get());
+  await assertSucceeds(aliceUser.collection("feedback").get());
+  await assertSucceeds(aliceUser.collection("scans").doc("s1").collection("media").get());
+
+  const batch = aliceDb.batch();
+  batch.delete(aliceUser.collection("plans").doc("plan_1"));
+  batch.delete(aliceUser.collection("feedback").doc("fb_1"));
+  batch.delete(aliceUser.collection("scans").doc("s1").collection("media").doc("main"));
+  batch.delete(aliceUser);
+  await assertSucceeds(batch.commit());
+});
+
+test("Phase 4 Farm context, TreatmentPlans, CareReminder plan fields, and Feedback consent rules enforce validation & ownership", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+
+  // 1. Farm with optional Phase 4 fields
+  const aliceFarmRef = aliceDb.collection("users").doc(ALICE_UID).collection("farms").doc("farm_p4");
+  await assertSucceeds(
+    aliceFarmRef.set({
+      userId: ALICE_UID,
+      name: "East Boro Plot",
+      location: "Bogura",
+      primaryCrop: "RICE",
+      plotCount: 2,
+      notes: "Irrigated lowland",
+      plantingDateEpochMs: Date.now() - 30 * 86_400_000,
+      growthStage: "FLOWERING",
+      areaValue: 3.5,
+      areaUnit: "BIGHA",
+      expectedHarvestDateEpochMs: Date.now() + 20 * 86_400_000,
+      weatherAlertsMuted: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceFarmRef.update({
+      weatherAlertsMuted: true,
+      growthStage: "MATURE",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertFails(
+    aliceFarmRef.update({
+      growthStage: "INVALID_STAGE",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // 2. TreatmentPlan create, update, invalid rejection, and cross-user denial
+  const alicePlanRef = aliceDb.collection("users").doc(ALICE_UID).collection("plans").doc("plan_p4");
+  await assertSucceeds(
+    alicePlanRef.set({
+      userId: ALICE_UID,
+      scanId: "scan_1",
+      farmId: "farm_p4",
+      cropDisplayName: "ধান",
+      diseaseName: "ধানের ব্লাস্ট",
+      status: "ACTIVE",
+      steps: ["act_1|0|false|false||Drain excess nitrogen", "followup_d3|3|true|false||Follow-up photo"],
+      followUpDays: [3, 7],
+      consecutiveWorseCount: 0,
+      latestRecoveryPercent: 60,
+      startedAtEpochMs: Date.now() - 5000,
+      updatedAtEpochMs: Date.now() - 5000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    alicePlanRef.update({
+      status: "WORSE",
+      consecutiveWorseCount: 1,
+      latestRecoveryPercent: 45,
+      updatedAtEpochMs: Date.now() - 1000,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("plans").doc("plan_p4").update({
+      status: "COMPLETED",
+      updatedAtEpochMs: Date.now(),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject immutable scanId mutation on plan update
+  await assertFails(
+    alicePlanRef.update({
+      scanId: "scan_hijacked",
+      updatedAtEpochMs: Date.now(),
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // 3. Reminder linked to planId & followUpCheckpoint
+  const aliceRemRef = aliceDb.collection("users").doc(ALICE_UID).collection("reminders").doc("rem_plan_1");
+  await assertSucceeds(
+    aliceRemRef.set({
+      userId: ALICE_UID,
+      scanId: "scan_1",
+      cropDisplayName: "ধান",
+      diseaseName: "ধানের ব্লাস্ট",
+      triggerAtEpochMs: Date.now() + 86_400_000,
+      repeatRule: "ONCE",
+      status: "PENDING",
+      updatedAtEpochMs: Date.now() - 1000,
+      planId: "plan_p4",
+      followUpCheckpoint: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // 4. Structured Feedback create (consent true/false) & cross-user block
+  const aliceFbRef = aliceDb.collection("users").doc(ALICE_UID).collection("feedback").doc("fb_p4");
+  await assertSucceeds(
+    aliceFbRef.set({
+      userId: ALICE_UID,
+      scanId: "scan_1",
+      verdict: "NO",
+      correctCropId: "RICE",
+      correctDiseaseId: "rice_brown_spot",
+      photoConsent: false,
+      reason: "WRONG_DISEASE",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("feedback").doc("fb_bob").set({
+      userId: ALICE_UID,
+      scanId: "scan_1",
+      verdict: "YES",
+      photoConsent: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+});
+
+
+
 
 

@@ -59,20 +59,23 @@ class ReminderRepository(
         triggerAtEpochMs: Long,
         repeatRule: RepeatRule,
         customIntervalDays: Int?,
-        note: String?
+        note: String?,
+        planId: String? = null,
+        followUpCheckpoint: Boolean = false
     ): Result<CareReminder> {
         return try {
             val nowMs = System.currentTimeMillis()
             val reminderId = "rem_${UUID.randomUUID().toString().replace("-", "")}"
             val safeScanId = scan.id.trim().takeIf { it.matches(VALID_ID_REGEX) }
                 ?: "local_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-            val compactThumb = ScanImageCodec.encodeCompactThumbBase64(scan.imageBase64)
+            val compactThumb = ScanImageCodec.encodeCompactThumbBase64(scan.effectiveThumbBase64())
             val safeCustom = if (repeatRule == RepeatRule.CUSTOM) {
                 (customIntervalDays ?: 2).coerceIn(1, 90)
             } else {
                 null
             }
             val cleanNote = note?.trim()?.takeIf { it.isNotBlank() }?.take(300)
+            val cleanPlanId = planId?.trim()?.takeIf { it.matches(VALID_ID_REGEX) }
 
             val entity = CareReminderEntity(
                 id = reminderId,
@@ -90,7 +93,9 @@ class ReminderRepository(
                 updatedAtEpochMs = nowMs,
                 pendingCloudSync = true,
                 existsOnCloud = false,
-                isDeleted = false
+                isDeleted = false,
+                planId = cleanPlanId,
+                followUpCheckpoint = followUpCheckpoint
             )
 
             dao.upsert(entity)
@@ -266,8 +271,25 @@ class ReminderRepository(
         }
     }
 
+    suspend fun deleteFollowUpRemindersForPlan(userId: String, planId: String) {
+        val all = dao.getAllSnapshot(userId)
+        all.filter { !it.isDeleted && it.planId == planId && it.followUpCheckpoint && it.status != ReminderStatus.DONE.wireName }
+            .forEach { entity ->
+                deleteReminder(userId, entity.id)
+            }
+    }
+
     suspend fun rescheduleAllActiveAlarms() {
         alarmScheduler.rescheduleAllActive(dao)
+    }
+
+    suspend fun cancelAllAlarmsAndClearUser(userId: String) {
+        val all = dao.getAllSnapshot(userId)
+        for (entity in all) {
+            runCatching { notificationHelper.cancelCareReminderNotification(entity.id) }
+            runCatching { alarmScheduler.cancelReminder(entity.id) }
+        }
+        dao.deleteAllForUser(userId)
     }
 
     suspend fun syncWithFirestore(userId: String) {

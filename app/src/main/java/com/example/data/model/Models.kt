@@ -229,6 +229,29 @@ data class RecommendedProduct(
     }
 }
 
+enum class GrowthStage(val wireName: String) {
+    SEEDLING("SEEDLING"),
+    VEGETATIVE("VEGETATIVE"),
+    FLOWERING("FLOWERING"),
+    FRUITING("FRUITING"),
+    MATURE("MATURE"),
+    UNKNOWN("UNKNOWN");
+
+    fun label(strings: UiStrings): String = when (this) {
+        SEEDLING -> strings.growthStageSeedling
+        VEGETATIVE -> strings.growthStageVegetative
+        FLOWERING -> strings.growthStageFlowering
+        FRUITING -> strings.growthStageFruiting
+        MATURE -> strings.growthStageMature
+        UNKNOWN -> strings.growthStageUnknown
+    }
+
+    companion object {
+        fun fromWire(raw: String?): GrowthStage =
+            entries.firstOrNull { it.wireName.equals(raw?.trim(), ignoreCase = true) } ?: UNKNOWN
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class FarmRecord(
@@ -239,37 +262,66 @@ data class FarmRecord(
     val primaryCrop: String = CropType.RICE.wireName,
     val plotCount: Long = 1L,
     val notes: String = "",
+    val plantingDateEpochMs: Long? = null,
+    val growthStage: String = GrowthStage.UNKNOWN.wireName,
+    val areaValue: Double? = null,
+    val areaUnit: String? = null,
+    val expectedHarvestDateEpochMs: Long? = null,
+    val weatherAlertsMuted: Boolean = false,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 ) {
     fun cropEnum(): CropType = CropType.fromWire(primaryCrop)
+    fun growthStageEnum(): GrowthStage = GrowthStage.fromWire(growthStage)
+    fun areaUnitEnum(): com.example.data.units.AreaUnit =
+        com.example.data.units.AreaUnit.fromWire(areaUnit)
 
     fun toCreateMap(uid: String): Map<String, Any> {
         val rawCrop = CropType.fromWire(primaryCrop)
         val safeCrop = if (rawCrop in CropType.farmCropEntries) rawCrop else CropType.OTHER
-        return mapOf(
+        val cleanArea = areaValue?.takeIf { it > 0.0 && it <= 100_000.0 }
+        val cleanUnit = if (cleanArea != null) areaUnitEnum().wireName else null
+        val raw = mutableMapOf<String, Any?>(
             "userId" to uid,
             "name" to name.trim().take(80),
             "location" to location.trim().take(100),
             "primaryCrop" to safeCrop.wireName,
             "plotCount" to plotCount.coerceIn(1L, 100L),
             "notes" to notes.trim().take(300),
+            "plantingDateEpochMs" to plantingDateEpochMs?.takeIf { it > 0L },
+            "growthStage" to growthStageEnum().wireName,
+            "areaValue" to cleanArea,
+            "areaUnit" to cleanUnit,
+            "expectedHarvestDateEpochMs" to expectedHarvestDateEpochMs?.takeIf { it > 0L },
+            "weatherAlertsMuted" to weatherAlertsMuted,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
+        @Suppress("UNCHECKED_CAST")
+        return raw.filterValues { it != null } as Map<String, Any>
     }
 
     fun toUpdateMap(): Map<String, Any> {
         val rawCrop = CropType.fromWire(primaryCrop)
         val safeCrop = if (rawCrop in CropType.farmCropEntries) rawCrop else CropType.OTHER
-        return mapOf(
+        val cleanArea = areaValue?.takeIf { it > 0.0 && it <= 100_000.0 }
+        val cleanUnit = if (cleanArea != null) areaUnitEnum().wireName else null
+        val raw = mutableMapOf<String, Any?>(
             "name" to name.trim().take(80),
             "location" to location.trim().take(100),
             "primaryCrop" to safeCrop.wireName,
             "plotCount" to plotCount.coerceIn(1L, 100L),
             "notes" to notes.trim().take(300),
+            "plantingDateEpochMs" to plantingDateEpochMs?.takeIf { it > 0L },
+            "growthStage" to growthStageEnum().wireName,
+            "areaValue" to cleanArea,
+            "areaUnit" to cleanUnit,
+            "expectedHarvestDateEpochMs" to expectedHarvestDateEpochMs?.takeIf { it > 0L },
+            "weatherAlertsMuted" to weatherAlertsMuted,
             "updatedAt" to FieldValue.serverTimestamp()
         )
+        @Suppress("UNCHECKED_CAST")
+        return raw.filterValues { it != null } as Map<String, Any>
     }
 }
 
@@ -312,13 +364,16 @@ data class ScanRecord(
     val feedbackReason: String? = null,
     val feedbackAt: Timestamp? = null,
     val createdAt: Timestamp? = null,
-    val updatedAt: Timestamp? = null
+    val updatedAt: Timestamp? = null,
+    val thumbBase64: String? = null
 ) {
     fun cropEnum(): CropType = CropType.fromWire(cropType)
     fun statusEnum(): HealthStatus = HealthStatus.fromWire(healthStatus)
     fun imageIssueEnum(): ImageIssue = ImageIssue.fromWire(imageIssue)
     fun trustLevelEnum(): TrustLevel = TrustLevel.fromWire(trustLevel)
     fun feedbackReasonEnum(): FeedbackReason? = FeedbackReason.fromWire(feedbackReason)
+    fun effectiveThumbBase64(): String? =
+        thumbBase64?.takeIf { it.isNotBlank() } ?: imageBase64?.takeIf { it.isNotBlank() }
     fun parsedCandidateDiseases(): List<CandidateDisease> =
         candidateDiseases.mapNotNull { CandidateDisease.fromWire(it) }.take(3)
     fun parsedRecommendedProducts(): List<RecommendedProduct> =
@@ -335,7 +390,7 @@ data class ScanRecord(
             "farmerNotes" to farmerNotes?.trim()?.takeIf { it.isNotBlank() }?.take(240),
             "farmId" to farmId?.takeIf { it.isNotBlank() }?.take(128),
             "farmName" to farmName?.takeIf { it.isNotBlank() }?.take(80),
-            "imageBase64" to imageBase64?.takeIf { it.isNotBlank() && it.length <= 160_000 },
+            "thumbBase64" to thumbBase64?.takeIf { it.isNotBlank() && it.length <= 25_000 },
             "locationLabel" to locationLabel?.trim()?.takeIf { it.isNotBlank() }?.take(140),
             "latitude" to coarseLat,
             "longitude" to coarseLon,
@@ -371,6 +426,17 @@ data class ScanRecord(
         )
         @Suppress("UNCHECKED_CAST")
         return raw.filterValues { it != null } as Map<String, Any>
+    }
+
+    fun toMediaCreateMap(uid: String, fullImageBase64: String): Map<String, Any> {
+        val safeImage = fullImageBase64.takeIf { it.isNotBlank() && it.length <= 160_000 }
+            ?: throw IllegalArgumentException("Invalid scan media payload")
+        return mapOf(
+            "userId" to uid,
+            "imageBase64" to safeImage,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
     }
 
     private companion object {
@@ -495,6 +561,8 @@ data class CareReminder(
     val status: String = ReminderStatus.PENDING.wireName,
     val completedAtEpochMs: Long? = null,
     val updatedAtEpochMs: Long = 0L,
+    val planId: String? = null,
+    val followUpCheckpoint: Boolean = false,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 ) {
@@ -521,6 +589,8 @@ data class CareReminder(
             "status" to statusEnum().wireName,
             "completedAtEpochMs" to completedAtEpochMs?.coerceAtLeast(0L),
             "updatedAtEpochMs" to updatedAtEpochMs.coerceAtLeast(1L),
+            "planId" to planId?.trim()?.takeIf { it.isNotBlank() }?.take(128),
+            "followUpCheckpoint" to followUpCheckpoint,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -546,6 +616,161 @@ data class CareReminder(
             "status" to statusEnum().wireName,
             "completedAtEpochMs" to completedAtEpochMs?.coerceAtLeast(0L),
             "updatedAtEpochMs" to updatedAtEpochMs.coerceAtLeast(1L),
+            "planId" to planId?.trim()?.takeIf { it.isNotBlank() }?.take(128),
+            "followUpCheckpoint" to followUpCheckpoint,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        @Suppress("UNCHECKED_CAST")
+        return raw.filterValues { it != null } as Map<String, Any>
+    }
+}
+
+enum class TreatmentPlanStatus(val wireName: String) {
+    ACTIVE("ACTIVE"),
+    IMPROVING("IMPROVING"),
+    SAME("SAME"),
+    WORSE("WORSE"),
+    COMPLETED("COMPLETED");
+
+    fun label(strings: UiStrings): String = when (this) {
+        ACTIVE -> strings.planStatusActive
+        IMPROVING -> strings.planStatusImproving
+        SAME -> strings.planStatusSame
+        WORSE -> strings.planStatusWorse
+        COMPLETED -> strings.planStatusCompleted
+    }
+
+    companion object {
+        fun fromWire(raw: String?): TreatmentPlanStatus =
+            entries.firstOrNull { it.wireName.equals(raw?.trim(), ignoreCase = true) } ?: ACTIVE
+    }
+}
+
+data class TreatmentPlanStep(
+    val stepId: String,
+    val dayOffset: Int,
+    val isFollowUp: Boolean = false,
+    val isDone: Boolean = false,
+    val productId: String = "",
+    val title: String
+) {
+    fun toWireString(): String {
+        val cleanId = stepId.replace("|", "_").trim().ifBlank { "step" }.take(32)
+        val safeDay = dayOffset.coerceIn(0, 60)
+        val cleanProduct = productId.replace("|", "_").trim().take(36)
+        val cleanTitle = title.replace("|", "/").trim().ifBlank { "Step" }.take(180)
+        return "$cleanId|$safeDay|$isFollowUp|$isDone|$cleanProduct|$cleanTitle".take(300)
+    }
+
+    companion object {
+        fun fromWire(raw: String): TreatmentPlanStep? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val parts = trimmed.split("|")
+            return if (parts.size >= 6) {
+                TreatmentPlanStep(
+                    stepId = parts[0].trim().ifBlank { "step" },
+                    dayOffset = parts[1].trim().toIntOrNull()?.coerceIn(0, 60) ?: 0,
+                    isFollowUp = parts[2].trim().toBooleanStrictOrNull() ?: false,
+                    isDone = parts[3].trim().toBooleanStrictOrNull() ?: false,
+                    productId = parts[4].trim(),
+                    title = parts.drop(5).joinToString("|").trim().ifBlank { "Step" }
+                )
+            } else {
+                TreatmentPlanStep(
+                    stepId = "step_${trimmed.hashCode() and 0x7FFF}",
+                    dayOffset = 0,
+                    title = trimmed.take(180)
+                )
+            }
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TreatmentPlan(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val scanId: String = "",
+    val farmId: String? = null,
+    val cropDisplayName: String = "",
+    val diseaseName: String = "",
+    val status: String = TreatmentPlanStatus.ACTIVE.wireName,
+    val steps: List<String> = emptyList(),
+    val followUpDays: List<Long> = listOf(3L, 7L),
+    val consecutiveWorseCount: Long = 0L,
+    val latestRecoveryPercent: Long? = null,
+    val startedAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+) {
+    fun statusEnum(): TreatmentPlanStatus = TreatmentPlanStatus.fromWire(status)
+    fun parsedSteps(): List<TreatmentPlanStep> =
+        steps.mapNotNull { TreatmentPlanStep.fromWire(it) }.take(12)
+
+    fun toCreateMap(uid: String): Map<String, Any> {
+        val raw = mutableMapOf<String, Any?>(
+            "userId" to uid,
+            "scanId" to scanId.trim().take(128),
+            "farmId" to farmId?.trim()?.takeIf { it.isNotBlank() }?.take(128),
+            "cropDisplayName" to cropDisplayName.trim().ifBlank { "Crop" }.take(80),
+            "diseaseName" to diseaseName.trim().ifBlank { "Treatment Plan" }.take(120),
+            "status" to statusEnum().wireName,
+            "steps" to steps.map { it.trim().take(300) }.filter { it.isNotEmpty() }.take(12),
+            "followUpDays" to followUpDays.map { it.coerceIn(1L, 30L) }.distinct().take(4),
+            "consecutiveWorseCount" to consecutiveWorseCount.coerceIn(0L, 20L),
+            "latestRecoveryPercent" to latestRecoveryPercent?.coerceIn(0L, 100L),
+            "startedAtEpochMs" to startedAtEpochMs.coerceAtLeast(1L),
+            "updatedAtEpochMs" to updatedAtEpochMs.coerceAtLeast(1L),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        @Suppress("UNCHECKED_CAST")
+        return raw.filterValues { it != null } as Map<String, Any>
+    }
+
+    fun toUpdateMap(): Map<String, Any> {
+        val raw = mutableMapOf<String, Any?>(
+            "status" to statusEnum().wireName,
+            "steps" to steps.map { it.trim().take(300) }.filter { it.isNotEmpty() }.take(12),
+            "followUpDays" to followUpDays.map { it.coerceIn(1L, 30L) }.distinct().take(4),
+            "consecutiveWorseCount" to consecutiveWorseCount.coerceIn(0L, 20L),
+            "latestRecoveryPercent" to latestRecoveryPercent?.coerceIn(0L, 100L),
+            "updatedAtEpochMs" to updatedAtEpochMs.coerceAtLeast(1L),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        @Suppress("UNCHECKED_CAST")
+        return raw.filterValues { it != null } as Map<String, Any>
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FeedbackSubmission(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val scanId: String = "",
+    val verdict: String = "YES",
+    val correctCropId: String? = null,
+    val correctDiseaseId: String? = null,
+    val photoConsent: Boolean = false,
+    val reason: String? = null,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(uid: String): Map<String, Any> {
+        val safeVerdict = if (verdict.equals("NO", ignoreCase = true)) "NO" else "YES"
+        val raw = mutableMapOf<String, Any?>(
+            "userId" to uid,
+            "scanId" to scanId.trim().take(128),
+            "verdict" to safeVerdict,
+            "correctCropId" to correctCropId?.trim()?.takeIf { it.isNotBlank() }?.take(64),
+            "correctDiseaseId" to correctDiseaseId?.trim()?.takeIf { it.isNotBlank() }?.take(96),
+            "photoConsent" to photoConsent,
+            "reason" to reason?.trim()?.takeIf { it.isNotBlank() }?.take(64),
+            "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         @Suppress("UNCHECKED_CAST")

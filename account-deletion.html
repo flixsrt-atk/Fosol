@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>সুস্থ ফসল (Shustho Foshool) — Account Deletion &amp; Privacy Policy</title>
+  <style>
+    :root {
+      --bg: #f6f8f5;
+      --surface: #ffffff;
+      --surface-alt: #eef3ec;
+      --primary: #1f6b3b;
+      --primary-soft: #dff1e4;
+      --danger: #b3261e;
+      --danger-soft: #fdecea;
+      --text: #1b241d;
+      --muted: #526055;
+      --border: #d7e1d5;
+      --radius: 16px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101611;
+        --surface: #18211a;
+        --surface-alt: #202c22;
+        --primary: #6dd58c;
+        --primary-soft: #1b3b25;
+        --danger: #f2b8b5;
+        --danger-soft: #4a1c19;
+        --text: #e6efe7;
+        --muted: #b0beb2;
+        --border: #2e3b30;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Bengali", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 28px 18px 64px;
+    }
+
+    header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .brand-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 1.5rem;
+      color: var(--primary);
+    }
+
+    .lang-tabs {
+      display: inline-flex;
+      gap: 8px;
+      background: var(--surface-alt);
+      padding: 4px;
+      border-radius: 999px;
+    }
+
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+
+    .lang-btn[aria-pressed="true"] {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .lang-btn[aria-pressed="true"] {
+        color: #092612;
+      }
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.98rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      margin-bottom: 18px;
+    }
+
+    h2 {
+      margin-top: 0;
+      font-size: 1.25rem;
+      color: var(--primary);
+    }
+
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 1.05rem;
+    }
+
+    ol, ul {
+      padding-left: 20px;
+      margin: 8px 0 12px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    .callout {
+      background: var(--surface-alt);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin: 14px 0;
+      border-left: 4px solid var(--primary);
+    }
+
+    .callout-danger {
+      background: var(--danger-soft);
+      border-left-color: var(--danger);
+    }
+
+    .email-box {
+      display: inline-block;
+      background: var(--primary-soft);
+      color: var(--primary);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 0.95rem;
+    }
+
+    th, td {
+      text-align: left;
+      vertical-align: top;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      background: var(--surface-alt);
+      font-weight: 600;
+    }
+
+    .badge-draft {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      vertical-align: middle;
+      margin-left: 8px;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-top: 28px;
+    }
+
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div class="brand-row">
+        <h1 class="brand-title">সুস্থ ফসল &middot; Account &amp; Data Deletion</h1>
+        <div class="lang-tabs" role="group" aria-label="Language filter">
+          <button type="button" class="lang-btn" data-lang="both" aria-pressed="true" onclick="setLang('both')">বাংলা + English</button>
+          <button type="button" class="lang-btn" data-lang="bn" aria-pressed="false" onclick="setLang('bn')">বাংলা</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false" onclick="setLang('en')">English</button>
+        </div>
+      </div>
+      <p class="subtitle">
+        Official account deletion guide and draft privacy policy for the <strong>সুস্থ ফসল</strong> Android app.
+      </p>
+    </header>
+
+    <!-- BANGLA SECTION -->
+    <section id="section-bn" lang="bn">
+      <div class="card">
+        <h2>১. অ্যাপের ভেতর থেকে অ্যাকাউন্ট ও ডেটা মুছুন (In-App Deletion)</h2>
+        <p>
+          সক্রিয় ইন্টারনেট সংযোগ থাকলে আপনি যেকোনো সময় সরাসরি অ্যাপ থেকেই আপনার অ্যাকাউন্ট ও সব ব্যক্তিগত তথ্য স্থায়ীভাবে মুছে ফেলতে পারবেন:
+        </p>
+        <ol>
+          <li>অ্যাপের উপরের ডানদিকের <strong>তিন-ডট (&#8942;) মেনু</strong> খুলুন।</li>
+          <li><strong>&ldquo;অ্যাকাউন্ট ও ডেটা&rdquo;</strong> অপশনে ট্যাপ করুন।</li>
+          <li>কী কী তথ্য মুছে যাবে তা পড়ে নিশ্চিতকরণ চেকবক্সে টিক দিন এবং <strong>&ldquo;স্থায়ীভাবে অ্যাকাউন্ট মুছুন&rdquo;</strong> বোতামে ট্যাপ করুন।</li>
+          <li>নিরাপত্তার জন্য Google সাইন-ইন দিয়ে পুনরায় যাচাই (Re-authentication) সম্পন্ন করুন।</li>
+        </ol>
+        <div class="callout callout-danger">
+          <strong>কী কী মুছে ফেলা হয়:</strong> ফসলের ছবি ও স্ক্যানের ইতিহাস (মূল ছবি এবং থাম্বনেইলসহ), খামারের তথ্য, পরিচর্যার রিমাইন্ডার ও অ্যালার্ম, চিকিৎসা পরিকল্পনা, স্ক্যান ফিডব্যাক, ডিভাইসের অফলাইন ক্যাশ (Room, পেন্ডিং কিউ ও ছবির ক্যাশ), এবং আপনার Firebase Authentication অ্যাকাউন্ট।<br />
+          <strong>শুধুমাত্র সংরক্ষিত থাকে:</strong> এই ডিভাইসে অ্যাপের ভাষার পছন্দ (বাংলা/English) পরবর্তী ব্যবহারের জন্য রাখা হয়।
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>২. ইমেইলের মাধ্যমে ডেটা মুছে ফেলার অনুরোধ</h2>
+        <p>
+          আপনি যদি অ্যাপটি আনইনস্টল করে থাকেন বা অ্যাপে প্রবেশ করতে না পারেন, তবে ইমেইলের মাধ্যমে অ্যাকাউন্ট ও ডেটা মুছে ফেলার অনুরোধ করতে পারেন:
+        </p>
+        <p>
+          ইমেইল ঠিকানা (প্লেসহোল্ডার — হোস্ট করার আগে আপনার আসল ঠিকানা বসান):<br />
+          <a class="email-box" href="mailto:privacy-support@healthycropping.example.com?subject=Account%20and%20Data%20Deletion%20Request">privacy-support@healthycropping.example.com</a>
+        </p>
+        <ul>
+          <li><strong>বিষয় (Subject):</strong> <code>Account and Data Deletion Request</code></li>
+          <li><strong>অন্তর্ভুক্ত করুন:</strong> অ্যাপে ব্যবহৃত আপনার Google অ্যাকাউন্টের ইমেইল ঠিকানা (অথবা থাকলে Firebase User UID)।</li>
+          <li><strong>সময়সীমা:</strong> মালিকানা যাচাই করার পর সাধারণত ৭ কর্মদিবসের মধ্যে আপনার সব ক্লাউড ডেটা ও অ্যাকাউন্ট স্থায়ীভাবে মুছে ফেলা হবে।</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>৩. গোপনীয়তা নীতি (খসড়া) <span class="badge-draft">DRAFT</span></h2>
+        <p>
+          <strong>সুস্থ ফসল</strong> কেবল ফসলের রোগ শনাক্তকরণ, পরিচর্যা পরিকল্পনা ও স্থানীয় কৃষি সহায়তা দেওয়ার জন্য প্রয়োজনীয় তথ্য সংগ্রহ ও প্রক্রিয়াকরণ করে:
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>তথ্যের ধরন</th>
+              <th>ব্যবহারের উদ্দেশ্য</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Google অ্যাকাউন্ট (নাম, ইমেইল ও User UID)</td>
+              <td>আপনার ব্যক্তিগত অ্যাকাউন্ট যাচাই, প্রতিটি ব্যবহারকারীর তথ্য সুরক্ষিত রাখা এবং ডিভাইস জুড়ে স্ক্যান/খামারের তথ্য সিঙ্ক করা।</td>
+            </tr>
+            <tr>
+              <td>ফসলের ছবি ও স্ক্যানের ইতিহাস</td>
+              <td>রোগ শনাক্ত করা, ইতিহাস ও রিকভারি টাইমলাইন দেখানো এবং আগে-পরে তুলনা করা।</td>
+            </tr>
+            <tr>
+              <td>অবস্থান (লোকেশন / জেলা-উপজেলা)</td>
+              <td>স্থানীয় আবহাওয়া সতর্কবার্তা ও নিকটস্থ কৃষি অফিস বা উপকরণ দোকান খুঁজে পেতে।</td>
+            </tr>
+            <tr>
+              <td>খামার, পরিচর্যা রিমাইন্ডার ও পরিকল্পনা</td>
+              <td>আপনার জমিভিত্তিক ট্র্যাকিং এবং সময়মতো স্প্রে/পরিচর্যার নোটিফিকেশন পাঠানো।</td>
+            </tr>
+            <tr>
+              <td>AI দ্বারা ছবি প্রক্রিয়াকরণ</td>
+              <td>আপলোড বা তোলা ফসলের ছবি ও নোট রোগ বিশ্লেষণ ও ফলো-আপ প্রশ্নের উত্তরের জন্য <strong>Firebase AI Logic-এর মাধ্যমে Google-এর Gemini মডেলে</strong> পাঠানো হয়।</td>
+            </tr>
+            <tr>
+              <td>স্ক্যান ফিডব্যাক (ঐচ্ছিক)</td>
+              <td>আপনি সম্মতি দিলে (সহায়ক হয়েছে কিনা এবং কারণ) ডায়াগনস্টিক মান উন্নয়নে ব্যবহারের জন্য সংরক্ষিত হয়।</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          <strong>সংরক্ষণ ও অপসারণ:</strong> আপনার তথ্য আপনার মুছে ফেলার অনুরোধ পর্যন্ত সংরক্ষিত থাকে। ইন-অ্যাপ বা ইমেইল অনুরোধের মাধ্যমে অ্যাকাউন্ট মুছে ফেললে Firestore-এর সব সংগ্রহ (<code>/farms</code>, <code>/scans</code> ও ছবি সাব-কালেকশন, <code>/reminders</code>, <code>/plans</code>, <code>/feedback</code>), ডিভাইস ক্যাশ এবং Firebase Auth প্রোফাইল স্থায়ীভাবে মুছে ফেলা হয় (অবশ্যই ডেটা সম্পূর্ণ মুছে ফেলার পরেই Auth অ্যাকাউন্ট মুছে ফেলা হয়)।
+        </p>
+      </div>
+    </section>
+
+    <!-- ENGLISH SECTION -->
+    <section id="section-en" lang="en">
+      <div class="card">
+        <h2>1. Delete Your Account &amp; Data In-App</h2>
+        <p>
+          While connected to the internet, you can permanently delete your account and all associated data directly inside the <strong>সুস্থ ফসল</strong> app:
+        </p>
+        <ol>
+          <li>Open the <strong>three-dot (&#8942;) menu</strong> in the top-right bar.</li>
+          <li>Tap <strong>&ldquo;Account &amp; data&rdquo;</strong>.</li>
+          <li>Review the list of deleted data, check the confirmation box, and tap <strong>&ldquo;Permanently delete account&rdquo;</strong>.</li>
+          <li>Complete the Google Sign-In re-authentication prompt when asked.</li>
+        </ol>
+        <div class="callout callout-danger">
+          <strong>What is permanently deleted:</strong> Crop photos (full resolution and thumbnails) and scan history, farms/plots, care reminders and alarms, treatment plans, feedback records, offline local storage (Room cache, pending upload queue, image cache, translation cache), and your Firebase Authentication account.<br />
+          <strong>What remains:</strong> Only your on-device app language preference (Bangla or English) stays saved locally.
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. Request Account Deletion by Email</h2>
+        <p>
+          If you have already uninstalled the app or can no longer access your device, you can request deletion via email:
+        </p>
+        <p>
+          Support email (placeholder — replace before publishing):<br />
+          <a class="email-box" href="mailto:privacy-support@healthycropping.example.com?subject=Account%20and%20Data%20Deletion%20Request">privacy-support@healthycropping.example.com</a>
+        </p>
+        <ul>
+          <li><strong>Subject:</strong> <code>Account and Data Deletion Request</code></li>
+          <li><strong>Include:</strong> The Google account email address used in the app (and optionally your Firebase User UID if known).</li>
+          <li><strong>Timeline:</strong> After verifying account ownership, all cloud records and your authentication account are permanently deleted within 7 business days.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>3. Privacy Policy <span class="badge-draft">DRAFT</span></h2>
+        <p>
+          <strong>সুস্থ ফসল</strong> collects and processes only the information needed to provide crop disease diagnosis, farm care reminders, weather risk guidance, and nearby agricultural support:
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Data Category</th>
+              <th>Purpose &amp; Handling</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Google Account Information (name, email, UID)</td>
+              <td>Used strictly to authenticate your session, enforce per-user access control, and keep your scans and farms synced across sessions.</td>
+            </tr>
+            <tr>
+              <td>Crop Photos &amp; Scan History</td>
+              <td>Stored securely under your user account (metadata + thumbnail in the scan record, full photo in its private media subcollection) for diagnosis history and before/after recovery tracking.</td>
+            </tr>
+            <tr>
+              <td>Location (GPS / District-Upazila)</td>
+              <td>Used to surface local weather spray advisories and nearby agricultural offices or input dealers. Coarse location labels may accompany scans you save.</td>
+            </tr>
+            <tr>
+              <td>Farms, Plans &amp; Care Reminders</td>
+              <td>Saved so you can organize plots, monitor active treatments, and receive scheduled local care notifications.</td>
+            </tr>
+            <tr>
+              <td>AI Photo Processing (Google Gemini)</td>
+              <td>When you run an online scan, before/after comparison, or agronomist follow-up, crop photos and symptoms are processed by <strong>Google&rsquo;s Gemini models via Firebase AI Logic</strong> to return diagnosis and care recommendations.</td>
+            </tr>
+            <tr>
+              <td>Scan Feedback (if consented)</td>
+              <td>When you tap thumbs up/down on a scan result, that feedback flag and optional reason are stored with the scan to evaluate diagnosis quality.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          <strong>Deletion Process &amp; Ordering:</strong> Deletion requires an active connection and Google re-authentication. The app stops active listeners and background jobs, cancels scheduled alarms, deletes all Firestore records in batches (<code>/farms</code>, <code>/scans</code> including every scan&rsquo;s <code>/media</code> subcollection, <code>/reminders</code>, <code>/plans</code>, <code>/feedback</code>, and any user document), clears local Room/DataStore/image caches (preserving only the display language), deletes the Firebase Auth account <em>only after</em> data removal succeeds, and clears Credential Manager state.
+        </p>
+      </div>
+    </section>
+
+    <footer>
+      সুস্থ ফসল &middot; Account Deletion &amp; Draft Privacy Policy &middot; Replace placeholder email before hosting publicly.
+    </footer>
+  </main>
+
+  <script>
+    function setLang(mode) {
+      var bn = document.getElementById('section-bn');
+      var en = document.getElementById('section-en');
+      if (mode === 'bn') {
+        bn.classList.remove('hidden');
+        en.classList.add('hidden');
+      } else if (mode === 'en') {
+        bn.classList.add('hidden');
+        en.classList.remove('hidden');
+      } else {
+        bn.classList.remove('hidden');
+        en.classList.remove('hidden');
+      }
+      var buttons = document.querySelectorAll('.lang-btn');
+      buttons.forEach(function(btn) {
+        btn.setAttribute('aria-pressed', btn.getAttribute('data-lang') === mode ? 'true' : 'false');
+      });
+    }
+  </script>
+</body>
+</html>

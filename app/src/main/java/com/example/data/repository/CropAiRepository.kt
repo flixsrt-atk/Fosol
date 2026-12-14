@@ -16,6 +16,7 @@ import com.example.data.model.BeforeAfterComparisonResult
 import com.example.data.model.CandidateDisease
 import com.example.data.model.CropDiagnosisResult
 import com.example.data.model.CropType
+import com.example.data.model.FarmRecord
 import com.example.data.model.HealthStatus
 import com.example.data.model.ImageIssue
 import com.example.data.model.RecommendedProduct
@@ -498,7 +499,8 @@ class CropAiRepository internal constructor(
         language: AppLanguage,
         nearbyContext: NearbyContextReport? = null,
         locationLabelHint: String? = null,
-        parentScan: ScanRecord? = null
+        parentScan: ScanRecord? = null,
+        farmContext: FarmRecord? = null
     ): Result<CropDiagnosisResult> {
         return try {
             val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 800)
@@ -589,11 +591,34 @@ class CropAiRepository internal constructor(
                 ""
             }
 
+            val farmInstruction = if (farmContext != null) {
+                val ageDays = farmContext.plantingDateEpochMs?.let { plantedMs ->
+                    ((System.currentTimeMillis() - plantedMs) / 86_400_000L).takeIf { it >= 0L }
+                }
+                val harvestDays = farmContext.expectedHarvestDateEpochMs?.let { harvestMs ->
+                    ((harvestMs - System.currentTimeMillis()) / 86_400_000L)
+                }
+                buildString {
+                    appendLine("Farm Plot Context:")
+                    appendLine("- Growth Stage: ${farmContext.growthStage}")
+                    if (ageDays != null) appendLine("- Crop Age Since Planting: ~$ageDays days")
+                    if (harvestDays != null && harvestDays >= 0) {
+                        appendLine("- Days Until Expected Harvest: ~$harvestDays days (STRICTLY flag any pre-harvest interval / PHI conflicts)")
+                    }
+                    if (farmContext.areaValue != null && !farmContext.areaUnit.isNullOrBlank()) {
+                        appendLine("- Plot Area: ${farmContext.areaValue} ${farmContext.areaUnit}")
+                    }
+                }.trim()
+            } else {
+                ""
+            }
+
             val prompt = """
                 You are an expert Bangladeshi botanist, plant pathologist, and field agronomist aligned with BRRI (Bangladesh Rice Research Institute), BARI (Bangladesh Agricultural Research Institute), and DAE crop manuals.
                 Analyze the provided photo for Bangladesh's climate and growing conditions.
                 $accuracyInstruction
                 $varietyInstruction
+                $farmInstruction
                 $notesInstruction
                 $followUpInstruction
                 $locationInstruction

@@ -341,7 +341,9 @@ class Phase1NearbyComplianceTest {
             .addMigrations(
                 HealthyCroppingDatabase.MIGRATION_4_5,
                 HealthyCroppingDatabase.MIGRATION_5_6,
-                HealthyCroppingDatabase.MIGRATION_6_7
+                HealthyCroppingDatabase.MIGRATION_6_7,
+                HealthyCroppingDatabase.MIGRATION_7_8,
+                HealthyCroppingDatabase.MIGRATION_8_9
             )
             .allowMainThreadQueries()
             .build()

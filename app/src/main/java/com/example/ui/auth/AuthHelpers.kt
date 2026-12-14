@@ -153,6 +153,57 @@ fun onGoogleSignInClicked(
     }
 }
 
+suspend fun reauthenticateGoogleUser(
+    context: Context,
+    credentialManager: CredentialManager
+): Result<Unit> {
+    val user = Firebase.auth.currentUser
+        ?: return Result.failure(IllegalStateException("No signed-in user to re-authenticate."))
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (e: Exception) {
+        return Result.failure(e)
+    }
+    val activity = context.findActivity()
+        ?: return Result.failure(IllegalStateException("Unable to launch Google re-authentication from current context."))
+
+    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val primaryRequest = GetCredentialRequest.Builder()
+        .addCredentialOption(signInOption)
+        .build()
+
+    return try {
+        val cred = try {
+            credentialManager.getCredential(activity, primaryRequest).credential
+        } catch (_: NoCredentialException) {
+            val fallbackOption = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(true)
+                .setServerClientId(clientId)
+                .setAutoSelectEnabled(false)
+                .build()
+            val fallbackRequest = GetCredentialRequest.Builder()
+                .addCredentialOption(fallbackOption)
+                .build()
+            credentialManager.getCredential(activity, fallbackRequest).credential
+        }
+
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            withContext(NonCancellable) {
+                user.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+            }
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("Unexpected credential type returned."))
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Google re-authentication did not complete", e)
+        Result.failure(e)
+    }
+}
+
 fun signOutUser(
     credentialManager: CredentialManager,
     scope: CoroutineScope,

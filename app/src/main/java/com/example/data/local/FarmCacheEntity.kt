@@ -20,7 +20,13 @@ data class FarmCacheEntity(
     val plotCount: Long,
     val notes: String,
     val createdAtEpochMs: Long,
-    val updatedAtEpochMs: Long
+    val updatedAtEpochMs: Long,
+    val plantingDateEpochMs: Long? = null,
+    val growthStage: String = "UNKNOWN",
+    val areaValue: Double? = null,
+    val areaUnit: String? = null,
+    val expectedHarvestDateEpochMs: Long? = null,
+    val weatherAlertsMuted: Boolean = false
 ) {
     fun toDomain(): FarmRecord = FarmRecord(
         id = id,
@@ -30,6 +36,12 @@ data class FarmCacheEntity(
         primaryCrop = primaryCrop,
         plotCount = plotCount,
         notes = notes,
+        plantingDateEpochMs = plantingDateEpochMs,
+        growthStage = growthStage,
+        areaValue = areaValue,
+        areaUnit = areaUnit,
+        expectedHarvestDateEpochMs = expectedHarvestDateEpochMs,
+        weatherAlertsMuted = weatherAlertsMuted,
         createdAt = Timestamp(Date(createdAtEpochMs)),
         updatedAt = Timestamp(Date(updatedAtEpochMs))
     )
@@ -47,6 +59,12 @@ fun FarmRecord.toCacheEntity(fallbackCreatedAtMs: Long = System.currentTimeMilli
         plotCount = plotCount,
         notes = notes,
         createdAtEpochMs = createdMs,
-        updatedAtEpochMs = updatedMs
+        updatedAtEpochMs = updatedMs,
+        plantingDateEpochMs = plantingDateEpochMs,
+        growthStage = growthStage,
+        areaValue = areaValue,
+        areaUnit = areaUnit,
+        expectedHarvestDateEpochMs = expectedHarvestDateEpochMs,
+        weatherAlertsMuted = weatherAlertsMuted
     )
 }

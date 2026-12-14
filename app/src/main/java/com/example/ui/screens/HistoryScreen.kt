@@ -18,9 +18,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import android.graphics.Bitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,9 +61,12 @@ import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.CareReminder
 import com.example.data.model.FeedbackReason
 import com.example.data.model.HealthStatus
+import com.example.data.model.NearbyPlace
 import com.example.data.model.ReminderStatus
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
+import com.example.data.model.TreatmentPlan
+import com.example.data.units.LocalUnitSettings
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.AppEmptyOrErrorStateCard
@@ -114,12 +121,62 @@ fun HistoryScreen(
     onSubmitFeedback: (ScanRecord, Boolean, FeedbackReason?) -> Unit = { _, _, _ -> },
     onRetry: () -> Unit = {},
     checkedActionStepsForScan: (String) -> Set<Int> = { emptySet() },
-    onToggleActionStepDone: ((ScanRecord, Int) -> Unit)? = null
+    onToggleActionStepDone: ((ScanRecord, Int) -> Unit)? = null,
+    paginatedScans: List<ScanRecord>? = null,
+    hasMoreScans: Boolean = false,
+    isLoadingMoreScans: Boolean = false,
+    searchResults: List<ScanRecord>? = null,
+    onLoadMoreScans: (() -> Unit)? = null,
+    onFilterChange: ((HealthStatus?) -> Unit)? = null,
+    onSearchQueryChange: ((String) -> Unit)? = null,
+    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null,
+    activePlansByScanId: Map<String, TreatmentPlan> = emptyMap(),
+    localUnitSettings: LocalUnitSettings = LocalUnitSettings(),
+    nearestOfficeWithPhone: NearbyPlace? = null,
+    onStartTreatmentPlan: ((ScanRecord) -> Unit)? = null,
+    onTogglePlanStep: ((String, String) -> Unit)? = null,
+    onUpdatePlanCheckpoints: ((String, List<Int>, ScanRecord) -> Unit)? = null,
+    onTakeFollowUpPhoto: ((ScanRecord) -> Unit)? = null,
+    onOpenInGuide: ((String) -> Unit)? = null,
+    onSubmitStructuredFeedback: ((ScanRecord, String, String?, String?, Boolean, FeedbackReason?) -> Unit)? = null
 ) {
     var selectedFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
     var deleteCandidateId by remember { mutableStateOf<String?>(null) }
     var reminderTargetPair by remember { mutableStateOf<Pair<ScanRecord, CareReminder?>?>(null) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(selectedFilter) {
+        val status = when (selectedFilter) {
+            HistoryFilter.HEALTHY -> HealthStatus.HEALTHY
+            HistoryFilter.MILD -> HealthStatus.MILD
+            HistoryFilter.SEVERE -> HealthStatus.SEVERE
+            HistoryFilter.ALL, HistoryFilter.WITH_REMINDERS -> null
+        }
+        onFilterChange?.invoke(status)
+    }
+
+    LaunchedEffect(searchQuery) {
+        onSearchQueryChange?.invoke(searchQuery)
+    }
+
+    LaunchedEffect(listState, hasMoreScans, isLoadingMoreScans, searchQuery, selectedFilter) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible to info.totalItemsCount
+        }.collect { (lastVisible, totalCount) ->
+            if (totalCount > 0 &&
+                lastVisible >= totalCount - 5 &&
+                hasMoreScans &&
+                !isLoadingMoreScans &&
+                searchQuery.isBlank() &&
+                selectedFilter != HistoryFilter.WITH_REMINDERS
+            ) {
+                onLoadMoreScans?.invoke()
+            }
+        }
+    }
 
     val enabledReminderCount = remember(allReminders, activeRemindersByScanId) {
         if (allReminders.isNotEmpty()) {
@@ -145,6 +202,7 @@ fun HistoryScreen(
                 contentAlignment = Alignment.TopCenter
             ) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .widthIn(max = 720.dp)
                         .fillMaxSize()
@@ -168,9 +226,15 @@ fun HistoryScreen(
                                     color = MaterialTheme.colorScheme.onBackground,
                                     fontWeight = FontWeight.Bold
                                 )
-                                if (scansState is UiState.Success && scansState.data.isNotEmpty()) {
+                                val liveOrPagedScans = when {
+                                    searchQuery.isNotBlank() && searchResults != null -> searchResults
+                                    paginatedScans != null -> paginatedScans
+                                    scansState is UiState.Success -> scansState.data
+                                    else -> emptyList()
+                                }
+                                if (scansState is UiState.Success && (scansState.data.isNotEmpty() || liveOrPagedScans.isNotEmpty())) {
                                     val filteredCount = filterScans(
-                                        scans = scansState.data,
+                                        scans = liveOrPagedScans,
                                         filter = selectedFilter,
                                         query = searchQuery,
                                         activeRemindersByScanId = activeRemindersByScanId
@@ -219,7 +283,10 @@ fun HistoryScreen(
                         }
                     }
 
-                    if (scansState is UiState.Success && scansState.data.isNotEmpty()) {
+                    val hasAnyScansForSearch = (scansState is UiState.Success && scansState.data.isNotEmpty()) ||
+                        !paginatedScans.isNullOrEmpty() ||
+                        searchQuery.isNotEmpty()
+                    if (hasAnyScansForSearch) {
                         item {
                             VoiceOutlinedTextField(
                                 value = searchQuery,
@@ -325,8 +392,13 @@ fun HistoryScreen(
                             )
                         }
                         is UiState.Success -> {
+                            val baseSource = when {
+                                searchQuery.isNotBlank() && searchResults != null -> searchResults
+                                paginatedScans != null -> paginatedScans
+                                else -> scansState.data
+                            }
                             val filtered = filterScans(
-                                scans = scansState.data,
+                                scans = baseSource,
                                 filter = selectedFilter,
                                 query = searchQuery,
                                 activeRemindersByScanId = activeRemindersByScanId
@@ -338,7 +410,11 @@ fun HistoryScreen(
                             val earlierScans = filtered.filter {
                                 (it.createdAt?.toDate()?.time ?: 0L) < weekCutoffMs
                             }
-                            if (scansState.data.isEmpty()) {
+                            val hasZeroHistoryOverall = scansState.data.isEmpty() &&
+                                paginatedScans.isNullOrEmpty() &&
+                                selectedFilter == HistoryFilter.ALL &&
+                                searchQuery.isBlank()
+                            if (hasZeroHistoryOverall) {
                                 item {
                                     Surface(
                                         shape = RoundedCornerShape(24.dp),
@@ -480,6 +556,41 @@ fun HistoryScreen(
                                         )
                                     }
                                 }
+                                if (searchQuery.isBlank() && selectedFilter != HistoryFilter.WITH_REMINDERS) {
+                                    if (isLoadingMoreScans) {
+                                        item(key = "history_loading_more") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 12.dp)
+                                                    .testTag("history_loading_more_indicator"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                CircularProgressIndicator(modifier = Modifier.size(26.dp))
+                                            }
+                                        }
+                                    } else if (hasMoreScans && onLoadMoreScans != null) {
+                                        item(key = "history_load_more") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 6.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                FilledTonalButton(
+                                                    onClick = onLoadMoreScans,
+                                                    shape = RoundedCornerShape(50),
+                                                    colors = appTonalButtonColors(),
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("history_load_more_button")
+                                                ) {
+                                                    Text(strings.loadMoreScansBtn)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -573,7 +684,17 @@ fun HistoryScreen(
                                 onOpenNearby()
                             },
                             onReauthenticateClick = onReauthenticateClick,
-                            onSubmitFeedback = onSubmitFeedback
+                            onSubmitFeedback = onSubmitFeedback,
+                            onLoadFullPhoto = onLoadFullPhoto,
+                            activePlan = activePlansByScanId[selectedScan.id],
+                            localUnitSettings = localUnitSettings,
+                            nearestOfficeWithPhone = nearestOfficeWithPhone,
+                            onStartTreatmentPlan = onStartTreatmentPlan,
+                            onTogglePlanStep = onTogglePlanStep,
+                            onUpdatePlanCheckpoints = onUpdatePlanCheckpoints,
+                            onTakeFollowUpPhoto = onTakeFollowUpPhoto,
+                            onOpenInGuide = onOpenInGuide,
+                            onSubmitStructuredFeedback = onSubmitStructuredFeedback
                         )
                     }
                 }
@@ -614,7 +735,17 @@ fun HistoryScreen(
                         onOpenNearby()
                     },
                     onReauthenticateClick = onReauthenticateClick,
-                    onSubmitFeedback = onSubmitFeedback
+                    onSubmitFeedback = onSubmitFeedback,
+                    onLoadFullPhoto = onLoadFullPhoto,
+                    activePlan = activePlansByScanId[selectedScan.id],
+                    localUnitSettings = localUnitSettings,
+                    nearestOfficeWithPhone = nearestOfficeWithPhone,
+                    onStartTreatmentPlan = onStartTreatmentPlan,
+                    onTogglePlanStep = onTogglePlanStep,
+                    onUpdatePlanCheckpoints = onUpdatePlanCheckpoints,
+                    onTakeFollowUpPhoto = onTakeFollowUpPhoto,
+                    onOpenInGuide = onOpenInGuide,
+                    onSubmitStructuredFeedback = onSubmitStructuredFeedback
                 )
             }
         }
@@ -707,7 +838,17 @@ private fun HistoryScanDetailBody(
     onMarkTreatmentStarted: (ScanRecord) -> Unit,
     onOpenNearby: () -> Unit,
     onReauthenticateClick: () -> Unit,
-    onSubmitFeedback: (ScanRecord, Boolean, FeedbackReason?) -> Unit
+    onSubmitFeedback: (ScanRecord, Boolean, FeedbackReason?) -> Unit,
+    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null,
+    activePlan: TreatmentPlan? = null,
+    localUnitSettings: LocalUnitSettings = LocalUnitSettings(),
+    nearestOfficeWithPhone: NearbyPlace? = null,
+    onStartTreatmentPlan: ((ScanRecord) -> Unit)? = null,
+    onTogglePlanStep: ((String, String) -> Unit)? = null,
+    onUpdatePlanCheckpoints: ((String, List<Int>, ScanRecord) -> Unit)? = null,
+    onTakeFollowUpPhoto: ((ScanRecord) -> Unit)? = null,
+    onOpenInGuide: ((String) -> Unit)? = null,
+    onSubmitStructuredFeedback: ((ScanRecord, String, String?, String?, Boolean, FeedbackReason?) -> Unit)? = null
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -765,7 +906,25 @@ private fun HistoryScanDetailBody(
                 onSubmitFeedback(selectedScan, helpful, reason)
             },
             checkedActionSteps = checkedActionSteps,
-            onToggleActionStepDone = onToggleActionStepDone
+            onToggleActionStepDone = onToggleActionStepDone,
+            onLoadFullPhoto = onLoadFullPhoto,
+            activePlan = activePlan,
+            localUnitSettings = localUnitSettings,
+            nearestOfficeWithPhone = nearestOfficeWithPhone,
+            onStartTreatmentPlan = onStartTreatmentPlan?.let { cb -> { cb(selectedScan) } },
+            onTogglePlanStep = activePlan?.let { plan ->
+                onTogglePlanStep?.let { cb -> { stepId -> cb(plan.id, stepId) } }
+            },
+            onUpdatePlanCheckpoints = activePlan?.let { plan ->
+                onUpdatePlanCheckpoints?.let { cb -> { days -> cb(plan.id, days, selectedScan) } }
+            },
+            onTakeFollowUpPhoto = onTakeFollowUpPhoto?.let { cb -> { cb(selectedScan) } },
+            onOpenInGuide = onOpenInGuide,
+            onSubmitStructuredFeedback = onSubmitStructuredFeedback?.let { cb ->
+                { verdict, cropId, diseaseId, consent, reason ->
+                    cb(selectedScan, verdict, cropId, diseaseId, consent, reason)
+                }
+            }
         )
 
             Spacer(modifier = Modifier.height(24.dp))

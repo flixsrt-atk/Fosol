@@ -19,4 +19,7 @@ interface NearbyAgroCacheDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: NearbyAgroCacheEntity)
+
+    @Query("DELETE FROM nearby_agro_cache WHERE userId = :userId")
+    suspend fun deleteAllForUser(userId: String)
 }

@@ -90,9 +90,13 @@
           "type": "string",
           "description": "Optional linked Farm display name."
         },
+        "thumbBase64": {
+          "type": "string",
+          "description": "Optional compact ~200px JPEG thumbnail encoded as Base64 (< 15 KB raw bytes)."
+        },
         "imageBase64": {
           "type": "string",
-          "description": "Optional compressed JPEG thumbnail encoded as Base64 saved with the scan."
+          "description": "Legacy inline photo kept optional only until background migration moves it to media/main."
         },
         "locationLabel": {
           "type": "string",
@@ -307,6 +311,105 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ScanMedia": {
+      "title": "ScanMedia",
+      "description": "Full compressed crop scan photo stored separately from scan metadata for lightweight history pagination.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Google user UID."
+        },
+        "imageBase64": {
+          "type": "string",
+          "description": "Compressed JPEG full scan photo encoded as Base64 (<= 160000 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "imageBase64",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TreatmentPlan": {
+      "title": "TreatmentPlan",
+      "description": "Structured treatment plan generated from approved catalog data and follow-up photo checkpoints.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "scanId": { "type": "string" },
+        "farmId": { "type": "string" },
+        "cropDisplayName": { "type": "string" },
+        "diseaseName": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "IMPROVING", "SAME", "WORSE", "COMPLETED"]
+        },
+        "steps": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "followUpDays": {
+          "type": "array",
+          "items": { "type": "integer" }
+        },
+        "consecutiveWorseCount": { "type": "integer" },
+        "latestRecoveryPercent": { "type": "integer" },
+        "startedAtEpochMs": { "type": "integer" },
+        "updatedAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "scanId",
+        "cropDisplayName",
+        "diseaseName",
+        "status",
+        "steps",
+        "followUpDays",
+        "consecutiveWorseCount",
+        "startedAtEpochMs",
+        "updatedAtEpochMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FeedbackSubmission": {
+      "title": "FeedbackSubmission",
+      "description": "Structured farmer feedback on scan accuracy with opt-in photo eval consent.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "scanId": { "type": "string" },
+        "verdict": { "type": "string", "enum": ["YES", "NO"] },
+        "correctCropId": { "type": "string" },
+        "correctDiseaseId": { "type": "string" },
+        "photoConsent": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "scanId",
+        "verdict",
+        "photoConsent",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -314,19 +417,37 @@
       "schema": {
         "$ref": "#/entities/Farm"
       },
-      "description": "User-owned farms and plot counts."
+      "description": "User-owned farms, growth stage context, area, harvest date, and weather alert preference."
     },
     "/users/{userId}/scans/{scanId}": {
       "schema": {
         "$ref": "#/entities/Scan"
       },
-      "description": "User-owned crop disease scan history and advisory records."
+      "description": "User-owned crop disease scan history metadata and thumbnails."
+    },
+    "/users/{userId}/scans/{scanId}/media/{mediaId}": {
+      "schema": {
+        "$ref": "#/entities/ScanMedia"
+      },
+      "description": "Full compressed photo document (/media/main) for a scan."
     },
     "/users/{userId}/reminders/{reminderId}": {
       "schema": {
         "$ref": "#/entities/CareReminder"
       },
       "description": "User-owned crop care treatment reminders synchronized across devices."
+    },
+    "/users/{userId}/plans/{planId}": {
+      "schema": {
+        "$ref": "#/entities/TreatmentPlan"
+      },
+      "description": "User-owned structured crop treatment plans and follow-up checkpoints."
+    },
+    "/users/{userId}/feedback/{feedbackId}": {
+      "schema": {
+        "$ref": "#/entities/FeedbackSubmission"
+      },
+      "description": "User-owned diagnostic feedback submissions and explicit photo consent."
     }
   }
 }

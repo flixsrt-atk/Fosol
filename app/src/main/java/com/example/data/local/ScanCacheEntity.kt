@@ -24,7 +24,7 @@ data class ScanCacheEntity(
     val farmerNotes: String? = null,
     val farmId: String? = null,
     val farmName: String? = null,
-    val imageBase64: String? = null,
+    val thumbBase64: String? = null,
     val locationLabel: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
@@ -65,7 +65,7 @@ data class ScanCacheEntity(
         farmerNotes = farmerNotes,
         farmId = farmId,
         farmName = farmName,
-        imageBase64 = imageBase64,
+        imageBase64 = null,
         locationLabel = locationLabel,
         latitude = latitude,
         longitude = longitude,
@@ -92,7 +92,8 @@ data class ScanCacheEntity(
         feedbackReason = feedbackReason,
         feedbackAt = feedbackAtEpochMs?.let { Timestamp(Date(it)) },
         createdAt = Timestamp(Date(createdAtEpochMs)),
-        updatedAt = Timestamp(Date(updatedAtEpochMs))
+        updatedAt = Timestamp(Date(updatedAtEpochMs)),
+        thumbBase64 = thumbBase64
     )
 }
 
@@ -113,7 +114,7 @@ fun ScanRecord.toCacheEntity(
         farmerNotes = farmerNotes,
         farmId = farmId,
         farmName = farmName,
-        imageBase64 = imageBase64,
+        thumbBase64 = effectiveThumbBase64()?.takeIf { it.length <= 25_000 },
         locationLabel = locationLabel,
         latitude = latitude,
         longitude = longitude,

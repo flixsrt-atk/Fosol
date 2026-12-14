@@ -10,7 +10,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.analytics.AnalyticsEvents
 import com.example.data.firebase.currentAppCheckMode
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.work.WorkManager
 import com.example.data.local.DiseaseGuideDao
+import com.example.data.local.FarmWeatherCacheDao
+import com.example.data.local.FarmWeatherCacheEntity
+import com.example.data.local.HealthyCroppingDatabase
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.local.toEntity
 import com.example.data.location.LocationPrivacy
@@ -23,11 +29,15 @@ import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
 import com.example.data.model.FeedbackReason
+import com.example.data.model.FeedbackSubmission
+import com.example.data.model.GrowthStage
+import com.example.data.model.HealthStatus
 import com.example.data.model.NearbyPlace
 import com.example.data.model.PlaceType
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
 import com.example.data.model.TranslatedScanContent
+import com.example.data.model.TreatmentPlan
 import com.example.data.model.VisualSymptomProfile
 import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.data.offline.NetworkMonitor
@@ -38,22 +48,32 @@ import com.example.data.offline.OfflineSyncScheduler
 import com.example.data.offline.PendingScanItem
 import com.example.data.offline.PendingScanQueue
 import com.example.data.offline.ProcessSyncLock
+import com.example.data.offline.RecoveryTimelineAnalyzer
 import com.example.data.offline.ScanImageCodec
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
 import com.example.data.repository.LanguageRepository
 import com.example.data.repository.ReminderRepository
 import com.example.data.repository.RemoteConfigRepository
+import com.example.data.repository.TreatmentPlanRepository
+import com.example.data.units.AreaUnit
+import com.example.data.units.LocalUnitSettings
+import com.example.data.weather.WeatherAlertWorker
 import com.example.data.weather.WeatherReport
 import com.example.data.weather.WeatherRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
 import com.example.notifications.ScanNotificationHelper
+import com.example.ui.auth.reauthenticateGoogleUser
+import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -64,10 +84,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -157,6 +179,13 @@ data class WeatherUiState(
     val errorMessage: String? = null
 )
 
+sealed interface AccountDeletionUiState {
+    data object Idle : AccountDeletionUiState
+    data object Confirming : AccountDeletionUiState
+    data class InProgress(val stepMessage: String) : AccountDeletionUiState
+    data class Error(val message: String) : AccountDeletionUiState
+}
+
 class MainViewModel(
     private val repository: FarmAndScanRepository,
     private val aiRepository: CropAiRepository,
@@ -171,7 +200,9 @@ class MainViewModel(
     private val appContext: Context? = null,
     private val languageRepository: LanguageRepository? = null,
     private val remoteConfigRepository: RemoteConfigRepository = RemoteConfigRepository.shared(),
-    private val weatherRepository: WeatherRepository? = WeatherRepository()
+    private val weatherRepository: WeatherRepository? = WeatherRepository(),
+    private val treatmentPlanRepository: TreatmentPlanRepository? = null,
+    private val farmWeatherCacheDao: FarmWeatherCacheDao? = null
 ) : ViewModel() {
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
@@ -233,6 +264,7 @@ class MainViewModel(
     private val checkedStepsFlows = ConcurrentHashMap<String, StateFlow<Set<Int>>>()
     private val fallbackCheckedStepsByScan = ConcurrentHashMap<String, MutableStateFlow<Set<Int>>>()
     private val retryTrigger = MutableStateFlow(0)
+    private val activeSessionCancelled = MutableStateFlow(false)
 
     @Volatile
     private var isUserOnScanScreen: Boolean = true
@@ -271,6 +303,43 @@ class MainViewModel(
             initialValue = emptyMap()
         )
 
+    val activePlans: StateFlow<List<TreatmentPlan>> =
+        (treatmentPlanRepository?.observePlans(currentUserId) ?: flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
+
+    val activePlansByScanId: StateFlow<Map<String, TreatmentPlan>> =
+        activePlans.map { list ->
+            list.filter { it.scanId.isNotBlank() }
+                .associateBy { it.scanId }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyMap()
+        )
+
+    val farmWeatherCacheByFarmId: StateFlow<Map<String, FarmWeatherCacheEntity>> =
+        (farmWeatherCacheDao?.observeForUser(currentUserId)?.map { list ->
+            list.associateBy { it.farmId }
+        } ?: flowOf(emptyMap()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyMap()
+            )
+
+    private val fallbackLocalUnitSettings = MutableStateFlow(LocalUnitSettings())
+    val localUnitSettings: StateFlow<LocalUnitSettings> =
+        (languageRepository?.localUnitSettingsFlow ?: fallbackLocalUnitSettings)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = LocalUnitSettings()
+            )
+
     val cachedNearbyAgro: StateFlow<NearbyAgroCacheEntity?> =
         (nearbyLocator?.observeCachedNearby(currentUserId) ?: flowOf(null))
             .stateIn(
@@ -295,19 +364,25 @@ class MainViewModel(
             )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val farmsState: StateFlow<UiState<List<FarmRecord>>> = retryTrigger
-        .flatMapLatest {
-            repository.observeFarms(currentUserId)
-                .map<List<FarmRecord>, UiState<List<FarmRecord>>> { UiState.Success(it) }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val root = firestoreError ?: error
-                    Log.w(TAG, "Error observing farms", root)
-                    emit(UiState.Error(root.message ?: "Failed to load farms"))
-                }
+    val farmsState: StateFlow<UiState<List<FarmRecord>>> = combine(retryTrigger, activeSessionCancelled) { r, c ->
+        r to c
+    }
+        .flatMapLatest { (_, cancelled) ->
+            if (cancelled) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                repository.observeFarms(currentUserId)
+                    .map<List<FarmRecord>, UiState<List<FarmRecord>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val root = firestoreError ?: error
+                        Log.w(TAG, "Error observing farms", root)
+                        emit(UiState.Error(root.message ?: "Failed to load farms"))
+                    }
+            }
         }
         .stateIn(
             scope = viewModelScope,
@@ -316,19 +391,25 @@ class MainViewModel(
         )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val scansState: StateFlow<UiState<List<ScanRecord>>> = retryTrigger
-        .flatMapLatest {
-            repository.observeScans(currentUserId)
-                .map<List<ScanRecord>, UiState<List<ScanRecord>>> { UiState.Success(it) }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val root = firestoreError ?: error
-                    Log.w(TAG, "Error observing scans", root)
-                    emit(UiState.Error(root.message ?: "Failed to load scan history"))
-                }
+    val scansState: StateFlow<UiState<List<ScanRecord>>> = combine(retryTrigger, activeSessionCancelled) { r, c ->
+        r to c
+    }
+        .flatMapLatest { (_, cancelled) ->
+            if (cancelled) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                repository.observeScans(currentUserId)
+                    .map<List<ScanRecord>, UiState<List<ScanRecord>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val root = firestoreError ?: error
+                        Log.w(TAG, "Error observing scans", root)
+                        emit(UiState.Error(root.message ?: "Failed to load scan history"))
+                    }
+            }
         }
         .stateIn(
             scope = viewModelScope,
@@ -387,6 +468,28 @@ class MainViewModel(
     private val _weatherUiState = MutableStateFlow(WeatherUiState())
     val weatherUiState: StateFlow<WeatherUiState> = _weatherUiState.asStateFlow()
 
+    private val _accountDeletionState = MutableStateFlow<AccountDeletionUiState>(AccountDeletionUiState.Idle)
+    val accountDeletionState: StateFlow<AccountDeletionUiState> = _accountDeletionState.asStateFlow()
+
+    private val _historyPageScans = MutableStateFlow<List<ScanRecord>?>(null)
+    val historyPageScans: StateFlow<List<ScanRecord>?> = _historyPageScans.asStateFlow()
+    private val _historyHasMore = MutableStateFlow(false)
+    val historyHasMore: StateFlow<Boolean> = _historyHasMore.asStateFlow()
+    private val _historyIsLoadingMore = MutableStateFlow(false)
+    val historyIsLoadingMore: StateFlow<Boolean> = _historyIsLoadingMore.asStateFlow()
+    private val _historySearchResults = MutableStateFlow<List<ScanRecord>?>(null)
+    val historySearchResults: StateFlow<List<ScanRecord>?> = _historySearchResults.asStateFlow()
+    private var historyStatusFilter: HealthStatus? = null
+    private var historyLastCursor: DocumentSnapshot? = null
+
+    private val _farmsStripScans = MutableStateFlow<List<ScanRecord>?>(null)
+    val farmsStripScans: StateFlow<List<ScanRecord>?> = _farmsStripScans.asStateFlow()
+    private val _farmsStripHasMore = MutableStateFlow(false)
+    val farmsStripHasMore: StateFlow<Boolean> = _farmsStripHasMore.asStateFlow()
+    private val _farmsStripIsLoadingMore = MutableStateFlow(false)
+    val farmsStripIsLoadingMore: StateFlow<Boolean> = _farmsStripIsLoadingMore.asStateFlow()
+    private var farmsStripLastCursor: DocumentSnapshot? = null
+
     private val originalScanByKey = ConcurrentHashMap<String, Pair<ScanRecord, String>>()
     private val originalComparisonByKey = ConcurrentHashMap<String, Pair<String?, List<String>>>()
     private val translationCache = ConcurrentHashMap<String, TranslatedScanContent>()
@@ -406,6 +509,10 @@ class MainViewModel(
     private var preloadNearbyJob: Job? = null
     private var nearbySearchJob: Job? = null
     private var weatherJob: Job? = null
+    private var migrationJob: Job? = null
+    private var historyPageJob: Job? = null
+    private var farmsStripJob: Job? = null
+    private var historySearchJob: Job? = null
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -415,6 +522,9 @@ class MainViewModel(
                 if (entries.isNotEmpty()) {
                     diseaseGuideDao?.upsertAll(entries.map { it.toEntity() })
                 }
+            }
+            if (languageRepository?.getPendingAccountDeletionUid() == currentUserId) {
+                _accountDeletionState.value = AccountDeletionUiState.Confirming
             }
         }
         languageRepository?.let { langRepo ->
@@ -435,7 +545,7 @@ class MainViewModel(
                 if (settleDelayMs > 0L) {
                     delay(settleDelayMs)
                 }
-                if (networkMonitor.refresh()) {
+                if (!activeSessionCancelled.value && networkMonitor.refresh()) {
                     syncPendingScansInternal(_currentLanguage.value, allowAutoRetrySchedule = true)
                 }
             }
@@ -444,9 +554,10 @@ class MainViewModel(
         // Observe connectivity transitions (including initial online start and any offline -> online recovery).
         viewModelScope.launch {
             var wasOnline = isOnline.value
-            if (wasOnline) {
+            if (wasOnline && !activeSessionCancelled.value) {
                 preloadNearbyIfNeeded(_currentLanguage.value)
                 refreshWeather(_currentLanguage.value, forceRefresh = false)
+                triggerLegacyMediaMigration()
                 syncSignal.trySend(0L)
             }
             isOnline.collect { online ->
@@ -454,12 +565,13 @@ class MainViewModel(
                     isOnline = online,
                     appCheckMode = currentAppCheckMode.label
                 )
-                if (online) {
+                if (online && !activeSessionCancelled.value) {
                     launch(Dispatchers.IO) {
                         runCatching { aiRepository.warmUpAppCheckIfReady() }
                     }
                     preloadNearbyIfNeeded(_currentLanguage.value)
                     refreshWeather(_currentLanguage.value, forceRefresh = false)
+                    triggerLegacyMediaMigration()
                     val delayMs = if (!wasOnline) 900L else 0L
                     syncSignal.trySend(delayMs)
                 } else {
@@ -1138,6 +1250,31 @@ class MainViewModel(
         _followUpState.value = FollowUpUiState.Idle
     }
 
+    fun startFollowUpScanById(scanId: String) {
+        if (scanId.isBlank()) return
+        val inScans = (scansState.value as? UiState.Success)?.data.orEmpty()
+            .firstOrNull { it.id == scanId }
+        val inPage = _historyPageScans.value.orEmpty().firstOrNull { it.id == scanId }
+        val found = inScans ?: inPage
+        if (found != null) {
+            startFollowUpScan(found)
+            return
+        }
+        viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) {
+                appContext?.let { ctx ->
+                    HealthyCroppingDatabase.getInstance(ctx).scanCacheDao()
+                        .getSnapshot(currentUserId)
+                        .firstOrNull { it.id == scanId }
+                        ?.toDomain()
+                }
+            }
+            if (cached != null) {
+                startFollowUpScan(cached)
+            }
+        }
+    }
+
     fun clearFollowUpParent() {
         _followUpParentScan.value = null
     }
@@ -1160,9 +1297,9 @@ class MainViewModel(
 
         if (current.activeScanId == scanKey) {
             // Preserve user's active uploaded/removed After image without resetting state.
-            if (current.originalImage == null && !scan.imageBase64.isNullOrBlank()) {
+            if (current.originalImage == null) {
                 viewModelScope.launch {
-                    val bmp = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+                    val bmp = loadFullScanPhotoBitmap(scan)
                     if (bmp != null && _beforeAfterState.value.activeScanId == scanKey) {
                         activeOriginalBitmap = bmp
                         _beforeAfterState.value = _beforeAfterState.value.copy(
@@ -1173,10 +1310,10 @@ class MainViewModel(
             }
             if (!current.hasRemovedAfter &&
                 current.actualAfterImage == null &&
-                !linkedFollowUp?.imageBase64.isNullOrBlank()
+                linkedFollowUp != null
             ) {
                 viewModelScope.launch {
-                    val afterBmp = ScanImageCodec.decodeFromBase64Async(linkedFollowUp.imageBase64)
+                    val afterBmp = loadFullScanPhotoBitmap(linkedFollowUp)
                     if (afterBmp != null &&
                         _beforeAfterState.value.activeScanId == scanKey &&
                         !_beforeAfterState.value.hasRemovedAfter &&
@@ -1205,8 +1342,8 @@ class MainViewModel(
         )
 
         beforeAfterLoadJob = viewModelScope.launch {
-            val origBmp = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
-            val afterBmp = linkedFollowUp?.imageBase64?.let { ScanImageCodec.decodeFromBase64Async(it) }
+            val origBmp = loadFullScanPhotoBitmap(scan)
+            val afterBmp = linkedFollowUp?.let { loadFullScanPhotoBitmap(it) }
             if (_beforeAfterState.value.activeScanId != scanKey) return@launch
             activeOriginalBitmap = origBmp
             activeActualAfterBitmap = afterBmp
@@ -1256,7 +1393,7 @@ class MainViewModel(
                 bitmap.asImageBitmap()
             }
             activeActualAfterBitmap = bitmap
-            val existingOrig = activeOriginalBitmap ?: ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+            val existingOrig = activeOriginalBitmap ?: loadFullScanPhotoBitmap(scan)
                 ?.also { activeOriginalBitmap = it }
             val origImageBitmap = _beforeAfterState.value.originalImage ?: existingOrig?.asImageBitmap()
 
@@ -1318,6 +1455,7 @@ class MainViewModel(
                     if (scan.id.isNotBlank()) {
                         launch(Dispatchers.IO) {
                             val encodedAfter = ScanImageCodec.encodeToBase64(bitmap)
+                            val encodedAfterThumb = ScanImageCodec.encodeThumbnailBase64(bitmap)
                             val followUpStatus = when {
                                 cmp.recoveryProbability >= 80 -> "HEALTHY"
                                 cmp.recoveryProbability >= 50 -> "MILD"
@@ -1330,7 +1468,7 @@ class MainViewModel(
                                 cropVariety = scan.cropVariety,
                                 farmId = scan.farmId,
                                 farmName = scan.farmName,
-                                imageBase64 = encodedAfter,
+                                imageBase64 = null,
                                 locationLabel = scan.locationLabel,
                                 latitude = scan.latitude,
                                 longitude = scan.longitude,
@@ -1344,12 +1482,30 @@ class MainViewModel(
                                 symptoms = cmp.observedDifferences,
                                 immediateActions = scan.immediateActions,
                                 preventionTips = scan.preventionTips,
-                                languageCode = language.code
+                                languageCode = language.code,
+                                thumbBase64 = encodedAfterThumb
                             )
-                            val saved = repository.saveScan(currentUserId, followUpRecord).getOrNull()
+                            val saved = repository.saveScan(
+                                userId = currentUserId,
+                                scan = followUpRecord,
+                                fullImageBase64 = encodedAfter
+                            ).getOrNull()
                             if (saved != null && saved.id.isNotBlank()) {
+                                ScanImageCodec.putCachedBitmapForScan(saved.id, bitmap)
+                                prependScanToPagedLists(saved)
                                 repository.linkFollowUpScan(currentUserId, scan.id, saved.id)
                                 AnalyticsEvents.logFollowUpAdded()
+                                val prevPct = scan.recoveryProbability?.toInt()
+                                val delta = if (prevPct != null) cmp.recoveryProbability - prevPct else null
+                                val trend = RecoveryTimelineAnalyzer.classifyTrend(scan, saved, delta)
+                                runCatching {
+                                    treatmentPlanRepository?.recordFollowUpOutcome(
+                                        userId = currentUserId,
+                                        parentScanId = scan.id,
+                                        trend = trend,
+                                        newRecoveryPercent = cmp.recoveryProbability
+                                    )
+                                }
                             }
                         }
                     }
@@ -1451,6 +1607,162 @@ class MainViewModel(
                 reason = reason
             ).onFailure { e ->
                 _actionError.value = e.localizedMessage ?: strings.errorGeneric
+            }
+        }
+    }
+
+    fun submitStructuredFeedback(
+        scan: ScanRecord,
+        verdict: String,
+        correctCropId: String?,
+        correctDiseaseId: String?,
+        photoConsent: Boolean,
+        reason: FeedbackReason?,
+        language: AppLanguage = _currentLanguage.value
+    ) {
+        val strings = stringsFor(language)
+        val helpful = verdict.equals("YES", ignoreCase = true)
+        val resolvedReason = if (!helpful) reason?.wireName else null
+        val nowTs = Timestamp.now()
+        val currentDiag = _diagnosisState.value
+        if (currentDiag is DiagnosisUiState.Success &&
+            (currentDiag.scan.id == scan.id || (scan.id.isBlank() && scanCacheKey(currentDiag.scan) == scanCacheKey(scan)))
+        ) {
+            _diagnosisState.value = currentDiag.copy(
+                scan = currentDiag.scan.copy(
+                    feedbackHelpful = helpful,
+                    feedbackReason = resolvedReason,
+                    feedbackAt = nowTs
+                )
+            )
+        }
+        val currentHist = _historySelectedScan.value
+        if (currentHist != null &&
+            (currentHist.id == scan.id || (scan.id.isBlank() && scanCacheKey(currentHist) == scanCacheKey(scan)))
+        ) {
+            _historySelectedScan.value = currentHist.copy(
+                feedbackHelpful = helpful,
+                feedbackReason = resolvedReason,
+                feedbackAt = nowTs
+            )
+        }
+        AnalyticsEvents.logFeedbackGiven()
+        viewModelScope.launch {
+            val submission = FeedbackSubmission(
+                userId = currentUserId,
+                scanId = scan.id,
+                verdict = if (helpful) "YES" else "NO",
+                correctCropId = correctCropId,
+                correctDiseaseId = correctDiseaseId,
+                photoConsent = photoConsent,
+                reason = resolvedReason
+            )
+            repository.submitStructuredFeedback(
+                userId = currentUserId,
+                feedback = submission,
+                reason = reason
+            ).onFailure { e ->
+                _actionError.value = e.localizedMessage ?: strings.errorGeneric
+            }
+        }
+    }
+
+    fun startTreatmentPlan(scan: ScanRecord, language: AppLanguage) {
+        val strings = stringsFor(language)
+        val planRepo = treatmentPlanRepository
+        if (planRepo == null) {
+            markTreatmentStarted(scan, language)
+            return
+        }
+        viewModelScope.launch {
+            planRepo.startTreatmentPlan(
+                userId = currentUserId,
+                scan = scan,
+                language = language
+            ).fold(
+                onSuccess = {
+                    if (scan.id.isNotBlank()) {
+                        repository.markTreatmentStarted(currentUserId, scan.id)
+                    }
+                    val nowTs = Timestamp.now()
+                    val currentDiag = _diagnosisState.value
+                    if (currentDiag is DiagnosisUiState.Success && currentDiag.scan.id == scan.id) {
+                        _diagnosisState.value = currentDiag.copy(
+                            scan = currentDiag.scan.copy(treatmentStartedAt = nowTs)
+                        )
+                    }
+                    val currentHist = _historySelectedScan.value
+                    if (currentHist != null && currentHist.id == scan.id) {
+                        _historySelectedScan.value = currentHist.copy(treatmentStartedAt = nowTs)
+                    }
+                    AnalyticsEvents.logTreatmentStarted()
+                    _syncStatusMessage.value = strings.treatmentStartedSuccessMsg
+                },
+                onFailure = { e ->
+                    _actionError.value = e.localizedMessage ?: strings.errorGeneric
+                }
+            )
+        }
+    }
+
+    fun togglePlanStep(planId: String, stepId: String) {
+        val planRepo = treatmentPlanRepository ?: return
+        viewModelScope.launch {
+            planRepo.toggleStepDone(currentUserId, planId, stepId)
+        }
+    }
+
+    fun updatePlanCheckpoints(
+        planId: String,
+        days: List<Int>,
+        scan: ScanRecord,
+        language: AppLanguage
+    ) {
+        val planRepo = treatmentPlanRepository ?: return
+        viewModelScope.launch {
+            planRepo.updateFollowUpCheckpoints(
+                userId = currentUserId,
+                planId = planId,
+                newDays = days,
+                scan = scan,
+                language = language
+            )
+        }
+    }
+
+    fun updateLocalUnitSettings(settings: LocalUnitSettings) {
+        viewModelScope.launch {
+            if (languageRepository != null) {
+                languageRepository.setLocalUnitSettings(settings)
+            } else {
+                fallbackLocalUnitSettings.value = settings.sanitized()
+            }
+        }
+    }
+
+    fun toggleFarmWeatherMute(farm: FarmRecord, muted: Boolean, language: AppLanguage) {
+        val strings = stringsFor(language)
+        viewModelScope.launch {
+            repository.updateFarm(
+                userId = currentUserId,
+                farm = farm.copy(weatherAlertsMuted = muted)
+            ).onFailure { e ->
+                _actionError.value = e.localizedMessage ?: strings.errorGeneric
+            }
+        }
+    }
+
+    fun refreshFarmWeatherAlerts(language: AppLanguage) {
+        val ctx = appContext ?: return
+        if (!networkMonitor.refresh()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                WeatherAlertWorker.refreshAndAlertFarms(
+                    context = ctx,
+                    userId = currentUserId,
+                    language = language,
+                    notifyUser = false
+                )
             }
         }
     }
@@ -1692,7 +2004,8 @@ class MainViewModel(
                             farmerNotes = cleanNotes,
                             language = language,
                             locationLabelHint = quickLocationLabel,
-                            parentScan = activeParentScan
+                            parentScan = activeParentScan,
+                            farmContext = selectedFarm
                         )
                     }
                     nearbyDeferred.await() to aiDeferred.await()
@@ -1716,6 +2029,9 @@ class MainViewModel(
                             nearbyContext?.latitude,
                             nearbyContext?.longitude
                         )
+                        val encodedThumb = withContext(Dispatchers.Default) {
+                            runCatching { ScanImageCodec.encodeThumbnailBase64(bitmap) }.getOrNull()
+                        }
                         val draftScan = ScanRecord(
                             userId = currentUserId,
                             cropType = resolvedCrop.wireName,
@@ -1725,7 +2041,7 @@ class MainViewModel(
                             farmerNotes = cleanNotes,
                             farmId = selectedFarm?.id?.takeIf { it.isNotBlank() },
                             farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
-                            imageBase64 = encodedImage,
+                            imageBase64 = null,
                             locationLabel = nearbyContext?.locationLabel,
                             latitude = coarseLat,
                             longitude = coarseLon,
@@ -1745,13 +2061,41 @@ class MainViewModel(
                             imageIssue = diagnosis.imageIssue.wireName,
                             trustLevel = diagnosis.trustLevel.wireName,
                             candidateDiseases = diagnosis.candidateDiseases.map { it.toWireString() },
-                            recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() }
+                            recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() },
+                            thumbBase64 = encodedThumb
                         )
-                        val saveResult = repository.saveScan(currentUserId, draftScan)
+                        val saveResult = repository.saveScan(
+                            userId = currentUserId,
+                            scan = draftScan,
+                            fullImageBase64 = encodedImage
+                        )
                         val savedScan = saveResult.getOrNull() ?: draftScan
+                        if (savedScan.id.isNotBlank()) {
+                            ScanImageCodec.putCachedBitmapForScan(savedScan.id, bitmap)
+                        }
+                        if (saveResult.isSuccess) {
+                            prependScanToPagedLists(savedScan)
+                        }
                         if (saveResult.isSuccess && parentId != null && savedScan.id.isNotBlank()) {
                             repository.linkFollowUpScan(currentUserId, parentId, savedScan.id)
                             AnalyticsEvents.logFollowUpAdded()
+                            val parentObj = activeParentScan
+                            if (parentObj != null) {
+                                val prevPct = parentObj.recoveryProbability?.toInt()
+                                val currPct = savedScan.recoveryProbability?.toInt()
+                                val delta = if (prevPct != null && currPct != null) currPct - prevPct else null
+                                val trend = RecoveryTimelineAnalyzer.classifyTrend(parentObj, savedScan, delta)
+                                launch(Dispatchers.IO) {
+                                    runCatching {
+                                        treatmentPlanRepository?.recordFollowUpOutcome(
+                                            userId = currentUserId,
+                                            parentScanId = parentId,
+                                            trend = trend,
+                                            newRecoveryPercent = currPct
+                                        )
+                                    }
+                                }
+                            }
                         }
                         _followUpParentScan.value = null
                         originalScanByKey[scanCacheKey(savedScan)] = savedScan to diagnosis.agronomistNote
@@ -1962,6 +2306,10 @@ class MainViewModel(
                     val encodedImage = withContext(Dispatchers.Default) {
                         ScanImageCodec.encodeToBase64(bitmap)
                     }
+                    val encodedThumb = withContext(Dispatchers.Default) {
+                        ScanImageCodec.encodeThumbnailBase64(bitmap)
+                    }
+                    val itemFarm = knownFarms.firstOrNull { it.id == item.farmId }
                     val result = diagnoseWithTransientRetry(
                         bitmap = bitmap,
                         cropType = item.cropType,
@@ -1969,7 +2317,8 @@ class MainViewModel(
                         farmerNotes = item.farmerNotes,
                         language = itemLang,
                         nearbyContext = nearbyContext,
-                        parentScan = itemParentScan
+                        parentScan = itemParentScan,
+                        farmContext = itemFarm
                     )
                     result.fold(
                         onSuccess = { diagnosis ->
@@ -1998,7 +2347,7 @@ class MainViewModel(
                                 farmerNotes = item.farmerNotes,
                                 farmId = item.farmId,
                                 farmName = item.farmName,
-                                imageBase64 = encodedImage,
+                                imageBase64 = null,
                                 locationLabel = nearbyContext.locationLabel,
                                 latitude = coarseLat,
                                 longitude = coarseLon,
@@ -2018,13 +2367,35 @@ class MainViewModel(
                                 imageIssue = diagnosis.imageIssue.wireName,
                                 trustLevel = diagnosis.trustLevel.wireName,
                                 candidateDiseases = diagnosis.candidateDiseases.map { it.toWireString() },
-                                recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() }
+                                recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() },
+                                thumbBase64 = encodedThumb
                             )
-                            val saveResult = repository.saveScan(currentUserId, draftScan)
+                            val saveResult = repository.saveScan(
+                                userId = currentUserId,
+                                scan = draftScan,
+                                fullImageBase64 = encodedImage
+                            )
                             if (saveResult.isSuccess) {
                                 val savedScan = saveResult.getOrNull() ?: draftScan
+                                ScanImageCodec.putCachedBitmapForScan(savedScan.id, bitmap)
+                                prependScanToPagedLists(savedScan)
                                 if (!item.parentScanId.isNullOrBlank() && savedScan.id.isNotBlank()) {
                                     repository.linkFollowUpScan(currentUserId, item.parentScanId, savedScan.id)
+                                    val pScan = itemParentScan
+                                    if (pScan != null) {
+                                        val prevPct = pScan.recoveryProbability?.toInt()
+                                        val currPct = savedScan.recoveryProbability?.toInt()
+                                        val delta = if (prevPct != null && currPct != null) currPct - prevPct else null
+                                        val trend = RecoveryTimelineAnalyzer.classifyTrend(pScan, savedScan, delta)
+                                        runCatching {
+                                            treatmentPlanRepository?.recordFollowUpOutcome(
+                                                userId = currentUserId,
+                                                parentScanId = item.parentScanId,
+                                                trend = trend,
+                                                newRecoveryPercent = currPct
+                                            )
+                                        }
+                                    }
                                 }
                                 pendingQueue.remove(item.id)
                                 syncedRecords.add(savedScan)
@@ -2053,6 +2424,7 @@ class MainViewModel(
                 }
 
                 runCatching { reminderRepository?.syncWithFirestore(currentUserId) }
+                runCatching { treatmentPlanRepository?.syncWithFirestore(currentUserId) }
 
                 if (syncedRecords.isNotEmpty()) {
                     repository.resumeNetworkSync()
@@ -2085,7 +2457,8 @@ class MainViewModel(
         farmerNotes: String?,
         language: AppLanguage,
         nearbyContext: NearbyContextReport? = null,
-        parentScan: ScanRecord? = null
+        parentScan: ScanRecord? = null,
+        farmContext: FarmRecord? = null
     ): Result<CropDiagnosisResult> {
         val first = aiRepository.diagnoseCropImage(
             bitmap = bitmap,
@@ -2094,7 +2467,8 @@ class MainViewModel(
             farmerNotes = farmerNotes,
             language = language,
             nearbyContext = nearbyContext,
-            parentScan = parentScan
+            parentScan = parentScan,
+            farmContext = farmContext
         )
         if (first.isSuccess) return first
 
@@ -2109,7 +2483,8 @@ class MainViewModel(
                     farmerNotes = farmerNotes,
                     language = language,
                     nearbyContext = nearbyContext,
-                    parentScan = parentScan
+                    parentScan = parentScan,
+                    farmContext = farmContext
                 )
             }
         }
@@ -2155,7 +2530,47 @@ class MainViewModel(
         notes: String,
         onComplete: () -> Unit
     ) {
+        saveFarm(
+            existingId = existingId,
+            name = name,
+            location = location,
+            primaryCrop = primaryCrop,
+            plotCount = plotCount,
+            notes = notes,
+            growthStage = GrowthStage.UNKNOWN,
+            areaValue = null,
+            areaUnit = AreaUnit.SHOTOK,
+            plantingDateEpochMs = null,
+            expectedHarvestDateEpochMs = null,
+            weatherAlertsMuted = null,
+            onComplete = onComplete
+        )
+    }
+
+    fun saveFarm(
+        existingId: String?,
+        name: String,
+        location: String,
+        primaryCrop: CropType,
+        plotCount: Int,
+        notes: String,
+        growthStage: GrowthStage = GrowthStage.UNKNOWN,
+        areaValue: Double? = null,
+        areaUnit: AreaUnit = AreaUnit.SHOTOK,
+        plantingDateEpochMs: Long? = null,
+        expectedHarvestDateEpochMs: Long? = null,
+        weatherAlertsMuted: Boolean? = null,
+        onComplete: () -> Unit
+    ) {
         viewModelScope.launch {
+            val existingFarm = existingId?.let { id ->
+                (farmsState.value as? UiState.Success)?.data?.firstOrNull { it.id == id }
+            }
+            val resolvedStage = if (growthStage == GrowthStage.UNKNOWN && existingFarm != null) {
+                existingFarm.growthStageEnum()
+            } else {
+                growthStage
+            }
             val record = FarmRecord(
                 id = existingId.orEmpty(),
                 userId = currentUserId,
@@ -2163,7 +2578,13 @@ class MainViewModel(
                 location = location.trim(),
                 primaryCrop = primaryCrop.wireName,
                 plotCount = plotCount.toLong().coerceIn(1L, 100L),
-                notes = notes.trim()
+                notes = notes.trim(),
+                growthStage = resolvedStage.wireName,
+                areaValue = areaValue,
+                areaUnit = if (areaValue != null && areaValue > 0.0) areaUnit.wireName else null,
+                plantingDateEpochMs = plantingDateEpochMs,
+                expectedHarvestDateEpochMs = expectedHarvestDateEpochMs,
+                weatherAlertsMuted = weatherAlertsMuted ?: existingFarm?.weatherAlertsMuted ?: false
             )
             val result = if (existingId.isNullOrBlank()) {
                 repository.addFarm(currentUserId, record)
@@ -2174,6 +2595,7 @@ class MainViewModel(
                 onSuccess = {
                     if (networkMonitor.refresh()) {
                         refreshWeather(_currentLanguage.value, forceRefresh = true)
+                        refreshFarmWeatherAlerts(_currentLanguage.value)
                     }
                     onComplete()
                 },
@@ -2193,14 +2615,296 @@ class MainViewModel(
     fun deleteScan(scanId: String, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
             repository.deleteScan(currentUserId, scanId).fold(
-                onSuccess = { onDeleted() },
+                onSuccess = {
+                    _historyPageScans.value = _historyPageScans.value?.filterNot { it.id == scanId }
+                    _farmsStripScans.value = _farmsStripScans.value?.filterNot { it.id == scanId }
+                    _historySearchResults.value = _historySearchResults.value?.filterNot { it.id == scanId }
+                    onDeleted()
+                },
                 onFailure = { e -> _actionError.value = e.localizedMessage }
             )
         }
     }
 
+    suspend fun loadFullScanPhotoBitmap(scan: ScanRecord): Bitmap? =
+        repository.loadFullScanBitmap(currentUserId, scan, appContext)
+
+    private fun triggerLegacyMediaMigration() {
+        if (migrationJob?.isActive == true || activeSessionCancelled.value) return
+        migrationJob = viewModelScope.launch(Dispatchers.IO) {
+            repository.migrateLegacyScansIfNeeded(currentUserId, languageRepository, appContext)
+        }
+    }
+
+    private fun prependScanToPagedLists(savedScan: ScanRecord) {
+        if (savedScan.id.isBlank()) return
+        _historyPageScans.value?.let { current ->
+            if (historyStatusFilter == null || savedScan.statusEnum() == historyStatusFilter) {
+                _historyPageScans.value = listOf(savedScan) + current.filterNot { it.id == savedScan.id }
+            }
+        }
+        _farmsStripScans.value?.let { current ->
+            _farmsStripScans.value = listOf(savedScan) + current.filterNot { it.id == savedScan.id }
+        }
+    }
+
+    fun loadHistoryInitial(force: Boolean = false) {
+        if (activeSessionCancelled.value) return
+        if (!force && (_historyPageScans.value != null || historyPageJob?.isActive == true)) return
+        historyPageJob?.cancel()
+        historyPageJob = viewModelScope.launch {
+            historyLastCursor = null
+            _historyIsLoadingMore.value = true
+            val res = repository.fetchScansPage(
+                userId = currentUserId,
+                statusFilter = historyStatusFilter,
+                limitCount = 30,
+                startAfterDoc = null
+            )
+            res.onSuccess { page ->
+                _historyPageScans.value = page.scans
+                historyLastCursor = page.lastCursor
+                _historyHasMore.value = page.hasMore
+            }
+            _historyIsLoadingMore.value = false
+        }
+    }
+
+    fun loadHistoryNextPage() {
+        if (activeSessionCancelled.value || _historyIsLoadingMore.value || !_historyHasMore.value) return
+        val cursor = historyLastCursor ?: return
+        historyPageJob = viewModelScope.launch {
+            _historyIsLoadingMore.value = true
+            val res = repository.fetchScansPage(
+                userId = currentUserId,
+                statusFilter = historyStatusFilter,
+                limitCount = 30,
+                startAfterDoc = cursor
+            )
+            res.onSuccess { page ->
+                val existing = _historyPageScans.value.orEmpty()
+                val seen = existing.mapTo(HashSet()) { it.id }
+                _historyPageScans.value = existing + page.scans.filter { it.id !in seen }
+                historyLastCursor = page.lastCursor
+                _historyHasMore.value = page.hasMore
+            }
+            _historyIsLoadingMore.value = false
+        }
+    }
+
+    fun setHistoryFilter(status: HealthStatus?) {
+        val changed = historyStatusFilter != status
+        historyStatusFilter = status
+        if (changed || _historyPageScans.value == null) {
+            loadHistoryInitial(force = true)
+        }
+    }
+
+    fun setHistorySearchQuery(query: String) {
+        historySearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _historySearchResults.value = null
+            return
+        }
+        historySearchJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(150L)
+            val cachedMatches = repository.searchCachedScans(currentUserId, trimmed)
+            val fallbackLocal = (_historyPageScans.value ?: (scansState.value as? UiState.Success)?.data.orEmpty())
+                .filter { scan ->
+                    scan.diseaseName.contains(trimmed, ignoreCase = true) ||
+                        scan.cropDisplayName.contains(trimmed, ignoreCase = true) ||
+                        (scan.cropVariety?.contains(trimmed, ignoreCase = true) == true) ||
+                        (scan.farmName?.contains(trimmed, ignoreCase = true) == true) ||
+                        (scan.locationLabel?.contains(trimmed, ignoreCase = true) == true) ||
+                        scan.scientificName.contains(trimmed, ignoreCase = true) ||
+                        scan.summary.contains(trimmed, ignoreCase = true)
+                }
+            val merged = (cachedMatches + fallbackLocal).distinctBy { it.id.ifBlank { it.hashCode().toString() } }
+            _historySearchResults.value = merged
+        }
+    }
+
+    fun loadFarmsStripInitial(force: Boolean = false) {
+        if (activeSessionCancelled.value) return
+        if (!force && (_farmsStripScans.value != null || farmsStripJob?.isActive == true)) return
+        farmsStripJob?.cancel()
+        farmsStripJob = viewModelScope.launch {
+            farmsStripLastCursor = null
+            _farmsStripIsLoadingMore.value = true
+            val res = repository.fetchScansPage(
+                userId = currentUserId,
+                statusFilter = null,
+                limitCount = 20,
+                startAfterDoc = null
+            )
+            res.onSuccess { page ->
+                _farmsStripScans.value = page.scans
+                farmsStripLastCursor = page.lastCursor
+                _farmsStripHasMore.value = page.hasMore
+            }
+            _farmsStripIsLoadingMore.value = false
+        }
+    }
+
+    fun loadMoreFarmsStripScans() {
+        if (activeSessionCancelled.value || _farmsStripIsLoadingMore.value || !_farmsStripHasMore.value) return
+        val cursor = farmsStripLastCursor ?: return
+        farmsStripJob = viewModelScope.launch {
+            _farmsStripIsLoadingMore.value = true
+            val res = repository.fetchScansPage(
+                userId = currentUserId,
+                statusFilter = null,
+                limitCount = 20,
+                startAfterDoc = cursor
+            )
+            res.onSuccess { page ->
+                val existing = _farmsStripScans.value.orEmpty()
+                val seen = existing.mapTo(HashSet()) { it.id }
+                _farmsStripScans.value = existing + page.scans.filter { it.id !in seen }
+                farmsStripLastCursor = page.lastCursor
+                _farmsStripHasMore.value = page.hasMore
+            }
+            _farmsStripIsLoadingMore.value = false
+        }
+    }
+
+    fun openAccountDeletionDialog() {
+        _accountDeletionState.value = AccountDeletionUiState.Confirming
+    }
+
+    fun dismissAccountDeletionDialog() {
+        if (_accountDeletionState.value is AccountDeletionUiState.InProgress) return
+        viewModelScope.launch {
+            runCatching { languageRepository?.setPendingAccountDeletionUid(null) }
+        }
+        _accountDeletionState.value = AccountDeletionUiState.Idle
+    }
+
+    fun deleteAccountAndData(
+        context: Context,
+        credentialManager: CredentialManager,
+        language: AppLanguage
+    ) {
+        val strings = stringsFor(language)
+        if (_accountDeletionState.value is AccountDeletionUiState.InProgress) return
+
+        viewModelScope.launch {
+            // 1. Connectivity gate
+            if (!networkMonitor.refresh()) {
+                _accountDeletionState.value = AccountDeletionUiState.Error(strings.accountDeleteOfflineError)
+                return@launch
+            }
+
+            // 2. Re-authenticate with Google before touching cloud/auth
+            _accountDeletionState.value = AccountDeletionUiState.InProgress(strings.accountDeleteStepReauth)
+            val reauthRes = reauthenticateGoogleUser(context, credentialManager)
+            if (reauthRes.isFailure) {
+                val msg = reauthRes.exceptionOrNull()?.localizedMessage
+                    ?.takeIf { it.isNotBlank() }
+                    ?: strings.accountDeleteFailedHint
+                _accountDeletionState.value = AccountDeletionUiState.Error(msg)
+                return@launch
+            }
+
+            // Mark resumable deletion checkpoint
+            runCatching { languageRepository?.setPendingAccountDeletionUid(currentUserId) }
+
+            // 3. Stop Firestore listeners & active ViewModel work
+            activeSessionCancelled.value = true
+            cancelAllUserJobs()
+
+            // 4. Cancel alarms & WorkManager background jobs
+            _accountDeletionState.value = AccountDeletionUiState.InProgress(strings.accountDeleteStepLocal)
+            runCatching { reminderRepository?.cancelAllAlarmsAndClearUser(currentUserId) }
+            val workCtx = appContext ?: context.applicationContext
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    WorkManager.getInstance(workCtx).cancelAllWork().result.get()
+                }
+            }
+
+            // 5. Delete Firestore data in batches <= 500 (/farms, /scans + /media, /reminders, /plans, /feedback, /users/{uid})
+            _accountDeletionState.value = AccountDeletionUiState.InProgress(strings.accountDeleteStepCloud)
+            val cloudDeleteResult = repository.deleteAllUserFirestoreData(currentUserId, maxOpsPerBatch = 450)
+            if (cloudDeleteResult.isFailure) {
+                // Resumable: keep Auth account intact & restore listeners so user can retry safely
+                activeSessionCancelled.value = false
+                retryLoadData()
+                _accountDeletionState.value = AccountDeletionUiState.Error(
+                    cloudDeleteResult.exceptionOrNull()?.localizedMessage ?: strings.accountDeleteFailedHint
+                )
+                return@launch
+            }
+
+            // 6. Clear Room, PendingScanQueue, cached images, translation cache, and user DataStore keys (keep language)
+            _accountDeletionState.value = AccountDeletionUiState.InProgress(strings.accountDeleteStepLocal)
+            withContext(NonCancellable) {
+                runCatching { treatmentPlanRepository?.clearLocalForUser(currentUserId) }
+                runCatching {
+                    val roomDb = HealthyCroppingDatabase.getInstance(workCtx)
+                    roomDb.scanCacheDao().deleteAllForUser(currentUserId)
+                    roomDb.farmCacheDao().deleteAllForUser(currentUserId)
+                    roomDb.careReminderDao().deleteAllForUser(currentUserId)
+                    roomDb.nearbyAgroCacheDao().deleteAllForUser(currentUserId)
+                    roomDb.treatmentPlanDao().deleteAllForUser(currentUserId)
+                    roomDb.farmWeatherCacheDao().deleteAllForUser(currentUserId)
+                }
+                runCatching { pendingQueue.clearForUser(currentUserId) }
+                runCatching { ScanImageCodec.clearAllCaches(workCtx) }
+                translationCache.clear()
+                originalScanByKey.clear()
+                originalComparisonByKey.clear()
+                runCatching { languageRepository?.clearUserDataKeepingLanguage() }
+            }
+
+            // 7. Delete FirebaseAuth user ONLY AFTER all cloud & local data deletion succeeded
+            _accountDeletionState.value = AccountDeletionUiState.InProgress(strings.accountDeleteStepAuth)
+            val authDeleteRes = runCatching {
+                withContext(NonCancellable) {
+                    Firebase.auth.currentUser?.delete()?.await()
+                }
+            }
+            if (authDeleteRes.isFailure) {
+                activeSessionCancelled.value = false
+                _accountDeletionState.value = AccountDeletionUiState.Error(
+                    authDeleteRes.exceptionOrNull()?.localizedMessage ?: strings.accountDeleteFailedHint
+                )
+                return@launch
+            }
+
+            // 8. Clear CredentialManager state (FirebaseAuth authStateListener transitions to AuthScreen)
+            withContext(NonCancellable) {
+                runCatching {
+                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                }
+            }
+            _accountDeletionState.value = AccountDeletionUiState.Idle
+        }
+    }
+
+    private fun cancelAllUserJobs() {
+        analyzeJob?.cancel()
+        followUpJob?.cancel()
+        retrySyncJob?.cancel()
+        beforeAfterLoadJob?.cancel()
+        beforeAfterCompareJob?.cancel()
+        translateActiveJob?.cancel()
+        translateHistoryJob?.cancel()
+        preloadNearbyJob?.cancel()
+        nearbySearchJob?.cancel()
+        weatherJob?.cancel()
+        migrationJob?.cancel()
+        historyPageJob?.cancel()
+        farmsStripJob?.cancel()
+        historySearchJob?.cancel()
+    }
+
     fun retryLoadData() {
+        activeSessionCancelled.value = false
         retryTrigger.value += 1
+        loadHistoryInitial(force = true)
+        loadFarmsStripInitial(force = true)
     }
 
     fun setUserOnScanScreen(onScan: Boolean) {

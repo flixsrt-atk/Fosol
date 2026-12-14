@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -30,6 +31,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +49,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,13 +78,20 @@ import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.AgronomyGuideCatalog
 import com.example.data.model.CandidateDisease
 import com.example.data.model.CareReminder
+import com.example.data.model.CropType
 import com.example.data.model.FeedbackReason
 import com.example.data.model.HealthStatus
 import com.example.data.model.ImageIssue
+import com.example.data.model.NearbyPlace
 import com.example.data.model.RecommendedProduct
 import com.example.data.model.ScanRecord
+import com.example.data.model.TreatmentPlan
 import com.example.data.model.TrustLevel
+import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.data.offline.ScanImageCodec
+import com.example.data.offline.TreatmentPlanGenerator
+import com.example.data.units.LocalUnitSettings
+import com.example.data.units.LocalUnitsConverter
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
@@ -127,7 +137,17 @@ fun DiagnosisDetailContent(
     onShareReportClick: ((String) -> Unit)? = null,
     onSubmitFeedback: ((Boolean, FeedbackReason?) -> Unit)? = null,
     checkedActionSteps: Set<Int> = emptySet(),
-    onToggleActionStepDone: ((Int) -> Unit)? = null
+    onToggleActionStepDone: ((Int) -> Unit)? = null,
+    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null,
+    activePlan: TreatmentPlan? = null,
+    localUnitSettings: LocalUnitSettings = LocalUnitSettings(),
+    nearestOfficeWithPhone: NearbyPlace? = null,
+    onStartTreatmentPlan: (() -> Unit)? = null,
+    onTogglePlanStep: ((String) -> Unit)? = null,
+    onUpdatePlanCheckpoints: ((List<Int>) -> Unit)? = null,
+    onTakeFollowUpPhoto: (() -> Unit)? = null,
+    onOpenInGuide: ((String) -> Unit)? = null,
+    onSubmitStructuredFeedback: ((verdict: String, correctCropId: String?, correctDiseaseId: String?, photoConsent: Boolean, reason: FeedbackReason?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
@@ -142,6 +162,7 @@ fun DiagnosisDetailContent(
     var questionInput by remember { mutableStateOf("") }
     var showMoreDetails by remember { mutableStateOf(false) }
     var showAgronomistSheet by remember(scan.id) { mutableStateOf(false) }
+    var showMissingBanglaTtsDialog by remember { mutableStateOf(false) }
     var localCheckedSteps by remember(scan.id) { mutableStateOf(emptySet<Int>()) }
     val effectiveCheckedSteps = if (onToggleActionStepDone != null) checkedActionSteps else localCheckedSteps
     val toggleActionStep: (Int) -> Unit = { idx ->
@@ -152,16 +173,22 @@ fun DiagnosisDetailContent(
         }
     }
 
-    val spokenSummary = remember(scan, strings) {
+    val matchedGuideEntry = remember(scan.id, scan.diseaseName, scan.cropType, context) {
+        TreatmentPlanGenerator.findMatchingGuideEntry(context, scan)
+    }
+
+    val spokenSummary = remember(scan, strings, status) {
         buildString {
             append(scan.cropDisplayName).append(". ")
             append(scan.diseaseName).append(". ")
+            append(status.label(strings)).append(". ")
             if (scan.summary.isNotBlank()) append(scan.summary).append(" ")
             val steps = scan.immediateActions.take(3)
             if (steps.isNotEmpty()) {
                 append(strings.resultWhatToDoNowTitle).append(": ")
-                append(steps.joinToString(". "))
+                append(steps.joinToString(". ")).append(". ")
             }
+            append(strings.resultSafetyLine)
         }
     }
 
@@ -177,12 +204,21 @@ fun DiagnosisDetailContent(
             ?: scan.summary.takeIf { it.isNotBlank() }
     }
 
+    val thumbRaw = scan.effectiveThumbBase64()
     val savedPhotoBitmap by produceState(
-        initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
-        key1 = scan.imageBase64
+        initialValue = ScanImageCodec.getCachedBitmapForScan(scan.id)
+            ?: ScanImageCodec.getCachedBitmap(scan.imageBase64)
+            ?: ScanImageCodec.getCachedBitmap(thumbRaw),
+        key1 = scan.id,
+        key2 = scan.imageBase64 ?: thumbRaw
     ) {
-        if (value == null && !scan.imageBase64.isNullOrBlank()) {
+        val loadedFull = onLoadFullPhoto?.invoke(scan)
+        if (loadedFull != null) {
+            value = loadedFull
+        } else if (value == null && !scan.imageBase64.isNullOrBlank()) {
             value = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+        } else if (value == null && !thumbRaw.isNullOrBlank()) {
+            value = ScanImageCodec.decodeFromBase64Async(thumbRaw)
         }
     }
 
@@ -459,38 +495,116 @@ fun DiagnosisDetailContent(
             )
         }
 
+        val effectiveStartTreatment = if (activePlan == null) {
+            onStartTreatmentPlan ?: onMarkTreatmentStarted
+        } else {
+            null
+        }
         DiagnosisQuickActionsRow(
             scan = scan,
             strings = strings,
             language = language,
             onSetReminderClick = onSetReminderClick,
-            onMarkTreatmentStarted = onMarkTreatmentStarted,
+            onMarkTreatmentStarted = effectiveStartTreatment,
             onReadAloudClick = {
                 if (ttsController.isSpeaking) {
                     ttsController.stop()
+                } else if (ttsController.isPaused) {
+                    ttsController.resume()
                 } else {
-                    ttsController.speak(spokenSummary)
+                    if (language == AppLanguage.BANGLA && !ttsController.isLanguageAvailable) {
+                        showMissingBanglaTtsDialog = true
+                    } else {
+                        ttsController.speak(spokenSummary)
+                    }
                 }
             },
             isReadingAloud = ttsController.isSpeaking,
             onShareClick = {
                 AnalyticsEvents.logShareClicked()
-                val reportText = buildShareDiagnosisText(
-                    scan = scan,
-                    strings = strings,
-                    language = language
-                )
                 if (onShareReportClick != null) {
+                    val reportText = buildShareDiagnosisText(
+                        scan = scan,
+                        strings = strings,
+                        language = language
+                    )
                     onShareReportClick(reportText)
                 } else {
-                    launchShareDiagnosisIntent(
+                    ShareReportBuilder.shareDiagnosisReportCard(
                         context = context,
-                        text = reportText,
-                        chooserTitle = strings.shareDiagnosisChooserTitle
+                        scan = scan,
+                        strings = strings,
+                        language = language
                     )
                 }
             }
         )
+
+        if (ttsController.isSpeaking || ttsController.isPaused) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = standardTonalSurfaceColor(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tts_playback_controls")
+            ) {
+                FlowRow(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            if (ttsController.isPaused) ttsController.resume() else ttsController.pause()
+                        },
+                        colors = appTonalButtonColors(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("tts_pause_resume_btn")
+                    ) {
+                        Text(
+                            text = if (ttsController.isPaused) strings.ttsResumeBtn else strings.ttsPauseBtn,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { ttsController.stop() },
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("tts_stop_btn")
+                    ) {
+                        Text(strings.actionStopReading, style = MaterialTheme.typography.labelLarge)
+                    }
+                    listOf(0.8f, 1.0f, 1.2f).forEach { speed ->
+                        val selected = kotlin.math.abs(ttsController.speechRate - speed) < 0.05f
+                        val labelText = localizeDigits("${speed}x", language)
+                        FilterChip(
+                            selected = selected,
+                            onClick = { ttsController.setSpeechRate(speed) },
+                            colors = appFilterChipColors(),
+                            border = appFilterChipBorder(selected),
+                            label = { Text(labelText) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("tts_speed_${speed}")
+                        )
+                    }
+                }
+            }
+        }
+
+        if (activePlan != null && onTogglePlanStep != null) {
+            TreatmentPlanCard(
+                plan = activePlan,
+                strings = strings,
+                language = language,
+                onToggleStep = onTogglePlanStep,
+                onUpdateFollowUpDays = { days -> onUpdatePlanCheckpoints?.invoke(days) },
+                onTakeFollowUpPhoto = { (onTakeFollowUpPhoto ?: onRetakePhotoClick)?.invoke() }
+            )
+        }
 
         // 3. Action-First "What to do now" (max 3 checkable steps with icons)
         if (scan.immediateActions.isNotEmpty()) {
@@ -508,7 +622,9 @@ fun DiagnosisDetailContent(
         if (products.isNotEmpty()) {
             RecommendedProductsCard(
                 products = products,
-                strings = strings
+                strings = strings,
+                localUnitSettings = localUnitSettings,
+                language = language
             )
         } else if (status == HealthStatus.SEVERE) {
             val severeColors = statusSevereColors()
@@ -660,6 +776,40 @@ fun DiagnosisDetailContent(
             }
         }
 
+        val shouldEscalateOfficer = status == HealthStatus.SEVERE ||
+            trust == TrustLevel.LOW ||
+            (activePlan?.consecutiveWorseCount ?: 0L) >= 2L
+        if (shouldEscalateOfficer) {
+            EscalateOfficerCard(
+                strings = strings,
+                nearestOfficeWithPhone = nearestOfficeWithPhone
+            )
+        }
+
+        if (matchedGuideEntry != null && onOpenInGuide != null) {
+            FilledTonalButton(
+                onClick = { onOpenInGuide(matchedGuideEntry.id) },
+                shape = RoundedCornerShape(16.dp),
+                colors = appTonalButtonColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("result_read_more_guide_btn")
+            ) {
+                Icon(
+                    imageVector = AppIcons.BookOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.resultReadMoreGuideBtn,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
         // 7. Nearby Agro Supply & DAE Support
         NearbySolutionsCard(
             scan = scan,
@@ -716,12 +866,14 @@ fun DiagnosisDetailContent(
             }
         }
 
-        // 8.5. Quick Helpfulness Feedback (borderless tonal container)
-        if (onSubmitFeedback != null || scan.feedbackHelpful != null) {
+        // 8.5. Quick Helpfulness & Structured Feedback (borderless tonal container)
+        if (onSubmitFeedback != null || onSubmitStructuredFeedback != null || scan.feedbackHelpful != null) {
             DiagnosisFeedbackCard(
                 scan = scan,
                 strings = strings,
-                onSubmitFeedback = onSubmitFeedback
+                language = language,
+                onSubmitFeedback = onSubmitFeedback,
+                onSubmitStructuredFeedback = onSubmitStructuredFeedback
             )
         }
 
@@ -749,6 +901,35 @@ fun DiagnosisDetailContent(
                 )
             }
         }
+    }
+
+    if (showMissingBanglaTtsDialog) {
+        AlertDialog(
+            onDismissRequest = { showMissingBanglaTtsDialog = false },
+            title = { Text(strings.ttsBanglaMissingTitle) },
+            text = { Text(strings.ttsBanglaMissingBody) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showMissingBanglaTtsDialog = false
+                        ttsController.openTtsSettings()
+                    },
+                    modifier = Modifier.testTag("tts_open_settings_btn")
+                ) {
+                    Text(strings.ttsOpenSettingsBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showMissingBanglaTtsDialog = false
+                        ttsController.speak(spokenSummary)
+                    }
+                ) {
+                    Text(strings.actionReadAloud)
+                }
+            }
+        )
     }
 
     if (showAgronomistSheet && onAskFollowUp != null) {
@@ -1658,7 +1839,9 @@ fun CandidateDiseasesCard(
 fun RecommendedProductsCard(
     products: List<RecommendedProduct>,
     strings: UiStrings,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    localUnitSettings: LocalUnitSettings = LocalUnitSettings(),
+    language: AppLanguage = AppLanguage.ENGLISH
 ) {
     val mildColors = statusMildColors()
     Surface(
@@ -1735,9 +1918,14 @@ fun RecommendedProductsCard(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        if (product.doseGuide.isNotBlank()) {
+                        val formattedDose = LocalUnitsConverter.formatVerifiedProductDose(
+                            product = product,
+                            settings = localUnitSettings,
+                            language = language
+                        )
+                        if (formattedDose.isNotBlank()) {
                             Text(
-                                text = "${strings.recommendedProductsDoseLabel} ${product.doseGuide}",
+                                text = "${strings.recommendedProductsDoseLabel} $formattedDose",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1821,16 +2009,34 @@ fun DiagnosisFeedbackCard(
     scan: ScanRecord,
     strings: UiStrings,
     onSubmitFeedback: ((Boolean, FeedbackReason?) -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    language: AppLanguage = AppLanguage.ENGLISH,
+    onSubmitStructuredFeedback: ((verdict: String, correctCropId: String?, correctDiseaseId: String?, photoConsent: Boolean, reason: FeedbackReason?) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     var localHelpful by remember(scan.id, scan.feedbackHelpful) {
         mutableStateOf(scan.feedbackHelpful)
     }
     var localReason by remember(scan.id, scan.feedbackReason) {
         mutableStateOf(scan.feedbackReasonEnum())
     }
+    var selectedCropId by remember(scan.id) { mutableStateOf<String?>(scan.cropType) }
+    var selectedDiseaseId by remember(scan.id) { mutableStateOf<String?>(null) }
+    var photoConsent by remember(scan.id) { mutableStateOf(false) }
+    var structuredSubmitted by remember(scan.id) { mutableStateOf(false) }
+    val catalogEntries = remember(context) { DiseaseKnowledgeCatalog.loadEntries(context) }
+    val filteredDiseases = remember(catalogEntries, selectedCropId) {
+        val cropEnum = selectedCropId?.let { CropType.fromWire(it) }
+        if (cropEnum == null || cropEnum == CropType.AUTO) {
+            catalogEntries.take(8)
+        } else {
+            catalogEntries.filter { it.cropType == cropEnum }
+        }
+    }
+
     val healthyColors = statusHealthyColors()
     val mildColors = statusMildColors()
+    val isEnabled = onSubmitFeedback != null || onSubmitStructuredFeedback != null
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -1872,8 +2078,9 @@ fun DiagnosisFeedbackCard(
                             localHelpful = true
                             localReason = null
                             onSubmitFeedback?.invoke(true, null)
+                            onSubmitStructuredFeedback?.invoke("YES", null, null, photoConsent, null)
                         },
-                        enabled = onSubmitFeedback != null,
+                        enabled = isEnabled,
                         shape = RoundedCornerShape(14.dp),
                         colors = appOutlinedButtonColors(),
                         border = appOutlinedButtonBorder(),
@@ -1899,7 +2106,7 @@ fun DiagnosisFeedbackCard(
                             localReason = null
                             onSubmitFeedback?.invoke(false, null)
                         },
-                        enabled = onSubmitFeedback != null,
+                        enabled = isEnabled,
                         shape = RoundedCornerShape(14.dp),
                         colors = appOutlinedButtonColors(),
                         border = appOutlinedButtonBorder(),
@@ -1954,7 +2161,7 @@ fun DiagnosisFeedbackCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    if (!isPositive && onSubmitFeedback != null) {
+                    if (!isPositive && isEnabled) {
                         Text(
                             text = strings.feedbackReasonPrompt,
                             style = MaterialTheme.typography.labelLarge,
@@ -1972,7 +2179,7 @@ fun DiagnosisFeedbackCard(
                                     onClick = {
                                         val nextReason = if (selected) null else reason
                                         localReason = nextReason
-                                        onSubmitFeedback.invoke(false, nextReason)
+                                        onSubmitFeedback?.invoke(false, nextReason)
                                     },
                                     colors = appFilterChipColors(),
                                     border = appFilterChipBorder(selected),
@@ -1981,6 +2188,126 @@ fun DiagnosisFeedbackCard(
                                         .heightIn(min = 48.dp)
                                         .testTag("feedback_reason_${reason.wireName.lowercase()}")
                                 )
+                            }
+                        }
+
+                        if (onSubmitStructuredFeedback != null && !structuredSubmitted) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            )
+                            Text(
+                                text = strings.feedbackSelectCropLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = selectedCropId == null,
+                                    onClick = {
+                                        selectedCropId = null
+                                        selectedDiseaseId = null
+                                    },
+                                    colors = appFilterChipColors(),
+                                    border = appFilterChipBorder(selectedCropId == null),
+                                    label = { Text(strings.feedbackNotSureOption) },
+                                    modifier = Modifier.testTag("feedback_crop_not_sure")
+                                )
+                                CropType.entries.filter { it != CropType.AUTO }.forEach { crop ->
+                                    val chosen = selectedCropId == crop.wireName
+                                    FilterChip(
+                                        selected = chosen,
+                                        onClick = {
+                                            selectedCropId = crop.wireName
+                                            selectedDiseaseId = null
+                                        },
+                                        colors = appFilterChipColors(),
+                                        border = appFilterChipBorder(chosen),
+                                        label = { Text(crop.label(strings)) },
+                                        modifier = Modifier.testTag("feedback_crop_${crop.wireName.lowercase()}")
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = strings.feedbackSelectDiseaseLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = selectedDiseaseId == null,
+                                    onClick = { selectedDiseaseId = null },
+                                    colors = appFilterChipColors(),
+                                    border = appFilterChipBorder(selectedDiseaseId == null),
+                                    label = { Text(strings.feedbackNotSureOption) },
+                                    modifier = Modifier.testTag("feedback_disease_not_sure")
+                                )
+                                filteredDiseases.forEach { entry ->
+                                    val chosen = selectedDiseaseId == entry.id
+                                    val title = if (language == AppLanguage.BANGLA) entry.titleBn else entry.titleEn
+                                    FilterChip(
+                                        selected = chosen,
+                                        onClick = { selectedDiseaseId = entry.id },
+                                        colors = appFilterChipColors(),
+                                        border = appFilterChipBorder(chosen),
+                                        label = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        modifier = Modifier.testTag("feedback_disease_${entry.id}")
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .toggleable(
+                                        value = photoConsent,
+                                        role = Role.Checkbox,
+                                        onValueChange = { photoConsent = it }
+                                    )
+                                    .padding(vertical = 4.dp)
+                                    .testTag("feedback_photo_consent_checkbox"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Checkbox(
+                                    checked = photoConsent,
+                                    onCheckedChange = null
+                                )
+                                Text(
+                                    text = strings.feedbackPhotoConsentCheckbox,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            FilledTonalButton(
+                                onClick = {
+                                    structuredSubmitted = true
+                                    onSubmitStructuredFeedback(
+                                        "NO",
+                                        selectedCropId,
+                                        selectedDiseaseId,
+                                        photoConsent,
+                                        localReason
+                                    )
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = appTonalButtonColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("feedback_structured_submit_btn")
+                            ) {
+                                Text(strings.feedbackSubmitBtn, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }

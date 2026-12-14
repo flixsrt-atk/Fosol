@@ -142,6 +142,19 @@ class PendingScanQueue(context: Context) {
         }
     }
 
+    suspend fun clearForUser(userId: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureLoadedLocked()
+            val current = itemsFlow.value
+            current.filter { it.userId == userId }.forEach { item ->
+                runCatching { File(item.imagePath).delete() }
+            }
+            val remaining = current.filterNot { it.userId == userId }
+            writeManifestSync(remaining)
+            itemsFlow.value = remaining
+        }
+    }
+
     suspend fun updateError(id: String, error: String?) = withContext(Dispatchers.IO) {
         mutex.withLock {
             ensureLoadedLocked()

@@ -1,0 +1,156 @@
+package com.example.data.weather
+
+import android.content.Context
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.example.data.local.FarmWeatherCacheEntity
+import com.example.data.local.HealthyCroppingDatabase
+import com.example.data.location.LocationPrivacy
+import com.example.data.location.NearbyLocatorService
+import com.example.data.model.HealthStatus
+import com.example.data.model.TreatmentPlanStatus
+import com.example.data.repository.LanguageRepository
+import com.example.i18n.AppLanguage
+import com.example.notifications.ScanNotificationHelper
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.firstOrNull
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+class WeatherAlertWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val uid = Firebase.auth.currentUser?.uid ?: return Result.success()
+        val language = LanguageRepository(applicationContext).languageFlow.firstOrNull()
+            ?: AppLanguage.BANGLA
+        return try {
+            refreshAndAlertFarms(
+                context = applicationContext,
+                userId = uid,
+                language = language,
+                notifyUser = true
+            )
+            Result.success()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Daily weather risk worker failed", e)
+            Result.retry()
+        }
+    }
+
+    companion object {
+        private const val TAG = "WeatherAlertWorker"
+        private const val UNIQUE_WORK_NAME = "daily_farm_weather_risk_check"
+
+        fun enqueueDaily(context: Context) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val request = PeriodicWorkRequestBuilder<WeatherAlertWorker>(24, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
+                UNIQUE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+        }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(UNIQUE_WORK_NAME)
+        }
+
+        suspend fun refreshAndAlertFarms(
+            context: Context,
+            userId: String,
+            language: AppLanguage,
+            notifyUser: Boolean,
+            weatherProvider: WeatherProvider = OpenMeteoWeatherProvider()
+        ) {
+            val appCtx = context.applicationContext
+            val db = HealthyCroppingDatabase.getInstance(appCtx)
+            val farms = db.farmCacheDao().getSnapshot(userId).map { it.toDomain() }
+            if (farms.isEmpty()) return
+
+            val scans = db.scanCacheDao().getSnapshot(userId).map { it.toDomain() }
+            val plans = db.treatmentPlanDao().getAllSnapshot(userId).map { it.toDomain() }
+            val weatherCacheDao = db.farmWeatherCacheDao()
+            val locator = NearbyLocatorService(appCtx)
+            val notificationHelper = ScanNotificationHelper(appCtx)
+            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+            farms.forEach { farm ->
+                val hint = farm.location.takeIf { it.isNotBlank() }
+                val coords = locator.resolveCoordinatesForWeather(hint, language)
+                val (coarseLat, coarseLon) = LocationPrivacy.coarsenLatLon(
+                    coords.latitude ?: WeatherRepository.DEFAULT_LAT,
+                    coords.longitude ?: WeatherRepository.DEFAULT_LON
+                )
+                val lat = coarseLat ?: WeatherRepository.DEFAULT_LAT
+                val lon = coarseLon ?: WeatherRepository.DEFAULT_LON
+                val label = farm.location.ifBlank { coords.locationLabel ?: farm.name }
+
+                val fetched = weatherProvider.fetchForecast(lat, lon, label).getOrNull() ?: return@forEach
+                val recentSevere = scans.count {
+                    it.farmId == farm.id && it.statusEnum() == HealthStatus.SEVERE
+                }
+                val openPlans = plans.count {
+                    it.farmId == farm.id && it.statusEnum() != TreatmentPlanStatus.COMPLETED
+                }
+                val (riskLevel, spraySuitable) = WeatherRiskScorer.scoreFarmRisk(
+                    report = fetched,
+                    farm = farm,
+                    recentSevereCount = recentSevere,
+                    openPlansCount = openPlans
+                )
+                val scoredReport = fetched.copy(
+                    riskLevel = riskLevel,
+                    spraySuitable = spraySuitable
+                )
+
+                val existingCache = weatherCacheDao.getByFarmId(farm.id)
+                val shouldNotify = notifyUser &&
+                    !farm.weatherAlertsMuted &&
+                    (riskLevel == WeatherRiskLevel.MODERATE || riskLevel == WeatherRiskLevel.HIGH) &&
+                    existingCache?.lastAlertedDayKey != todayKey
+
+                val nextAlertKey = if (shouldNotify) todayKey else existingCache?.lastAlertedDayKey
+
+                weatherCacheDao.upsert(
+                    FarmWeatherCacheEntity(
+                        farmId = farm.id,
+                        userId = userId,
+                        reportJson = WeatherRepository.encodeReportJson(scoredReport),
+                        riskLevel = riskLevel.name,
+                        spraySuitable = spraySuitable,
+                        fetchedAtEpochMs = scoredReport.fetchedAtEpochMs,
+                        lastAlertedDayKey = nextAlertKey
+                    )
+                )
+
+                if (shouldNotify) {
+                    notificationHelper.notifyFarmWeatherRisk(
+                        farmId = farm.id,
+                        farmName = farm.name,
+                        riskLevel = riskLevel,
+                        language = language
+                    )
+                }
+            }
+        }
+    }
+}

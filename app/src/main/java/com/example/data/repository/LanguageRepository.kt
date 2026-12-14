@@ -2,13 +2,18 @@ package com.example.data.repository
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.units.AreaUnit
+import com.example.data.units.DoseDisplayMode
+import com.example.data.units.LocalUnitSettings
 import com.example.i18n.AppLanguage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import java.util.Calendar
 
@@ -108,6 +113,14 @@ class LanguageRepository(private val context: Context) {
     private val dailyScanDayKey = intPreferencesKey("daily_scan_day_v1")
     private val dailyScanCountKey = intPreferencesKey("daily_scan_count_v1")
     private val cachedWeatherJsonKey = stringPreferencesKey("cached_weather_json_v1")
+    private val pendingAccountDeletionUidKey = stringPreferencesKey("pending_account_deletion_uid_v1")
+    private val areaUnitKey = stringPreferencesKey("local_area_unit_v1")
+    private val sqMetersPerBighaKey = doublePreferencesKey("sq_meters_per_bigha_v1")
+    private val doseDisplayModeKey = stringPreferencesKey("dose_display_mode_v1")
+    private val sprayerTankLitersKey = doublePreferencesKey("sprayer_tank_liters_v1")
+
+    private fun mediaMigrationDoneKey(uid: String) = booleanPreferencesKey("media_migration_done_v1_$uid")
+    private fun mediaMigrationCursorKey(uid: String) = stringPreferencesKey("media_migration_cursor_v1_$uid")
 
     val languageFlow: Flow<AppLanguage> = context.languageDataStore.data.map { prefs ->
         AppLanguage.fromCode(prefs[languageKey])
@@ -162,6 +175,15 @@ class LanguageRepository(private val context: Context) {
 
     val cachedWeatherJsonFlow: Flow<String?> = context.languageDataStore.data.map { prefs ->
         prefs[cachedWeatherJsonKey]
+    }
+
+    val localUnitSettingsFlow: Flow<LocalUnitSettings> = context.languageDataStore.data.map { prefs ->
+        LocalUnitSettings(
+            areaUnit = AreaUnit.fromWire(prefs[areaUnitKey]),
+            sqMetersPerBigha = prefs[sqMetersPerBighaKey] ?: AreaUnit.DEFAULT_SQ_METERS_PER_BIGHA,
+            doseDisplayMode = DoseDisplayMode.fromWire(prefs[doseDisplayModeKey]),
+            sprayerTankLiters = prefs[sprayerTankLitersKey] ?: 16.0
+        ).sanitized()
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -244,6 +266,72 @@ class LanguageRepository(private val context: Context) {
         if (json.isBlank()) return
         context.languageDataStore.edit { prefs ->
             prefs[cachedWeatherJsonKey] = json
+        }
+    }
+
+    suspend fun setLocalUnitSettings(settings: LocalUnitSettings) {
+        val clean = settings.sanitized()
+        context.languageDataStore.edit { prefs ->
+            prefs[areaUnitKey] = clean.areaUnit.wireName
+            prefs[sqMetersPerBighaKey] = clean.sqMetersPerBigha
+            prefs[doseDisplayModeKey] = clean.doseDisplayMode.wireName
+            prefs[sprayerTankLitersKey] = clean.sprayerTankLiters
+        }
+    }
+
+    suspend fun isMediaMigrationDone(uid: String): Boolean {
+        if (uid.isBlank()) return true
+        return context.languageDataStore.data
+            .map { prefs -> prefs[mediaMigrationDoneKey(uid)] ?: false }
+            .firstOrNull() == true
+    }
+
+    suspend fun setMediaMigrationDone(uid: String, done: Boolean) {
+        if (uid.isBlank()) return
+        context.languageDataStore.edit { prefs ->
+            prefs[mediaMigrationDoneKey(uid)] = done
+            if (done) {
+                prefs.remove(mediaMigrationCursorKey(uid))
+            }
+        }
+    }
+
+    suspend fun getMediaMigrationCursor(uid: String): String? {
+        if (uid.isBlank()) return null
+        return context.languageDataStore.data
+            .map { prefs -> prefs[mediaMigrationCursorKey(uid)] }
+            .firstOrNull()
+    }
+
+    suspend fun setMediaMigrationCursor(uid: String, cursorDocId: String) {
+        if (uid.isBlank()) return
+        context.languageDataStore.edit { prefs ->
+            prefs[mediaMigrationCursorKey(uid)] = cursorDocId
+        }
+    }
+
+    suspend fun setPendingAccountDeletionUid(uid: String?) {
+        context.languageDataStore.edit { prefs ->
+            if (uid.isNullOrBlank()) {
+                prefs.remove(pendingAccountDeletionUidKey)
+            } else {
+                prefs[pendingAccountDeletionUidKey] = uid
+            }
+        }
+    }
+
+    suspend fun getPendingAccountDeletionUid(): String? =
+        context.languageDataStore.data
+            .map { prefs -> prefs[pendingAccountDeletionUidKey] }
+            .firstOrNull()
+
+    suspend fun clearUserDataKeepingLanguage() {
+        context.languageDataStore.edit { prefs ->
+            val keptLanguage = prefs[languageKey]
+            prefs.clear()
+            if (keptLanguage != null) {
+                prefs[languageKey] = keptLanguage
+            }
         }
     }
 

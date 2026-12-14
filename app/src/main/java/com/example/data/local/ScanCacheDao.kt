@@ -35,6 +35,25 @@ interface ScanCacheDao {
     @Query("DELETE FROM scans_cache WHERE userId = :userId AND isPendingEnrichment = 0")
     suspend fun deleteSyncedForUser(userId: String)
 
+    @Query("DELETE FROM scans_cache WHERE userId = :userId")
+    suspend fun deleteAllForUser(userId: String)
+
+    @Query(
+        "SELECT * FROM (" +
+            "SELECT * FROM scans_cache WHERE userId = :userId ORDER BY createdAtEpochMs DESC LIMIT 200" +
+            ") WHERE (" +
+            ":query = '' OR " +
+            "cropDisplayName LIKE '%' || :query || '%' COLLATE NOCASE OR " +
+            "diseaseName LIKE '%' || :query || '%' COLLATE NOCASE OR " +
+            "scientificName LIKE '%' || :query || '%' COLLATE NOCASE OR " +
+            "COALESCE(cropVariety, '') LIKE '%' || :query || '%' COLLATE NOCASE OR " +
+            "COALESCE(farmName, '') LIKE '%' || :query || '%' COLLATE NOCASE OR " +
+            "COALESCE(locationLabel, '') LIKE '%' || :query || '%' COLLATE NOCASE OR " +
+            "summary LIKE '%' || :query || '%' COLLATE NOCASE" +
+            ") ORDER BY createdAtEpochMs DESC"
+    )
+    suspend fun searchCachedScans(userId: String, query: String): List<ScanCacheEntity>
+
     @Query(
         "DELETE FROM scans_cache " +
             "WHERE userId = :userId AND id NOT IN (" +

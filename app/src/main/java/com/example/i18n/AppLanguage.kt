@@ -595,6 +595,98 @@ interface UiStrings {
     val weatherChipLiveFmt: String
     val weatherTodayLabel: String
     val weatherTomorrowLabel: String
+    // Phase 3: Pagination & Account Data Deletion
+    val loadMoreScansBtn: String
+    val menuAccountAndData: String
+    val accountDeleteDialogTitle: String
+    val accountDeleteDialogSummary: String
+    val accountDeleteDataList: String
+    val accountDeleteKeepLanguageNote: String
+    val accountDeleteCheckboxLabel: String
+    val accountDeleteConfirmBtn: String
+    val accountDeleteOfflineError: String
+    val accountDeleteStepReauth: String
+    val accountDeleteStepCloud: String
+    val accountDeleteStepLocal: String
+    val accountDeleteStepAuth: String
+    val accountDeleteFailedHint: String
+    // Phase 4: Features 4.1 - 4.10
+    val growthStageSeedling: String
+    val growthStageVegetative: String
+    val growthStageFlowering: String
+    val growthStageFruiting: String
+    val growthStageMature: String
+    val growthStageUnknown: String
+    val planStatusActive: String
+    val planStatusImproving: String
+    val planStatusSame: String
+    val planStatusWorse: String
+    val planStatusCompleted: String
+    val treatmentPlanCardTitle: String
+    val treatmentPlanFollowUpDaysLabel: String
+    val treatmentPlanDayFmt: String
+    val treatmentPlanEditDaysBtn: String
+    val treatmentPlanDayOffsetFmt: String
+    val treatmentPlanTakeFollowUpBtn: String
+    val treatmentPlanWorseEscalateNotice: String
+    val guidedCaptureTitle: String
+    val guidedCaptureReady: String
+    val guidedCaptureMoveCloser: String
+    val guidedCaptureMoreLight: String
+    val guidedCaptureHoldSteady: String
+    val guidedCaptureGhostHint: String
+    val guidedCaptureUseAnyway: String
+    val guidedCaptureShutterBtn: String
+    val guidedCaptureFallbackSystemBtn: String
+    val ttsPauseBtn: String
+    val ttsResumeBtn: String
+    val ttsSpeedLabel: String
+    val ttsBanglaMissingTitle: String
+    val ttsBanglaMissingBody: String
+    val ttsOpenSettingsBtn: String
+    val weatherAlertChannelName: String
+    val weatherAlertChannelDesc: String
+    val weatherAlertTitleFmt: String
+    val weatherAlertBodyHint: String
+    val weatherRiskHigh: String
+    val weatherRiskModerate: String
+    val weatherRiskLow: String
+    val weatherAttributionText: String
+    val weatherAlertsMuteLabel: String
+    val weatherAlertsMutedBadge: String
+    val weatherLastUpdatedFmt: String
+    val escalateSectionTitle: String
+    val escalateCallKrishiCenterBtn: String
+    val escalateCallUpazilaOfficeFmt: String
+    val escalateServiceHoursNote: String
+    val feedbackSelectCropLabel: String
+    val feedbackSelectDiseaseLabel: String
+    val feedbackNotSureOption: String
+    val feedbackPhotoConsentCheckbox: String
+    val feedbackSubmitBtn: String
+    val menuLocalUnits: String
+    val localUnitsDialogTitle: String
+    val localUnitsAreaUnitLabel: String
+    val localUnitsBighaSizeLabel: String
+    val localUnitsDoseModeLabel: String
+    val localUnitsDosePerLiter: String
+    val localUnitsDosePerTank: String
+    val localUnitsTankSizeLabel: String
+    val localUnitsVerifiedOnlyHint: String
+    val timelineTrendBaseline: String
+    val timelineTrendImproving: String
+    val timelineTrendSame: String
+    val timelineTrendWorse: String
+    val timelineDeltaFmt: String
+    val farmGrowthStageLabel: String
+    val farmAreaLabel: String
+    val farmAreaValueHint: String
+    val farmPlantingDateLabel: String
+    val farmHarvestDateLabel: String
+    val farmClearDateBtn: String
+    val farmPreHarvestConflictFmt: String
+    val resultReadMoreGuideBtn: String
+    val guideSimilarDiseasesTitle: String
 }
 
 fun stringsFor(language: AppLanguage): UiStrings = when (language) {
@@ -1164,6 +1256,96 @@ private object BanglaUiStrings : UiStrings {
     override val weatherChipLiveFmt = "%d°C • %s"
     override val weatherTodayLabel = "আজ"
     override val weatherTomorrowLabel = "আগামীকাল"
+    override val loadMoreScansBtn = "আরও দেখুন"
+    override val menuAccountAndData = "অ্যাকাউন্ট ও ডেটা"
+    override val accountDeleteDialogTitle = "অ্যাকাউন্ট ও সব ডেটা মুছুন"
+    override val accountDeleteDialogSummary = "এটি করলে এই অ্যাকাউন্টের সাথে যুক্ত আপনার সব ক্লাউড ও ডিভাইসের তথ্য স্থায়ীভাবে মুছে যাবে। এই কাজটি আর ফিরিয়ে আনা যাবে না।"
+    override val accountDeleteDataList = "• আপনার Google অ্যাকাউন্ট সংযোগ (নাম, ইমেইল ও ইউজার আইডি)\n• সব খামারের তথ্য\n• ফসল পরীক্ষার ইতিহাস ও সংরক্ষিত ছবি\n• সব যত্নের রিমাইন্ডার, পরিকল্পনা ও মতামত\n• এই ডিভাইসের অফলাইন ক্যাশ ও সেটিংস"
+    override val accountDeleteKeepLanguageNote = "দ্রষ্টব্য: আপনার পছন্দের ভাষা (বাংলা / English) এই ডিভাইসে অপরিবর্তিত থাকবে।"
+    override val accountDeleteCheckboxLabel = "আমি বুঝেছি যে আমার সব ডেটা ও অ্যাকাউন্ট স্থায়ীভাবে মুছে যাবে"
+    override val accountDeleteConfirmBtn = "স্থায়ীভাবে মুছুন"
+    override val accountDeleteOfflineError = "অ্যাকাউন্ট ও ক্লাউড ডেটা মুছতে সক্রিয় ইন্টারনেট সংযোগ প্রয়োজন।"
+    override val accountDeleteStepReauth = "নিরাপত্তার জন্য Google অ্যাকাউন্ট পুনরায় যাচাই করা হচ্ছে..."
+    override val accountDeleteStepCloud = "ক্লাউডে থাকা খামার, ছবি, রিমাইন্ডার ও ইতিহাস মুছে ফেলা হচ্ছে..."
+    override val accountDeleteStepLocal = "ডিভাইসের ক্যাশ, অ্যালার্ম ও পেন্ডিং সারি পরিষ্কার করা হচ্ছে..."
+    override val accountDeleteStepAuth = "অ্যাকাউন্ট মুছে ফেলার চূড়ান্ত ধাপ সম্পন্ন হচ্ছে..."
+    override val accountDeleteFailedHint = "মুছে ফেলা সম্পন্ন করা যায়নি। ইন্টারনেট সংযোগ ও Google সাইন-ইন যাচাই করে আবার চেষ্টা করুন।"
+    override val growthStageSeedling = "চারা অবস্থা"
+    override val growthStageVegetative = "বৃদ্ধির ধাপ"
+    override val growthStageFlowering = "ফুল আসার সময়"
+    override val growthStageFruiting = "ফল / দানা গঠনের ধাপ"
+    override val growthStageMature = "পাকার / কাটার সময়"
+    override val growthStageUnknown = "অজানা / সাধারণ"
+    override val planStatusActive = "চলমান"
+    override val planStatusImproving = "উন্নতি হচ্ছে"
+    override val planStatusSame = "অপরিবর্তিত"
+    override val planStatusWorse = "অবনতি হয়েছে"
+    override val planStatusCompleted = "সম্পন্ন"
+    override val treatmentPlanCardTitle = "চিকিৎসা পরিকল্পনা"
+    override val treatmentPlanFollowUpDaysLabel = "ফলো-আপ ছবি:"
+    override val treatmentPlanDayFmt = "দিন %d"
+    override val treatmentPlanEditDaysBtn = "দিন বদলান"
+    override val treatmentPlanDayOffsetFmt = "দিন %d"
+    override val treatmentPlanTakeFollowUpBtn = "ফলো-আপ ছবি তুলুন"
+    override val treatmentPlanWorseEscalateNotice = "পরপর ২ বার অবস্থা খারাপ দেখা গেছে — দ্রুত কৃষি কর্মকর্তার পরামর্শ নিন।"
+    override val guidedCaptureTitle = "গাইডেড ক্যামেরা"
+    override val guidedCaptureReady = "ভালো ফ্রেম — ছবি তোলার জন্য প্রস্তুত"
+    override val guidedCaptureMoveCloser = "পাতার আরও কাছে নিন"
+    override val guidedCaptureMoreLight = "আরও আলোতে ধরুন"
+    override val guidedCaptureHoldSteady = "হাত স্থির রাখুন"
+    override val guidedCaptureGhostHint = "আগের ছবির ছায়ার সাথে মিলিয়ে ফ্রেম করুন"
+    override val guidedCaptureUseAnyway = "তবুও তুলুন"
+    override val guidedCaptureShutterBtn = "ছবি তুলুন"
+    override val guidedCaptureFallbackSystemBtn = "ফোন ক্যামেরা ব্যবহার করুন"
+    override val ttsPauseBtn = "বিরতি"
+    override val ttsResumeBtn = "চালিয়ে যান"
+    override val ttsSpeedLabel = "গতি"
+    override val ttsBanglaMissingTitle = "বাংলা ভয়েস ডেটা পাওয়া যায়নি"
+    override val ttsBanglaMissingBody = "ফোনে বাংলা Text-to-Speech (TTS) ভয়েস ইনস্টল করা নেই। সেটিংস থেকে Google Speech Services-এ বাংলা (বাংলাদেশ) ভাষা ডাউনলোড করুন।"
+    override val ttsOpenSettingsBtn = "TTS সেটিংস খুলুন"
+    override val weatherAlertChannelName = "খামার আবহাওয়া সতর্কতা"
+    override val weatherAlertChannelDesc = "মাঝারি বা উচ্চ রোগ ঝুঁকিপূর্ণ আবহাওয়ার দৈনিক সতর্কতা।"
+    override val weatherAlertTitleFmt = "আবহাওয়া সতর্কতা: %s (%s)"
+    override val weatherAlertBodyHint = "আর্দ্রতা বা বৃষ্টির কারণে রোগ ছড়ানোর ঝুঁকি রয়েছে। স্প্রে পরিকল্পনা ও পাতা যাচাই করুন।"
+    override val weatherRiskHigh = "উচ্চ ঝুঁকি"
+    override val weatherRiskModerate = "মাঝারি ঝুঁকি"
+    override val weatherRiskLow = "কম ঝুঁকি"
+    override val weatherAttributionText = "Weather data by Open-Meteo.com"
+    override val weatherAlertsMuteLabel = "দৈনিক সতর্কতা মিউট"
+    override val weatherAlertsMutedBadge = "মিউট"
+    override val weatherLastUpdatedFmt = "আপডেট: %s"
+    override val escalateSectionTitle = "বিশেষজ্ঞ সহায়তা"
+    override val escalateCallKrishiCenterBtn = "কৃষি কল সেন্টারে কল (১৬১২৩)"
+    override val escalateCallUpazilaOfficeFmt = "কল: %s"
+    override val escalateServiceHoursNote = "অফিস সময় (সাধারণত সকাল ৯টা – বিকাল ৪টা / ১৬১২৩ সকাল ৭টা – রাত ৯টা) যাচাই করে কল করুন।"
+    override val feedbackSelectCropLabel = "সঠিক ফসল বাছুন"
+    override val feedbackSelectDiseaseLabel = "সঠিক রোগ বাছুন"
+    override val feedbackNotSureOption = "নিশ্চিত নই"
+    override val feedbackPhotoConsentCheckbox = "অ্যাপের মান উন্নয়নের জন্য আমার এই ছবি ব্যবহারের অনুমতি দিচ্ছি (ঐচ্ছিক)"
+    override val feedbackSubmitBtn = "মতামত পাঠান"
+    override val menuLocalUnits = "স্থানীয় একক ও স্প্রে মাপ"
+    override val localUnitsDialogTitle = "স্থানীয় একক ও ডোজ সেটিংস"
+    override val localUnitsAreaUnitLabel = "জমির মাপের একক"
+    override val localUnitsBighaSizeLabel = "১ বিঘা = কত বর্গমিটার (ডিফল্ট ১৩৩৭.৮)"
+    override val localUnitsDoseModeLabel = "ওষুধের মাত্রা দেখানোর ধরন"
+    override val localUnitsDosePerLiter = "প্রতি লিটার পানি"
+    override val localUnitsDosePerTank = "প্রতি স্প্রেয়ার ট্যাংক"
+    override val localUnitsTankSizeLabel = "স্প্রেয়ার ট্যাংকের ধারণক্ষমতা (লিটার)"
+    override val localUnitsVerifiedOnlyHint = "শুধু অনুমোদিত ও যাচাইকৃত পণ্যের মাত্রাই ট্যাংক অনুযায়ী দেখানো হয়।"
+    override val timelineTrendBaseline = "শুরু"
+    override val timelineTrendImproving = "উন্নতি"
+    override val timelineTrendSame = "একই রকম"
+    override val timelineTrendWorse = "অবনতি"
+    override val timelineDeltaFmt = "%+d%%"
+    override val farmGrowthStageLabel = "ফসলের বর্তমান ধাপ"
+    override val farmAreaLabel = "জমির পরিমাণ (ঐচ্ছিক)"
+    override val farmAreaValueHint = "যেমন: ২.৫"
+    override val farmPlantingDateLabel = "রোপণ / বপন তারিখ"
+    override val farmHarvestDateLabel = "সম্ভাব্য কাটার তারিখ"
+    override val farmClearDateBtn = "মুছুন"
+    override val farmPreHarvestConflictFmt = "সতর্কতা: ফসল কাটার মাত্র %d দিন বাকি, কিন্তু সক্রিয় চিকিৎসার অপেক্ষা সময় (PHI) %d দিন!"
+    override val resultReadMoreGuideBtn = "গাইডে বিস্তারিত পড়ুন"
+    override val guideSimilarDiseasesTitle = "অনুরূপ রোগ"
 }
 
 private object EnglishUiStrings : UiStrings {
@@ -1728,4 +1910,94 @@ private object EnglishUiStrings : UiStrings {
     override val weatherChipLiveFmt = "%d°C • %s"
     override val weatherTodayLabel = "Today"
     override val weatherTomorrowLabel = "Tomorrow"
+    override val loadMoreScansBtn = "Load more"
+    override val menuAccountAndData = "Account & data"
+    override val accountDeleteDialogTitle = "Delete account & all data"
+    override val accountDeleteDialogSummary = "This permanently deletes your cloud profile and all stored app data tied to this account. This action cannot be undone."
+    override val accountDeleteDataList = "• Google account link (name, email, user ID)\n• All saved farms and plots\n• All crop scan history & photos\n• Care reminders, treatment plans & feedback\n• Local offline cache, pending scans & user preferences"
+    override val accountDeleteKeepLanguageNote = "Note: Your app language preference (বাংলা / English) is kept on this device."
+    override val accountDeleteCheckboxLabel = "I understand my account and all data will be permanently deleted"
+    override val accountDeleteConfirmBtn = "Delete permanently"
+    override val accountDeleteOfflineError = "An active internet connection is required to delete your account and cloud data."
+    override val accountDeleteStepReauth = "Re-authenticating your Google account..."
+    override val accountDeleteStepCloud = "Deleting cloud farms, scan photos, reminders & history..."
+    override val accountDeleteStepLocal = "Clearing device cache, alarms & queued scans..."
+    override val accountDeleteStepAuth = "Finishing account removal..."
+    override val accountDeleteFailedHint = "Could not complete deletion. Check your internet connection and Google sign-in, then retry."
+    override val growthStageSeedling = "Seedling"
+    override val growthStageVegetative = "Vegetative"
+    override val growthStageFlowering = "Flowering"
+    override val growthStageFruiting = "Fruiting / Grain Fill"
+    override val growthStageMature = "Mature / Pre-harvest"
+    override val growthStageUnknown = "Not specified"
+    override val planStatusActive = "Active"
+    override val planStatusImproving = "Improving"
+    override val planStatusSame = "Same"
+    override val planStatusWorse = "Worse"
+    override val planStatusCompleted = "Completed"
+    override val treatmentPlanCardTitle = "Treatment Plan"
+    override val treatmentPlanFollowUpDaysLabel = "Follow-up days:"
+    override val treatmentPlanDayFmt = "Day %d"
+    override val treatmentPlanEditDaysBtn = "Edit days"
+    override val treatmentPlanDayOffsetFmt = "Day %d"
+    override val treatmentPlanTakeFollowUpBtn = "Take Follow-up Photo"
+    override val treatmentPlanWorseEscalateNotice = "Condition worsened twice in a row — please consult an agriculture officer."
+    override val guidedCaptureTitle = "Guided Camera"
+    override val guidedCaptureReady = "Good framing — ready to capture"
+    override val guidedCaptureMoveCloser = "Move closer to leaf"
+    override val guidedCaptureMoreLight = "Need more light"
+    override val guidedCaptureHoldSteady = "Hold steady"
+    override val guidedCaptureGhostHint = "Align leaf with the 30% ghost overlay from your previous scan"
+    override val guidedCaptureUseAnyway = "Use anyway"
+    override val guidedCaptureShutterBtn = "Capture"
+    override val guidedCaptureFallbackSystemBtn = "Use system camera"
+    override val ttsPauseBtn = "Pause"
+    override val ttsResumeBtn = "Resume"
+    override val ttsSpeedLabel = "Speed"
+    override val ttsBanglaMissingTitle = "Bangla Voice Not Installed"
+    override val ttsBanglaMissingBody = "Bangla Text-to-Speech voice data is missing on this device. Open system TTS settings to download Bangla (Bangladesh) speech data."
+    override val ttsOpenSettingsBtn = "Open TTS Settings"
+    override val weatherAlertChannelName = "Farm Weather Risk Alerts"
+    override val weatherAlertChannelDesc = "Daily notifications when a farm faces moderate or high weather-driven disease risk."
+    override val weatherAlertTitleFmt = "Weather Risk Alert: %s (%s)"
+    override val weatherAlertBodyHint = "High humidity or rain may accelerate disease spread. Inspect leaves and time sprays carefully."
+    override val weatherRiskHigh = "High Risk"
+    override val weatherRiskModerate = "Moderate Risk"
+    override val weatherRiskLow = "Low Risk"
+    override val weatherAttributionText = "Weather data by Open-Meteo.com"
+    override val weatherAlertsMuteLabel = "Mute daily alerts"
+    override val weatherAlertsMutedBadge = "Muted"
+    override val weatherLastUpdatedFmt = "Updated: %s"
+    override val escalateSectionTitle = "Expert Support"
+    override val escalateCallKrishiCenterBtn = "Call Krishi Call Centre (16123)"
+    override val escalateCallUpazilaOfficeFmt = "Call: %s"
+    override val escalateServiceHoursNote = "Please check service hours before calling (16123 usually 7 AM–9 PM; Upazila DAE office 9 AM–4 PM)."
+    override val feedbackSelectCropLabel = "Select correct crop"
+    override val feedbackSelectDiseaseLabel = "Select correct disease"
+    override val feedbackNotSureOption = "Not sure"
+    override val feedbackPhotoConsentCheckbox = "Allow my photo to improve the app (optional)"
+    override val feedbackSubmitBtn = "Submit Feedback"
+    override val menuLocalUnits = "Local units & sprayer"
+    override val localUnitsDialogTitle = "Local Area & Dose Units"
+    override val localUnitsAreaUnitLabel = "Preferred Area Unit"
+    override val localUnitsBighaSizeLabel = "1 Bigha in sq meters (default 1337.8)"
+    override val localUnitsDoseModeLabel = "Approved Product Dose Display"
+    override val localUnitsDosePerLiter = "Per Liter"
+    override val localUnitsDosePerTank = "Per Sprayer Tank"
+    override val localUnitsTankSizeLabel = "Sprayer Tank Size (Liters)"
+    override val localUnitsVerifiedOnlyHint = "Only approved catalog product doses are scaled to sprayer tank size."
+    override val timelineTrendBaseline = "Baseline"
+    override val timelineTrendImproving = "Improving"
+    override val timelineTrendSame = "Same"
+    override val timelineTrendWorse = "Worse"
+    override val timelineDeltaFmt = "%+d%%"
+    override val farmGrowthStageLabel = "Growth Stage"
+    override val farmAreaLabel = "Plot Area (Optional)"
+    override val farmAreaValueHint = "e.g., 2.5"
+    override val farmPlantingDateLabel = "Planting Date"
+    override val farmHarvestDateLabel = "Expected Harvest Date"
+    override val farmClearDateBtn = "Clear"
+    override val farmPreHarvestConflictFmt = "PHI Warning: Harvest is in %d days, but an active treatment requires a %d-day pre-harvest interval!"
+    override val resultReadMoreGuideBtn = "Read more in guide"
+    override val guideSimilarDiseasesTitle = "Similar diseases"
 }

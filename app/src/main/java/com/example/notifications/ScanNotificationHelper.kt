@@ -53,8 +53,16 @@ class ScanNotificationHelper(private val context: Context) {
             ).apply {
                 description = strings.reminderNotifChannelDesc
             }
+            val weatherChannel = NotificationChannel(
+                WEATHER_ALERT_CHANNEL_ID,
+                strings.weatherAlertChannelName,
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = strings.weatherAlertChannelDesc
+            }
             manager.createNotificationChannel(syncChannel)
             manager.createNotificationChannel(reminderChannel)
+            manager.createNotificationChannel(weatherChannel)
         }
     }
 
@@ -154,9 +162,13 @@ class ScanNotificationHelper(private val context: Context) {
 
         val openIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(EXTRA_OPEN_HISTORY, true)
-            if (reminder.scanId.isNotBlank()) {
-                putExtra(EXTRA_OPEN_SCAN_ID, reminder.scanId)
+            if (reminder.followUpCheckpoint && reminder.scanId.isNotBlank()) {
+                putExtra(EXTRA_FOLLOW_UP_PARENT_SCAN_ID, reminder.scanId)
+            } else {
+                putExtra(EXTRA_OPEN_HISTORY, true)
+                if (reminder.scanId.isNotBlank()) {
+                    putExtra(EXTRA_OPEN_SCAN_ID, reminder.scanId)
+                }
             }
         }
         val contentPendingIntent = PendingIntent.getActivity(
@@ -220,6 +232,51 @@ class ScanNotificationHelper(private val context: Context) {
         NotificationManagerCompat.from(appContext).cancel(reminderNotificationId(reminderId))
     }
 
+    fun notifyFarmWeatherRisk(
+        farmId: String,
+        farmName: String,
+        riskLevel: com.example.data.weather.WeatherRiskLevel,
+        language: AppLanguage
+    ) {
+        if (riskLevel == com.example.data.weather.WeatherRiskLevel.LOW) return
+        if (!hasNotificationPermission()) return
+        ensureChannel(language)
+        val strings = stringsFor(language)
+        val openIntent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            appContext,
+            (farmId.hashCode() and 0x0FFFFFFF) + 700_000,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val riskLabel = if (riskLevel == com.example.data.weather.WeatherRiskLevel.HIGH) {
+            strings.weatherRiskHigh
+        } else {
+            strings.weatherRiskModerate
+        }
+        val title = String.format(strings.weatherAlertTitleFmt, farmName, riskLabel)
+        val body = "${strings.weatherAlertBodyHint} (${com.example.data.weather.OPEN_METEO_ATTRIBUTION})"
+        val notification = NotificationCompat.Builder(appContext, WEATHER_ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_crop)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .build()
+        try {
+            NotificationManagerCompat.from(appContext).notify(
+                WEATHER_ALERT_ID_BASE + (farmId.hashCode() and 0x0FFF),
+                notification
+            )
+        } catch (se: SecurityException) {
+            Log.w(TAG, "SecurityException posting farm weather alert", se)
+        }
+    }
+
     private fun reminderNotificationId(reminderId: String): Int =
         REMINDER_NOTIFICATION_ID_BASE + (reminderId.hashCode() and 0x0FFF)
 
@@ -227,9 +284,12 @@ class ScanNotificationHelper(private val context: Context) {
         private const val TAG = "ScanNotificationHelper"
         const val CHANNEL_ID = "crop_sync_results"
         const val REMINDER_CHANNEL_ID = "crop_care_reminders"
+        const val WEATHER_ALERT_CHANNEL_ID = "farm_weather_alerts"
         private const val NOTIFICATION_ID_BASE = 4100
         private const val REMINDER_NOTIFICATION_ID_BASE = 5100
+        private const val WEATHER_ALERT_ID_BASE = 6100
         const val EXTRA_OPEN_HISTORY = "extra_open_history"
         const val EXTRA_OPEN_SCAN_ID = "extra_open_scan_id"
+        const val EXTRA_FOLLOW_UP_PARENT_SCAN_ID = "extra_follow_up_parent_scan_id"
     }
 }

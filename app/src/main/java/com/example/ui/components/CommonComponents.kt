@@ -521,11 +521,14 @@ fun DiseaseGuideCard(
     strings: UiStrings,
     modifier: Modifier = Modifier,
     cachedNearbyAgro: NearbyAgroCacheEntity? = null,
+    initialExpanded: Boolean = false,
+    similarEntries: List<DiseaseGuideEntry> = emptyList(),
+    onSelectSimilarEntry: ((DiseaseGuideEntry) -> Unit)? = null,
     onScanCrop: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isBn = language == AppLanguage.BANGLA
-    var showMoreDetails by remember(entry.id) { mutableStateOf(false) }
+    var showMoreDetails by remember(entry.id, initialExpanded) { mutableStateOf(initialExpanded) }
     val actions = remember(entry, language) {
         val explicit = if (isBn) entry.immediateActionsBn else entry.immediateActionsEn
         if (explicit.isNotEmpty()) {
@@ -809,6 +812,40 @@ fun DiseaseGuideCard(
                 }
             }
 
+            if (similarEntries.isNotEmpty() && onSelectSimilarEntry != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = strings.guideSimilarDiseasesTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        similarEntries.take(4).forEach { similar ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = standardTonalSurfaceColor(),
+                                border = appCardBorder(),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onSelectSimilarEntry(similar) }
+                                    .testTag("guide_similar_chip_${similar.id}")
+                            ) {
+                                Text(
+                                    text = if (isBn) similar.titleBn else similar.titleEn,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (onScanCrop != null) {
                 FilledTonalButton(
                     onClick = onScanCrop,
@@ -1048,17 +1085,54 @@ fun SkeletonScanList(
 @Stable
 class TextToSpeechController(
     val isSpeaking: Boolean,
+    val isPaused: Boolean,
+    val speechRate: Float,
+    val isLanguageAvailable: Boolean,
     val speak: (String) -> Unit,
-    val stop: () -> Unit
+    val pause: () -> Unit,
+    val resume: () -> Unit,
+    val setSpeechRate: (Float) -> Unit,
+    val stop: () -> Unit,
+    val openTtsSettings: () -> Unit
 )
 
 @Composable
 fun rememberTextToSpeechController(language: AppLanguage): TextToSpeechController {
     val context = LocalContext.current
     var isSpeaking by remember { mutableStateOf(false) }
+    var isPaused by remember { mutableStateOf(false) }
+    var speechRate by remember { mutableStateOf(1.0f) }
+    var isLanguageAvailable by remember { mutableStateOf(true) }
     val ttsRef = remember { mutableStateOf<TextToSpeech?>(null) }
+    val queuedSentencesRef = remember { mutableStateOf<List<String>>(emptyList()) }
+    val currentIndexRef = remember { mutableStateOf(0) }
     val locale = remember(language) {
         if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.US
+    }
+
+    fun checkLocaleSupport(engine: TextToSpeech?, targetLocale: Locale): Boolean {
+        if (engine == null) return true
+        val res = runCatching { engine.isLanguageAvailable(targetLocale) }
+            .getOrDefault(TextToSpeech.LANG_MISSING_DATA)
+        return res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
+    }
+
+    fun speakNextFromQueue(engine: TextToSpeech?, startIndex: Int, rate: Float) {
+        val items = queuedSentencesRef.value
+        if (engine == null || startIndex >= items.size) {
+            isSpeaking = false
+            isPaused = false
+            return
+        }
+        currentIndexRef.value = startIndex
+        engine.language = locale
+        engine.setSpeechRate(rate)
+        isSpeaking = true
+        isPaused = false
+        for (idx in startIndex until items.size) {
+            val mode = if (idx == startIndex) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            engine.speak(items[idx], mode, null, "tts_seg_$idx")
+        }
     }
 
     DisposableEffect(context) {
@@ -1066,21 +1140,36 @@ fun rememberTextToSpeechController(language: AppLanguage): TextToSpeechControlle
         runCatching {
             initializedTts = TextToSpeech(context) { status ->
                 if (status == TextToSpeech.SUCCESS) {
-                    runCatching { initializedTts?.language = locale }
+                    runCatching {
+                        initializedTts?.language = locale
+                        isLanguageAvailable = checkLocaleSupport(initializedTts, locale)
+                    }
                 }
             }.apply {
                 setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
+                        val idx = utteranceId?.removePrefix("tts_seg_")?.toIntOrNull()
+                        if (idx != null) {
+                            currentIndexRef.value = idx
+                        }
                         isSpeaking = true
+                        isPaused = false
                     }
 
                     override fun onDone(utteranceId: String?) {
-                        isSpeaking = false
+                        val idx = utteranceId?.removePrefix("tts_seg_")?.toIntOrNull()
+                        val lastIdx = queuedSentencesRef.value.lastIndex
+                        if (idx == null || idx >= lastIdx) {
+                            isSpeaking = false
+                            isPaused = false
+                        }
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        isSpeaking = false
+                        if (!isPaused) {
+                            isSpeaking = false
+                        }
                     }
                 })
             }
@@ -1088,6 +1177,7 @@ fun rememberTextToSpeechController(language: AppLanguage): TextToSpeechControlle
         }
         onDispose {
             isSpeaking = false
+            isPaused = false
             runCatching {
                 ttsRef.value?.stop()
                 ttsRef.value?.shutdown()
@@ -1096,25 +1186,79 @@ fun rememberTextToSpeechController(language: AppLanguage): TextToSpeechControlle
         }
     }
 
-    return remember(isSpeaking, locale) {
+    return remember(isSpeaking, isPaused, speechRate, isLanguageAvailable, locale) {
         TextToSpeechController(
             isSpeaking = isSpeaking,
+            isPaused = isPaused,
+            speechRate = speechRate,
+            isLanguageAvailable = isLanguageAvailable,
             speak = { text ->
                 val engine = ttsRef.value
+                isLanguageAvailable = checkLocaleSupport(engine, locale)
                 if (engine != null && text.isNotBlank()) {
+                    val chunks = text.split(Regex("(?<=[।.!?\\n])\\s+"))
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .ifEmpty { listOf(text.trim()) }
+                    queuedSentencesRef.value = chunks
                     runCatching {
-                        engine.language = locale
-                        isSpeaking = true
-                        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "crop_diagnosis_tts")
-                    }.onFailure { isSpeaking = false }
+                        speakNextFromQueue(engine, 0, speechRate)
+                    }.onFailure {
+                        isSpeaking = false
+                        isPaused = false
+                    }
+                }
+            },
+            pause = {
+                if (isSpeaking && !isPaused) {
+                    isPaused = true
+                    isSpeaking = false
+                    runCatching { ttsRef.value?.stop() }
+                }
+            },
+            resume = {
+                val engine = ttsRef.value
+                if (isPaused && engine != null) {
+                    runCatching {
+                        speakNextFromQueue(engine, currentIndexRef.value, speechRate)
+                    }.onFailure {
+                        isSpeaking = false
+                        isPaused = false
+                    }
+                }
+            },
+            setSpeechRate = { newRate ->
+                val clamped = newRate.coerceIn(0.8f, 1.2f)
+                speechRate = clamped
+                val engine = ttsRef.value
+                if (engine != null && isSpeaking) {
+                    runCatching {
+                        speakNextFromQueue(engine, currentIndexRef.value, clamped)
+                    }
                 }
             },
             stop = {
                 isSpeaking = false
+                isPaused = false
+                currentIndexRef.value = 0
+                queuedSentencesRef.value = emptyList()
                 runCatching { ttsRef.value?.stop() }
+            },
+            openTtsSettings = {
+                val settingsIntent = Intent("com.android.settings.TTS_SETTINGS").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val installIntent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val launchedSettings = runCatching { context.startActivity(settingsIntent) }.isSuccess
+                if (!launchedSettings) {
+                    runCatching { context.startActivity(installIntent) }
+                }
             }
         )
     }
 }
+
 
 

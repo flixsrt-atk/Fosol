@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +39,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -48,8 +52,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -77,16 +83,27 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.FarmWeatherCacheEntity
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.AgronomyGuideCatalog
 import com.example.data.model.CareReminder
 import com.example.data.model.CropType
 import com.example.data.model.DiseaseGuideEntry
 import com.example.data.model.FarmRecord
+import com.example.data.model.GrowthStage
 import com.example.data.model.HealthStatus
 import com.example.data.model.ReminderStatus
 import com.example.data.model.ScanRecord
+import com.example.data.model.TreatmentPlan
+import com.example.data.model.TreatmentPlanStatus
+import com.example.data.offline.ApprovedProductCatalog
+import com.example.data.offline.RecoveryTimelineAnalyzer
 import com.example.data.offline.ScanImageCodec
+import com.example.data.units.AreaUnit
+import com.example.data.units.LocalUnitSettings
+import com.example.data.units.LocalUnitsConverter
+import com.example.data.weather.WeatherRepository
+import com.example.data.weather.WeatherRiskLevel
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.AppEmptyOrErrorStateCard
@@ -117,7 +134,9 @@ import com.example.ui.theme.statusMildColors
 import com.example.ui.theme.statusSevereColors
 import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.UiState
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
 @Composable
 fun FarmsAndGuideScreen(
@@ -151,9 +170,36 @@ fun FarmsAndGuideScreen(
     onStartNewScan: () -> Unit = {},
     onReauthenticateClick: () -> Unit = {},
     allReminders: List<CareReminder> = emptyList(),
-    onRetry: () -> Unit = {}
+    onRetry: () -> Unit = {},
+    comparisonScans: List<ScanRecord>? = null,
+    hasMoreComparisonScans: Boolean = false,
+    isLoadingMoreComparisonScans: Boolean = false,
+    onLoadMoreComparisonScans: (() -> Unit)? = null,
+    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null,
+    initialGuideEntryId: String? = null,
+    activePlans: List<TreatmentPlan> = emptyList(),
+    localUnitSettings: LocalUnitSettings = LocalUnitSettings(),
+    farmWeatherCache: Map<String, FarmWeatherCacheEntity> = emptyMap(),
+    onToggleFarmWeatherMute: ((FarmRecord, Boolean) -> Unit)? = null,
+    onSaveFarmDetails: ((
+        existingId: String?,
+        name: String,
+        location: String,
+        primaryCrop: CropType,
+        plotCount: Int,
+        notes: String,
+        growthStage: GrowthStage,
+        areaValue: Double?,
+        areaUnit: AreaUnit,
+        plantingDateEpochMs: Long?,
+        expectedHarvestDateEpochMs: Long?,
+        onComplete: () -> Unit
+    ) -> Unit)? = null
 ) {
     val allScans = (scansState as? UiState.Success)?.data.orEmpty()
+    val effectiveComparisonScans = remember(comparisonScans, allScans) {
+        if (!comparisonScans.isNullOrEmpty()) comparisonScans else allScans
+    }
     var selectedSegment by rememberSaveable { mutableIntStateOf(0) } // 0 = Farms, 1 = Disease Guide
     var selectedBeforeAfterScanId by rememberSaveable {
         mutableStateOf(preselectedScanId ?: allScans.firstOrNull()?.id)
@@ -163,11 +209,25 @@ fun FarmsAndGuideScreen(
     var deleteCandidateFarm by remember { mutableStateOf<FarmRecord?>(null) }
     var guideSearchQuery by remember { mutableStateOf("") }
     var guideCropFilter by remember { mutableStateOf<CropType?>(null) }
+    var expandedGuideId by remember(initialGuideEntryId) { mutableStateOf(initialGuideEntryId) }
+    val guideListState = rememberLazyListState()
 
     LaunchedEffect(preselectedScanId) {
         if (!preselectedScanId.isNullOrBlank()) {
             selectedSegment = 0
             selectedBeforeAfterScanId = preselectedScanId
+        }
+    }
+
+    LaunchedEffect(initialGuideEntryId, diseaseGuides) {
+        val targetId = initialGuideEntryId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        selectedSegment = 1
+        expandedGuideId = targetId
+        guideCropFilter = null
+        guideSearchQuery = ""
+        val idx = diseaseGuides.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            guideListState.animateScrollToItem(idx + 3)
         }
     }
 
@@ -346,19 +406,31 @@ fun FarmsAndGuideScreen(
                                                             scan.farmName.equals(farm.name, ignoreCase = true))
                                                 }
                                             }
-                                            val openPlansCount = remember(allReminders, matchingScans) {
+                                            val openPlansCount = remember(allReminders, matchingScans, activePlans, farm.id) {
                                                 val scanIds = matchingScans.mapNotNull { it.id.takeIf(String::isNotBlank) }.toSet()
-                                                allReminders.count { rem ->
+                                                val remCount = allReminders.count { rem ->
                                                     rem.statusEnum() != ReminderStatus.DONE &&
                                                         rem.scanId in scanIds
                                                 }
+                                                val planCount = activePlans.count { plan ->
+                                                    plan.farmId == farm.id &&
+                                                        plan.statusEnum() != TreatmentPlanStatus.COMPLETED
+                                                }
+                                                maxOf(planCount, remCount)
                                             }
                                             FarmCard(
                                                 farm = farm,
                                                 matchingScans = matchingScans,
+                                                allScans = allScans,
+                                                activePlans = activePlans,
                                                 openPlansCount = openPlansCount,
+                                                localUnitSettings = localUnitSettings,
+                                                cachedWeather = farmWeatherCache[farm.id],
                                                 strings = strings,
                                                 language = language,
+                                                onToggleWeatherMute = onToggleFarmWeatherMute?.let { cb ->
+                                                    { muted -> cb(farm, muted) }
+                                                },
                                                 onEdit = {
                                                     editingFarm = farm
                                                     showFarmDialog = true
@@ -373,7 +445,7 @@ fun FarmsAndGuideScreen(
                             if (includeInlineSupporting) {
                                 item {
                                     BeforeAfterComparisonSection(
-                                        allScans = allScans,
+                                        allScans = effectiveComparisonScans,
                                         selectedScanId = selectedBeforeAfterScanId,
                                         beforeAfterState = beforeAfterState,
                                         strings = strings,
@@ -385,7 +457,13 @@ fun FarmsAndGuideScreen(
                                         onTakeFollowUpScan = onTakeFollowUpScan,
                                         onOpenFollowUpScan = onOpenFollowUpScan,
                                         onStartNewScan = onStartNewScan,
-                                        onReauthenticateClick = onReauthenticateClick
+                                        onReauthenticateClick = onReauthenticateClick,
+                                        allScansForFollowUp = allScans,
+                                        externalPagination = onLoadMoreComparisonScans != null,
+                                        hasMoreComparisonScans = hasMoreComparisonScans,
+                                        isLoadingMoreComparisonScans = isLoadingMoreComparisonScans,
+                                        onLoadMoreComparisonScans = onLoadMoreComparisonScans,
+                                        onLoadFullPhoto = onLoadFullPhoto
                                     )
                                 }
 
@@ -437,7 +515,7 @@ fun FarmsAndGuideScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     BeforeAfterComparisonSection(
-                                        allScans = allScans,
+                                        allScans = effectiveComparisonScans,
                                         selectedScanId = selectedBeforeAfterScanId,
                                         beforeAfterState = beforeAfterState,
                                         strings = strings,
@@ -449,7 +527,13 @@ fun FarmsAndGuideScreen(
                                         onTakeFollowUpScan = onTakeFollowUpScan,
                                         onOpenFollowUpScan = onOpenFollowUpScan,
                                         onStartNewScan = onStartNewScan,
-                                        onReauthenticateClick = onReauthenticateClick
+                                        onReauthenticateClick = onReauthenticateClick,
+                                        allScansForFollowUp = allScans,
+                                        externalPagination = onLoadMoreComparisonScans != null,
+                                        hasMoreComparisonScans = hasMoreComparisonScans,
+                                        isLoadingMoreComparisonScans = isLoadingMoreComparisonScans,
+                                        onLoadMoreComparisonScans = onLoadMoreComparisonScans,
+                                        onLoadFullPhoto = onLoadFullPhoto
                                     )
                                     CachedNearbyAgroCard(
                                         cachedNearby = cachedNearbyAgro,
@@ -471,6 +555,7 @@ fun FarmsAndGuideScreen(
                         contentAlignment = Alignment.TopCenter
                     ) {
                         LazyColumn(
+                            state = guideListState,
                             modifier = Modifier
                                 .widthIn(max = 760.dp)
                                 .fillMaxSize()
@@ -621,11 +706,30 @@ fun FarmsAndGuideScreen(
                                 }
                             } else {
                                 items(filteredGuides, key = { it.id }) { entry ->
+                                    val similarEntries = remember(entry.id, diseaseGuides) {
+                                        diseaseGuides
+                                            .filter {
+                                                it.id != entry.id &&
+                                                    (it.cropType == entry.cropType || it.visualProfile == entry.visualProfile)
+                                            }
+                                            .take(3)
+                                    }
                                     DiseaseGuideCard(
                                         entry = entry,
                                         language = language,
                                         strings = strings,
                                         cachedNearbyAgro = cachedNearbyAgro,
+                                        initialExpanded = expandedGuideId == entry.id,
+                                        similarEntries = similarEntries,
+                                        onSelectSimilarEntry = { sim ->
+                                            expandedGuideId = sim.id
+                                            if (guideCropFilter != null && guideCropFilter != sim.cropType) {
+                                                guideCropFilter = null
+                                            }
+                                            if (guideSearchQuery.isNotBlank()) {
+                                                guideSearchQuery = ""
+                                            }
+                                        },
                                         onScanCrop = { onScanCrop(entry.cropType) }
                                     )
                                 }
@@ -685,16 +789,34 @@ fun FarmsAndGuideScreen(
             language = language,
             isOnline = isOnline,
             onDismiss = { showFarmDialog = false },
-            onSave = { name, location, crop, plots, notes ->
-                onSaveFarm(
-                    editingFarm?.id,
-                    name,
-                    location,
-                    crop,
-                    plots,
-                    notes
-                ) {
-                    showFarmDialog = false
+            onSave = { name, location, crop, plots, notes, stage, areaVal, areaUnit, plantMs, harvestMs ->
+                if (onSaveFarmDetails != null) {
+                    onSaveFarmDetails(
+                        editingFarm?.id,
+                        name,
+                        location,
+                        crop,
+                        plots,
+                        notes,
+                        stage,
+                        areaVal,
+                        areaUnit,
+                        plantMs,
+                        harvestMs
+                    ) {
+                        showFarmDialog = false
+                    }
+                } else {
+                    onSaveFarm(
+                        editingFarm?.id,
+                        name,
+                        location,
+                        crop,
+                        plots,
+                        notes
+                    ) {
+                        showFarmDialog = false
+                    }
                 }
             }
         )
@@ -855,18 +977,40 @@ private fun SegmentTabButton(
 private fun FarmCard(
     farm: FarmRecord,
     matchingScans: List<ScanRecord>,
+    allScans: List<ScanRecord>,
+    activePlans: List<TreatmentPlan>,
     openPlansCount: Int,
+    localUnitSettings: LocalUnitSettings,
+    cachedWeather: FarmWeatherCacheEntity?,
     strings: UiStrings,
     language: AppLanguage,
+    onToggleWeatherMute: ((Boolean) -> Unit)?,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val context = LocalContext.current
     val latestScan = matchingScans.firstOrNull()
     val severeCount = remember(matchingScans) {
         matchingScans.count { it.statusEnum() == HealthStatus.SEVERE }
     }
     val mildCount = remember(matchingScans) {
         matchingScans.count { it.statusEnum() == HealthStatus.MILD }
+    }
+    val productsCatalog = remember(context) { ApprovedProductCatalog.loadProducts(context) }
+    val phiConflict = remember(farm, activePlans, allScans, productsCatalog) {
+        RecoveryTimelineAnalyzer.findPreHarvestConflict(farm, activePlans, allScans, productsCatalog)
+    }
+    val weatherReport = remember(cachedWeather) { cachedWeather?.toWeatherReport() }
+    val stage = farm.growthStageEnum()
+    val areaText = remember(farm.areaValue, farm.areaUnit, localUnitSettings, language) {
+        farm.areaValue?.takeIf { it > 0.0 }?.let { raw ->
+            LocalUnitsConverter.formatArea(
+                value = raw,
+                storedUnit = farm.areaUnitEnum(),
+                displaySettings = localUnitSettings,
+                language = language
+            )
+        }
     }
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -910,11 +1054,13 @@ private fun FarmCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        val metaSub = buildList {
+                            add("${farm.cropEnum().label(strings)} • ${farm.plotCount} ${strings.farmPlotsUnit}")
+                            if (areaText != null) add(areaText)
+                            if (stage != GrowthStage.UNKNOWN) add(stage.label(strings))
+                        }.joinToString(" • ")
                         Text(
-                            text = localizeDigits(
-                                "${farm.cropEnum().label(strings)} • ${farm.plotCount} ${strings.farmPlotsUnit}",
-                                language
-                            ),
+                            text = localizeDigits(metaSub, language),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = PlusJakartaFontFamily
                             ),
@@ -1103,6 +1249,128 @@ private fun FarmCard(
                     }
                 }
             }
+
+            if (phiConflict != null) {
+                val severe = statusSevereColors()
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = severe.container,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("farm_phi_conflict_${farm.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.AlertTriangle,
+                            contentDescription = null,
+                            tint = severe.content,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = localizeDigits(
+                                String.format(
+                                    strings.farmPreHarvestConflictFmt,
+                                    phiConflict.daysUntilHarvest,
+                                    phiConflict.maxPreHarvestDays
+                                ),
+                                language
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = severe.content
+                        )
+                    }
+                }
+            }
+
+            if (weatherReport != null || onToggleWeatherMute != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (weatherReport != null) {
+                                val riskColors = when (weatherReport.riskLevel) {
+                                    WeatherRiskLevel.LOW -> statusHealthyColors()
+                                    WeatherRiskLevel.MODERATE -> statusMildColors()
+                                    WeatherRiskLevel.HIGH -> statusSevereColors()
+                                }
+                                val riskWord = when (weatherReport.riskLevel) {
+                                    WeatherRiskLevel.LOW -> strings.weatherRiskLevelLow
+                                    WeatherRiskLevel.MODERATE -> strings.weatherRiskLevelModerate
+                                    WeatherRiskLevel.HIGH -> strings.weatherRiskLevelHigh
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = riskColors.container
+                                ) {
+                                    Text(
+                                        text = localizeDigits(
+                                            String.format(
+                                                strings.weatherChipLiveFmt,
+                                                WeatherRepository.formatRoundedTemp(weatherReport.temperatureC),
+                                                riskWord
+                                            ),
+                                            language
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = riskColors.content,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = strings.weatherAlertsMuteLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (onToggleWeatherMute != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = if (farm.weatherAlertsMuted) {
+                                            strings.weatherAlertsMutedBadge
+                                        } else {
+                                            strings.weatherAlertsMuteLabel
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Switch(
+                                        checked = !farm.weatherAlertsMuted,
+                                        onCheckedChange = { alertsOn -> onToggleWeatherMute(!alertsOn) },
+                                        modifier = Modifier.testTag("farm_weather_mute_switch_${farm.id}")
+                                    )
+                                }
+                            }
+                        }
+                        if (weatherReport != null) {
+                            Text(
+                                text = strings.weatherAttributionText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1115,7 +1383,18 @@ private fun FarmEditorDialog(
     language: AppLanguage,
     isOnline: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String, CropType, Int, String) -> Unit
+    onSave: (
+        String,
+        String,
+        CropType,
+        Int,
+        String,
+        GrowthStage,
+        Double?,
+        AreaUnit,
+        Long?,
+        Long?
+    ) -> Unit
 ) {
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var location by remember { mutableStateOf(existing?.location.orEmpty()) }
@@ -1126,6 +1405,14 @@ private fun FarmEditorDialog(
     }
     var plotCountText by remember { mutableStateOf((existing?.plotCount ?: 1L).toString()) }
     var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
+    var growthStage by remember { mutableStateOf(existing?.growthStageEnum() ?: GrowthStage.UNKNOWN) }
+    var areaText by remember {
+        mutableStateOf(existing?.areaValue?.let { LocalUnitsConverter.formatCompactDecimal(it) }.orEmpty())
+    }
+    var areaUnit by remember { mutableStateOf(existing?.areaUnitEnum() ?: AreaUnit.SHOTOK) }
+    var plantingDateEpochMs by remember { mutableStateOf(existing?.plantingDateEpochMs) }
+    var expectedHarvestDateEpochMs by remember { mutableStateOf(existing?.expectedHarvestDateEpochMs) }
+    var activeDatePickerTarget by remember { mutableStateOf<String?>(null) }
     var validationError by remember { mutableStateOf<String?>(null) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -1224,6 +1511,119 @@ private fun FarmEditorDialog(
                     .fillMaxWidth()
                     .testTag("farm_plots_input")
             )
+            Text(
+                text = strings.farmGrowthStageLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GrowthStage.entries.forEach { st ->
+                    val selected = growthStage == st
+                    FilterChip(
+                        selected = selected,
+                        onClick = { growthStage = st },
+                        colors = appFilterChipColors(),
+                        border = appFilterChipBorder(selected),
+                        label = { Text(st.label(strings)) },
+                        modifier = Modifier.testTag("farm_stage_${st.wireName.lowercase()}")
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = areaText,
+                onValueChange = { raw ->
+                    areaText = raw.filter { it.isDigit() || it == '.' }.take(10)
+                },
+                label = { Text(strings.farmAreaLabel) },
+                placeholder = { Text(strings.farmAreaValueHint) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("farm_area_input")
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AreaUnit.entries.forEach { unit ->
+                    val selected = areaUnit == unit
+                    FilterChip(
+                        selected = selected,
+                        onClick = { areaUnit = unit },
+                        colors = appFilterChipColors(),
+                        border = appFilterChipBorder(selected),
+                        label = { Text(unit.label(language)) },
+                        modifier = Modifier.testTag("farm_area_unit_${unit.wireName}")
+                    )
+                }
+            }
+
+            val dateFormatter = remember(language) {
+                val loc = if (language == AppLanguage.BANGLA) Locale("bn", "BD") else Locale.US
+                SimpleDateFormat("d MMM yyyy", loc)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { activeDatePickerTarget = "planting" },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("farm_planting_date_btn")
+                ) {
+                    Text(
+                        text = plantingDateEpochMs?.let {
+                            "${strings.farmPlantingDateLabel}: ${dateFormatter.format(Date(it))}"
+                        } ?: strings.farmPlantingDateLabel,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (plantingDateEpochMs != null) {
+                    TextButton(
+                        onClick = { plantingDateEpochMs = null },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(strings.farmClearDateBtn)
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { activeDatePickerTarget = "harvest" },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("farm_harvest_date_btn")
+                ) {
+                    Text(
+                        text = expectedHarvestDateEpochMs?.let {
+                            "${strings.farmHarvestDateLabel}: ${dateFormatter.format(Date(it))}"
+                        } ?: strings.farmHarvestDateLabel,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (expectedHarvestDateEpochMs != null) {
+                    TextButton(
+                        onClick = { expectedHarvestDateEpochMs = null },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(strings.farmClearDateBtn)
+                    }
+                }
+            }
+
             VoiceOutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it.take(300) },
@@ -1267,7 +1667,19 @@ private fun FarmEditorDialog(
                             validationError = strings.farmNameRequiredError
                         } else {
                             val plots = (plotCountText.toIntOrNull() ?: 1).coerceIn(1, 100)
-                            onSave(trimmed, location.trim(), primaryCrop, plots, notes.trim())
+                            val parsedArea = areaText.toDoubleOrNull()?.takeIf { it > 0.0 && it <= 100_000.0 }
+                            onSave(
+                                trimmed,
+                                location.trim(),
+                                primaryCrop,
+                                plots,
+                                notes.trim(),
+                                growthStage,
+                                parsedArea,
+                                areaUnit,
+                                plantingDateEpochMs,
+                                expectedHarvestDateEpochMs
+                            )
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
@@ -1279,6 +1691,43 @@ private fun FarmEditorDialog(
                     Text(strings.farmSaveButton)
                 }
             }
+        }
+    }
+
+    val pickerTarget = activeDatePickerTarget
+    if (pickerTarget != null) {
+        val initialMs = if (pickerTarget == "planting") {
+            plantingDateEpochMs ?: System.currentTimeMillis()
+        } else {
+            expectedHarvestDateEpochMs ?: (System.currentTimeMillis() + 30L * 86_400_000L)
+        }
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMs)
+        DatePickerDialog(
+            onDismissRequest = { activeDatePickerTarget = null },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val picked = datePickerState.selectedDateMillis
+                        if (picked != null) {
+                            if (pickerTarget == "planting") {
+                                plantingDateEpochMs = picked
+                            } else {
+                                expectedHarvestDateEpochMs = picked
+                            }
+                        }
+                        activeDatePickerTarget = null
+                    }
+                ) {
+                    Text(strings.confirm)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { activeDatePickerTarget = null }) {
+                    Text(strings.cancel)
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }
@@ -1447,7 +1896,13 @@ private fun BeforeAfterComparisonSection(
     onTakeFollowUpScan: (ScanRecord) -> Unit,
     onOpenFollowUpScan: (ScanRecord) -> Unit,
     onStartNewScan: () -> Unit,
-    onReauthenticateClick: () -> Unit
+    onReauthenticateClick: () -> Unit,
+    allScansForFollowUp: List<ScanRecord> = allScans,
+    externalPagination: Boolean = false,
+    hasMoreComparisonScans: Boolean = false,
+    isLoadingMoreComparisonScans: Boolean = false,
+    onLoadMoreComparisonScans: (() -> Unit)? = null,
+    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null
 ) {
     if (allScans.isEmpty()) {
         Surface(
@@ -1510,20 +1965,33 @@ private fun BeforeAfterComparisonSection(
         return
     }
 
-    val selectedScan = allScans.firstOrNull { it.id == selectedScanId } ?: allScans.first()
-    val resolvedFollowUp = remember(selectedScan, allScans) {
+    var localStripLimit by rememberSaveable { mutableIntStateOf(20) }
+    val stripScans = remember(allScans, externalPagination, localStripLimit) {
+        if (externalPagination) allScans else allScans.take(localStripLimit)
+    }
+    val canLoadMore = if (externalPagination) {
+        hasMoreComparisonScans && onLoadMoreComparisonScans != null
+    } else {
+        allScans.size > localStripLimit
+    }
+
+    val lookupPool = remember(allScans, allScansForFollowUp) {
+        (allScans + allScansForFollowUp).distinctBy { it.id.ifBlank { it.hashCode().toString() } }
+    }
+    val selectedScan = lookupPool.firstOrNull { it.id == selectedScanId } ?: stripScans.first()
+    val resolvedFollowUp = remember(selectedScan, lookupPool) {
         selectedScan.lastFollowUpScanId?.let { fId ->
-            allScans.firstOrNull { it.id == fId }
-        } ?: allScans.firstOrNull {
+            lookupPool.firstOrNull { it.id == fId }
+        } ?: lookupPool.firstOrNull {
             selectedScan.id.isNotBlank() && it.parentScanId == selectedScan.id
         }
     }
-    val timelineScans = remember(selectedScan, allScans) {
+    val timelineScans = remember(selectedScan, lookupPool) {
         val rootId = selectedScan.parentScanId?.takeIf { it.isNotBlank() } ?: selectedScan.id
         if (rootId.isBlank()) {
             listOf(selectedScan)
         } else {
-            allScans
+            lookupPool
                 .filter { it.id == rootId || it.parentScanId == rootId }
                 .distinctBy { it.id }
                 .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
@@ -1567,11 +2035,12 @@ private fun BeforeAfterComparisonSection(
 
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("farms_before_after_scan_strip")
         ) {
-            items(allScans, key = { it.id.ifBlank { it.hashCode().toString() } }) { scan ->
+            items(stripScans, key = { it.id.ifBlank { it.hashCode().toString() } }) { scan ->
                 val isSelected = scan.id == selectedScan.id
                 BeforeAfterScanSelectorChip(
                     scan = scan,
@@ -1579,6 +2048,43 @@ private fun BeforeAfterComparisonSection(
                     language = language,
                     onClick = { onSelectScan(scan) }
                 )
+            }
+            if (isLoadingMoreComparisonScans) {
+                item(key = "farms_strip_loading") {
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .testTag("farms_strip_loading_indicator"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
+                }
+            } else if (canLoadMore) {
+                item(key = "farms_strip_load_more") {
+                    FilledTonalButton(
+                        onClick = {
+                            if (externalPagination) {
+                                onLoadMoreComparisonScans?.invoke()
+                            } else {
+                                localStripLimit += 20
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = appTonalButtonColors(),
+                        modifier = Modifier
+                            .heightIn(min = 58.dp)
+                            .testTag("farms_strip_load_more_button")
+                    ) {
+                        Text(
+                            text = strings.loadMoreScansBtn,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
 
@@ -1594,7 +2100,8 @@ private fun BeforeAfterComparisonSection(
             onReauthenticateClick = onReauthenticateClick,
             timelineScans = timelineScans,
             onOpenTimelineScan = onOpenFollowUpScan,
-            language = language
+            language = language,
+            onLoadFullPhoto = onLoadFullPhoto
         )
     }
 }
@@ -1606,13 +2113,13 @@ private fun BeforeAfterScanSelectorChip(
     language: AppLanguage,
     onClick: () -> Unit
 ) {
+    val thumbRaw = scan.effectiveThumbBase64()
     val thumbBitmap by produceState(
-        initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
-        key1 = scan.imageBase64
+        initialValue = ScanImageCodec.getCachedBitmap(thumbRaw),
+        key1 = thumbRaw
     ) {
-        val raw = scan.imageBase64
-        if (value == null && !raw.isNullOrBlank()) {
-            value = ScanImageCodec.decodeFromBase64Async(raw)
+        if (value == null && !thumbRaw.isNullOrBlank()) {
+            value = ScanImageCodec.decodeFromBase64Async(thumbRaw)
         }
     }
     val dateText = remember(scan.createdAt, language) {

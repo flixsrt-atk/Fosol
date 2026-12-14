@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.graphics.Bitmap
 import com.example.R
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
@@ -9,15 +10,22 @@ import com.example.data.local.ScanCacheDao
 import com.example.data.local.toCacheEntity
 import com.example.data.model.FarmRecord
 import com.example.data.model.FeedbackReason
+import com.example.data.model.FeedbackSubmission
+import com.example.data.model.HealthStatus
 import com.example.data.model.ScanRecord
+import com.example.data.offline.ScanImageCodec
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -28,17 +36,26 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
+data class ScanPageResult(
+    val scans: List<ScanRecord>,
+    val lastCursor: DocumentSnapshot? = null,
+    val hasMore: Boolean = false,
+    val fromOfflineCache: Boolean = false
+)
+
 class FarmAndScanRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
     private val isOnlineProvider: () -> Boolean = { true },
     private val scanCacheDao: ScanCacheDao? = null,
-    private val farmCacheDao: FarmCacheDao? = null
+    private val farmCacheDao: FarmCacheDao? = null,
+    private val appContext: Context? = null
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
+        db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        ),
+        appContext = context.applicationContext
     )
 
     private fun requireAuthorizedUser(expectedUid: String): String {
@@ -125,6 +142,8 @@ class FarmAndScanRepository(
 
     fun observeScans(userId: String): Flow<List<ScanRecord>> =
         db.collection("users").document(userId).collection("scans")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(30)
             .snapshots()
             .map { snapshot ->
                 snapshot.toObjects(ScanRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -133,12 +152,11 @@ class FarmAndScanRepository(
             .onEach { scans ->
                 scanCacheDao?.let { dao ->
                     runCatching {
-                        dao.replaceSyncedForUser(
-                            userId = userId,
-                            syncedEntities = scans.filter { it.id.isNotBlank() }
-                                .take(200)
+                        dao.upsertAll(
+                            scans.filter { it.id.isNotBlank() }
                                 .map { it.toCacheEntity(isPendingEnrichment = false) }
                         )
+                        dao.trimToLimit(userId, 200)
                     }
                 }
             }
@@ -160,6 +178,271 @@ class FarmAndScanRepository(
                     throw err
                 }
             }
+
+    suspend fun fetchScansPage(
+        userId: String,
+        statusFilter: HealthStatus? = null,
+        limitCount: Int = 30,
+        startAfterDoc: DocumentSnapshot? = null
+    ): Result<ScanPageResult> {
+        val docPath = "users/$userId/scans"
+        return try {
+            val uid = requireAuthorizedUser(userId)
+            val safeLimit = limitCount.coerceIn(1, 50)
+            if (!isOnlineProvider()) {
+                val cached = scanCacheDao?.getSnapshot(uid)
+                    ?.map { it.toDomain() }
+                    ?.filter { statusFilter == null || it.statusEnum() == statusFilter }
+                    .orEmpty()
+                return Result.success(
+                    ScanPageResult(
+                        scans = if (startAfterDoc == null) cached.take(safeLimit) else emptyList(),
+                        lastCursor = null,
+                        hasMore = false,
+                        fromOfflineCache = true
+                    )
+                )
+            }
+
+            var query: Query = db.collection("users").document(uid).collection("scans")
+            if (statusFilter != null) {
+                query = query.whereEqualTo("healthStatus", statusFilter.wireName)
+            }
+            query = query.orderBy("createdAt", Query.Direction.DESCENDING)
+            if (startAfterDoc != null) {
+                query = query.startAfter(startAfterDoc)
+            }
+            query = query.limit((safeLimit + 1).toLong())
+
+            val snapshot = withTimeoutOrNull(8_000L) { query.get().await() }
+            if (snapshot == null) {
+                val cached = scanCacheDao?.getSnapshot(uid)
+                    ?.map { it.toDomain() }
+                    ?.filter { statusFilter == null || it.statusEnum() == statusFilter }
+                    .orEmpty()
+                return Result.success(
+                    ScanPageResult(
+                        scans = if (startAfterDoc == null) cached.take(safeLimit) else emptyList(),
+                        lastCursor = null,
+                        hasMore = false,
+                        fromOfflineCache = true
+                    )
+                )
+            }
+
+            val allDocs = snapshot.documents
+            val pageDocs = allDocs.take(safeLimit)
+            val scans = pageDocs.mapNotNull { doc ->
+                runCatching {
+                    doc.toObject(ScanRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?.copy(id = doc.id)
+                }.getOrNull()
+            }
+            if (scans.isNotEmpty()) {
+                runCatching {
+                    scanCacheDao?.let { dao ->
+                        dao.upsertAll(scans.map { it.toCacheEntity(isPendingEnrichment = false) })
+                        dao.trimToLimit(uid, 200)
+                    }
+                }
+            }
+            Result.success(
+                ScanPageResult(
+                    scans = scans,
+                    lastCursor = pageDocs.lastOrNull(),
+                    hasMore = allDocs.size > safeLimit,
+                    fromOfflineCache = false
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            val cached = runCatching {
+                scanCacheDao?.getSnapshot(userId)
+                    ?.map { it.toDomain() }
+                    ?.filter { statusFilter == null || it.statusEnum() == statusFilter }
+            }.getOrNull()
+            if (cached != null && startAfterDoc == null) {
+                Result.success(
+                    ScanPageResult(
+                        scans = cached.take(limitCount.coerceIn(1, 50)),
+                        lastCursor = null,
+                        hasMore = false,
+                        fromOfflineCache = true
+                    )
+                )
+            } else {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun searchCachedScans(userId: String, query: String): List<ScanRecord> {
+        return runCatching {
+            scanCacheDao?.searchCachedScans(userId, query.trim())?.map { it.toDomain() } ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchFullScanPhotoBase64(
+        userId: String,
+        scan: ScanRecord,
+        context: Context? = appContext
+    ): String? {
+        val scanId = scan.id
+        // 1. Pre-migration legacy inline imageBase64 field fallback
+        val legacyInline = scan.imageBase64?.takeIf { it.isNotBlank() }
+        if (legacyInline != null) {
+            if (context != null && scanId.isNotBlank()) {
+                ScanImageCodec.putDiskCachedImageBase64(context, scanId, legacyInline)
+            }
+            return legacyInline
+        }
+        if (scanId.isBlank()) return null
+
+        // 2. Bounded 50 MB on-disk LRU cache (works offline for viewed scans)
+        if (context != null) {
+            ScanImageCodec.getDiskCachedImageBase64(context, scanId)?.let { return it }
+        }
+
+        // 3. Lazy load from /users/{uid}/scans/{scanId}/media/main
+        if (userId.isBlank()) return null
+        val mediaRef = db.collection("users").document(userId)
+            .collection("scans").document(scanId)
+            .collection("media").document("main")
+        val docPath = mediaRef.path
+
+        return try {
+            val uid = auth.currentUser?.uid
+            if (uid != userId) return null
+
+            val snapshot = if (!isOnlineProvider()) {
+                runCatching { mediaRef.get(Source.CACHE).await() }.getOrNull()
+            } else {
+                withTimeoutOrNull(8_000L) { mediaRef.get().await() }
+                    ?: runCatching { mediaRef.get(Source.CACHE).await() }.getOrNull()
+            }
+
+            val remoteBase64 = snapshot?.getString("imageBase64")?.takeIf { it.isNotBlank() }
+            if (remoteBase64 != null && context != null) {
+                ScanImageCodec.putDiskCachedImageBase64(context, scanId, remoteBase64)
+            }
+            remoteBase64
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            null
+        }
+    }
+
+    suspend fun loadFullScanBitmap(
+        userId: String,
+        scan: ScanRecord,
+        context: Context? = appContext
+    ): Bitmap? {
+        if (scan.id.isNotBlank()) {
+            ScanImageCodec.getCachedBitmapForScan(scan.id)?.let { return it }
+        }
+        val fullBase64 = fetchFullScanPhotoBase64(userId, scan, context) ?: return null
+        val decoded = ScanImageCodec.decodeFromBase64Async(fullBase64) ?: return null
+        if (scan.id.isNotBlank()) {
+            ScanImageCodec.putCachedBitmapForScan(scan.id, decoded)
+        }
+        return decoded
+    }
+
+    suspend fun migrateLegacyScansIfNeeded(
+        userId: String,
+        languageRepo: LanguageRepository?,
+        context: Context? = appContext
+    ) {
+        if (userId.isBlank() || !isOnlineProvider()) return
+        if (auth.currentUser?.uid != userId) return
+        if (languageRepo?.isMediaMigrationDone(userId) == true) return
+
+        val scansCol = db.collection("users").document(userId).collection("scans")
+        var cursorId = languageRepo?.getMediaMigrationCursor(userId)?.takeIf { it.isNotBlank() }
+
+        try {
+            while (isOnlineProvider() && auth.currentUser?.uid == userId) {
+                var query = scansCol.orderBy(FieldPath.documentId()).limit(20L)
+                if (cursorId != null) {
+                    query = query.startAfter(cursorId)
+                }
+                val pageSnap = withTimeoutOrNull(10_000L) { query.get().await() } ?: return
+                val docs = pageSnap.documents
+                if (docs.isEmpty()) {
+                    languageRepo?.setMediaMigrationDone(userId, true)
+                    return
+                }
+
+                for (doc in docs) {
+                    if (!isOnlineProvider() || auth.currentUser?.uid != userId) return
+
+                    val legacyBase64 = doc.getString("imageBase64")?.takeIf { it.isNotBlank() }
+                    if (legacyBase64 != null) {
+                        val safeMediaBase64 = legacyBase64.takeIf { it.length <= 160_000 }
+                        val existingThumb = doc.getString("thumbBase64")
+                            ?.takeIf { it.isNotBlank() && it.length <= 25_000 }
+                        val resolvedThumb = existingThumb
+                            ?: ScanImageCodec.encodeThumbnailFromBase64(legacyBase64)
+                                ?.takeIf { it.length <= 25_000 }
+
+                        val mediaRef = doc.reference.collection("media").document("main")
+                        val existingMedia = withTimeoutOrNull(5_000L) { mediaRef.get().await() }
+                        val batch = db.batch()
+                        if (safeMediaBase64 != null && existingMedia?.exists() != true) {
+                            batch.set(
+                                mediaRef,
+                                mapOf(
+                                    "userId" to userId,
+                                    "imageBase64" to safeMediaBase64,
+                                    "createdAt" to FieldValue.serverTimestamp(),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                        val scanUpdate = mutableMapOf<String, Any>(
+                            "imageBase64" to FieldValue.delete(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        if (resolvedThumb != null) {
+                            scanUpdate["thumbBase64"] = resolvedThumb
+                        }
+                        batch.update(doc.reference, scanUpdate)
+
+                        withTimeoutOrNull(8_000L) { batch.commit().await() } ?: return
+
+                        if (context != null && safeMediaBase64 != null) {
+                            ScanImageCodec.putDiskCachedImageBase64(context, doc.id, safeMediaBase64)
+                        }
+                        runCatching {
+                            val domain = doc.toObject(
+                                ScanRecord::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                            )?.copy(id = doc.id, imageBase64 = null, thumbBase64 = resolvedThumb)
+                            if (domain != null) {
+                                scanCacheDao?.upsert(domain.toCacheEntity(isPendingEnrichment = false))
+                            }
+                        }
+                    }
+
+                    cursorId = doc.id
+                    languageRepo?.setMediaMigrationCursor(userId, doc.id)
+                }
+
+                if (docs.size < 20) {
+                    languageRepo?.setMediaMigrationDone(userId, true)
+                    return
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "users/$userId/scans")
+        }
+    }
 
     suspend fun addFarm(userId: String, farm: FarmRecord): Result<Unit> {
         var docPath = "users/$userId/farms"
@@ -218,6 +501,51 @@ class FarmAndScanRepository(
         }
     }
 
+    suspend fun submitStructuredFeedback(
+        userId: String,
+        feedback: FeedbackSubmission,
+        reason: FeedbackReason? = null
+    ): Result<Unit> {
+        val docId = feedback.id.takeIf { it.isNotBlank() }
+            ?: "fb_${java.util.UUID.randomUUID().toString().replace("-", "").take(20)}"
+        val docPath = "users/$userId/feedback/$docId"
+        return try {
+            val uid = requireAuthorizedUser(userId)
+            require(feedback.scanId.isNotBlank()) { "Scan ID must not be blank." }
+            val helpful = !feedback.verdict.equals("NO", ignoreCase = true)
+            val fbRef = db.collection("users").document(uid).collection("feedback").document(docId)
+            val scanRef = db.collection("users").document(uid).collection("scans").document(feedback.scanId)
+            val resolvedReason = if (!helpful) (reason?.wireName ?: feedback.reason) else null
+
+            val batch = db.batch()
+            batch.set(fbRef, feedback.copy(id = docId, userId = uid).toCreateMap(uid))
+            batch.update(
+                scanRef,
+                mapOf<String, Any>(
+                    "feedbackHelpful" to helpful,
+                    "feedbackReason" to (resolvedReason ?: FieldValue.delete()),
+                    "feedbackAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            awaitOfflineSafe(batch.commit(), OperationType.CREATE, docPath)
+            runCatching {
+                scanCacheDao?.saveFeedback(
+                    scanId = feedback.scanId,
+                    helpful = helpful,
+                    reason = resolvedReason,
+                    feedbackAtMs = System.currentTimeMillis()
+                )
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteFarm(userId: String, farmId: String): Result<Unit> {
         val docPath = "users/$userId/farms/$farmId"
         return try {
@@ -236,24 +564,44 @@ class FarmAndScanRepository(
         }
     }
 
-    suspend fun saveScan(userId: String, scan: ScanRecord): Result<ScanRecord> {
+    suspend fun saveScan(
+        userId: String,
+        scan: ScanRecord,
+        fullImageBase64: String? = scan.imageBase64
+    ): Result<ScanRecord> {
         var docPath = "users/$userId/scans"
         return try {
             val uid = requireAuthorizedUser(userId)
+            val resolvedFull = fullImageBase64?.takeIf { it.isNotBlank() && it.length <= 160_000 }
+            val resolvedThumb = scan.thumbBase64?.takeIf { it.isNotBlank() && it.length <= 25_000 }
+                ?: ScanImageCodec.encodeThumbnailFromBase64(resolvedFull)?.takeIf { it.length <= 25_000 }
+            val cleanScan = scan.copy(thumbBase64 = resolvedThumb, imageBase64 = null)
+
             val docRef = db.collection("users").document(uid).collection("scans").document()
             docPath = docRef.path
+            val batch = db.batch()
+            batch.set(docRef, cleanScan.toCreateMap(uid))
+            if (resolvedFull != null) {
+                batch.set(
+                    docRef.collection("media").document("main"),
+                    cleanScan.toMediaCreateMap(uid, resolvedFull)
+                )
+            }
             awaitOfflineSafe(
-                task = docRef.set(scan.toCreateMap(uid)),
+                task = batch.commit(),
                 operationType = OperationType.CREATE,
                 docPath = docPath
             )
             val nowTs = Timestamp.now()
-            val saved = scan.copy(
+            val saved = cleanScan.copy(
                 id = docRef.id,
                 userId = uid,
                 createdAt = scan.createdAt ?: nowTs,
                 updatedAt = nowTs
             )
+            if (resolvedFull != null && appContext != null) {
+                ScanImageCodec.putDiskCachedImageBase64(appContext, docRef.id, resolvedFull)
+            }
             runCatching {
                 scanCacheDao?.let { dao ->
                     dao.upsert(saved.toCacheEntity(isPendingEnrichment = false))
@@ -395,15 +743,69 @@ class FarmAndScanRepository(
         return try {
             val uid = requireAuthorizedUser(userId)
             require(scanId.isNotBlank()) { "Scan ID must not be blank." }
-            val task = db.collection("users").document(uid).collection("scans").document(scanId)
-                .delete()
-            awaitOfflineSafe(task, OperationType.DELETE, docPath)
+            val scanRef = db.collection("users").document(uid).collection("scans").document(scanId)
+            val batch = db.batch()
+            batch.delete(scanRef.collection("media").document("main"))
+            batch.delete(scanRef)
+            awaitOfflineSafe(batch.commit(), OperationType.DELETE, docPath)
             runCatching { scanCacheDao?.deleteById(scanId) }
+            if (appContext != null) {
+                ScanImageCodec.evictDiskCachedImage(appContext, scanId)
+            } else {
+                ScanImageCodec.evictMemoryForScan(scanId)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAllUserFirestoreData(
+        userId: String,
+        maxOpsPerBatch: Int = 450
+    ): Result<Unit> {
+        var currentPath = "users/$userId"
+        return try {
+            val uid = requireAuthorizedUser(userId)
+            val safeBatchSize = maxOpsPerBatch.coerceIn(1, 500)
+            val userDocRef = db.collection("users").document(uid)
+            val refsToDelete = mutableListOf<DocumentReference>()
+
+            val scansSnap = userDocRef.collection("scans").get().await()
+            for (scanDoc in scansSnap.documents) {
+                currentPath = scanDoc.reference.path
+                val mediaSnap = scanDoc.reference.collection("media").get().await()
+                mediaSnap.documents.forEach { mediaDoc ->
+                    refsToDelete.add(mediaDoc.reference)
+                }
+                refsToDelete.add(scanDoc.reference)
+            }
+
+            for (subcollection in listOf("farms", "reminders", "plans", "feedback")) {
+                currentPath = "users/$uid/$subcollection"
+                val subSnap = userDocRef.collection(subcollection).get().await()
+                subSnap.documents.forEach { doc ->
+                    refsToDelete.add(doc.reference)
+                }
+            }
+
+            refsToDelete.add(userDocRef)
+
+            refsToDelete.chunked(safeBatchSize).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { ref -> batch.delete(ref) }
+                currentPath = chunk.firstOrNull()?.path ?: "users/$uid"
+                batch.commit().await()
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, currentPath)
             Result.failure(e)
         }
     }

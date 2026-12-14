@@ -93,7 +93,8 @@ class OfflineSyncWorker(
                     db = firestore,
                     isOnlineProvider = { networkMonitor.checkCurrentlyOnline() },
                     scanCacheDao = roomDb.scanCacheDao(),
-                    farmCacheDao = roomDb.farmCacheDao()
+                    farmCacheDao = roomDb.farmCacheDao(),
+                    appContext = applicationContext
                 )
                 val reminderRepo = ReminderRepository(
                     context = applicationContext,
@@ -152,6 +153,9 @@ class OfflineSyncWorker(
                     val encodedImage = withContext(Dispatchers.Default) {
                         ScanImageCodec.encodeToBase64(bitmap)
                     }
+                    val encodedThumb = withContext(Dispatchers.Default) {
+                        ScanImageCodec.encodeThumbnailBase64(bitmap)
+                    }
 
                     val aiResult = aiRepo.diagnoseCropImage(
                         bitmap = bitmap,
@@ -190,7 +194,7 @@ class OfflineSyncWorker(
                                 farmerNotes = item.farmerNotes,
                                 farmId = item.farmId,
                                 farmName = item.farmName,
-                                imageBase64 = encodedImage,
+                                imageBase64 = null,
                                 locationLabel = nearbyContext.locationLabel,
                                 latitude = coarseLat,
                                 longitude = coarseLon,
@@ -210,9 +214,14 @@ class OfflineSyncWorker(
                                 imageIssue = diagnosis.imageIssue.wireName,
                                 trustLevel = diagnosis.trustLevel.wireName,
                                 candidateDiseases = diagnosis.candidateDiseases.map { it.toWireString() },
-                                recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() }
+                                recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() },
+                                thumbBase64 = encodedThumb
                             )
-                            val saveResult = farmRepo.saveScan(userId, draftScan)
+                            val saveResult = farmRepo.saveScan(
+                                userId = userId,
+                                scan = draftScan,
+                                fullImageBase64 = encodedImage
+                            )
                             if (saveResult.isSuccess) {
                                 val saved = saveResult.getOrNull() ?: draftScan
                                 if (!item.parentScanId.isNullOrBlank() && saved.id.isNotBlank()) {

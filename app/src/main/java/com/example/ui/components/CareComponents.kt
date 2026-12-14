@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -94,6 +95,8 @@ import com.example.data.model.CareReminder
 import com.example.data.model.ReminderStatus
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
+import com.example.data.offline.RecoveryTimelineAnalyzer
+import com.example.data.offline.RecoveryTrend
 import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
@@ -370,7 +373,8 @@ fun BeforeAfterRecoveryCard(
     onReauthenticateClick: (() -> Unit)? = null,
     timelineScans: List<ScanRecord> = emptyList(),
     onOpenTimelineScan: ((ScanRecord) -> Unit)? = null,
-    language: AppLanguage = AppLanguage.ENGLISH
+    language: AppLanguage = AppLanguage.ENGLISH,
+    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -379,21 +383,42 @@ fun BeforeAfterRecoveryCard(
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var localMediaError by remember { mutableStateOf<String?>(null) }
 
+    val beforeThumbRaw = scan.effectiveThumbBase64()
     val beforeFallbackBitmap by produceState(
-        initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
-        key1 = scan.imageBase64
+        initialValue = ScanImageCodec.getCachedBitmapForScan(scan.id)
+            ?: ScanImageCodec.getCachedBitmap(scan.imageBase64)
+            ?: ScanImageCodec.getCachedBitmap(beforeThumbRaw),
+        key1 = scan.id,
+        key2 = scan.imageBase64 ?: beforeThumbRaw
     ) {
-        if (value == null && !scan.imageBase64.isNullOrBlank()) {
+        val loadedFull = onLoadFullPhoto?.invoke(scan)
+        if (loadedFull != null) {
+            value = loadedFull
+        } else if (value == null && !scan.imageBase64.isNullOrBlank()) {
             value = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+        } else if (value == null && !beforeThumbRaw.isNullOrBlank()) {
+            value = ScanImageCodec.decodeFromBase64Async(beforeThumbRaw)
         }
     }
+    val afterThumbRaw = followUpScan?.effectiveThumbBase64()
     val afterFallbackBitmap by produceState(
-        initialValue = ScanImageCodec.getCachedBitmap(followUpScan?.imageBase64),
-        key1 = followUpScan?.imageBase64
+        initialValue = followUpScan?.let {
+            ScanImageCodec.getCachedBitmapForScan(it.id)
+                ?: ScanImageCodec.getCachedBitmap(it.imageBase64)
+                ?: ScanImageCodec.getCachedBitmap(afterThumbRaw)
+        },
+        key1 = followUpScan?.id,
+        key2 = followUpScan?.imageBase64 ?: afterThumbRaw
     ) {
-        val raw = followUpScan?.imageBase64
-        if (value == null && !raw.isNullOrBlank()) {
-            value = ScanImageCodec.decodeFromBase64Async(raw)
+        val fScan = followUpScan
+        val loadedFull = if (fScan != null) onLoadFullPhoto?.invoke(fScan) else null
+        if (loadedFull != null) {
+            value = loadedFull
+        } else {
+            val raw = fScan?.imageBase64 ?: afterThumbRaw
+            if (value == null && !raw.isNullOrBlank()) {
+                value = ScanImageCodec.decodeFromBase64Async(raw)
+            }
         }
     }
 
@@ -890,7 +915,10 @@ fun BeforeAfterRecoveryCard(
                 }
             }
 
-            if (timelineScans.size >= 2) {
+            val timelineNodes = remember(scan, timelineScans) {
+                RecoveryTimelineAnalyzer.buildTimelineChain(scan, timelineScans)
+            }
+            if (timelineNodes.size >= 2) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
@@ -904,10 +932,11 @@ fun BeforeAfterRecoveryCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(timelineScans, key = { it.id }) { item ->
+                        items(timelineNodes, key = { it.scan.id }) { node ->
+                            val item = node.scan
                             val isActive = item.id == scan.id || item.id == followUpScan?.id
                             val locale = remember(language) {
                                 if (language == AppLanguage.BANGLA) Locale.forLanguageTag("bn-BD") else Locale.US
@@ -916,6 +945,28 @@ fun BeforeAfterRecoveryCard(
                                 item.createdAt?.toDate()?.let { date ->
                                     localizeDigits(SimpleDateFormat("dd MMM", locale).format(date), language)
                                 } ?: "—"
+                            }
+                            val thumbRaw = item.effectiveThumbBase64()
+                            val nodeThumb by produceState(
+                                initialValue = ScanImageCodec.getCachedBitmapForScan(item.id)
+                                    ?: ScanImageCodec.getCachedBitmap(thumbRaw),
+                                key1 = item.id,
+                                key2 = thumbRaw
+                            ) {
+                                if (value == null && !thumbRaw.isNullOrBlank()) {
+                                    value = ScanImageCodec.decodeFromBase64Async(thumbRaw)
+                                }
+                            }
+                            val trendLabel = when (node.trendVsPrevious) {
+                                RecoveryTrend.BASELINE -> strings.timelineTrendBaseline
+                                RecoveryTrend.IMPROVING -> strings.timelineTrendImproving
+                                RecoveryTrend.SAME -> strings.timelineTrendSame
+                                RecoveryTrend.WORSE -> strings.timelineTrendWorse
+                            }
+                            val trendColor = when (node.trendVsPrevious) {
+                                RecoveryTrend.IMPROVING -> statusHealthyColors().content
+                                RecoveryTrend.WORSE -> statusSevereColors().content
+                                RecoveryTrend.BASELINE, RecoveryTrend.SAME -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -930,6 +981,7 @@ fun BeforeAfterRecoveryCard(
                                     null
                                 },
                                 modifier = Modifier
+                                    .width(148.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .then(
                                         if (onOpenTimelineScan != null) {
@@ -941,20 +993,65 @@ fun BeforeAfterRecoveryCard(
                                     .testTag("timeline_node_${item.id}")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = shortDate,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isActive) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
+                                    if (nodeThumb != null) {
+                                        Image(
+                                            bitmap = nodeThumb!!.asImageBitmap(),
+                                            contentDescription = item.cropDisplayName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(64.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = shortDate,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isActive) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                        item.recoveryProbability?.takeIf { it.toInt() != resolvedRecoveryPct }?.let { pct ->
+                                            Text(
+                                                text = localizeDigits("$pct%", language),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = PlusJakartaFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
                                         }
-                                    )
+                                    }
                                     HealthStatusBadge(status = item.statusEnum(), strings = strings)
+                                    Text(
+                                        text = buildString {
+                                            append(trendLabel)
+                                            node.deltaRecoveryPct?.let { delta ->
+                                                append(" (")
+                                                append(
+                                                    localizeDigits(
+                                                        String.format(strings.timelineDeltaFmt, delta),
+                                                        language
+                                                    )
+                                                )
+                                                append(")")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = trendColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }

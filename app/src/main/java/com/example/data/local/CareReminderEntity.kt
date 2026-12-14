@@ -23,7 +23,9 @@ data class CareReminderEntity(
     val updatedAtEpochMs: Long,
     val pendingCloudSync: Boolean = true,
     val existsOnCloud: Boolean = false,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    val planId: String? = null,
+    val followUpCheckpoint: Boolean = false
 ) {
     fun toDomain(): CareReminder = CareReminder(
         id = id,
@@ -38,7 +40,9 @@ data class CareReminderEntity(
         note = note,
         status = status,
         completedAtEpochMs = completedAtEpochMs,
-        updatedAtEpochMs = updatedAtEpochMs
+        updatedAtEpochMs = updatedAtEpochMs,
+        planId = planId,
+        followUpCheckpoint = followUpCheckpoint
     )
 }
 
@@ -62,5 +66,7 @@ fun CareReminder.toEntity(
     updatedAtEpochMs = updatedAtEpochMs,
     pendingCloudSync = pendingCloudSync,
     existsOnCloud = existsOnCloud,
-    isDeleted = isDeleted
+    isDeleted = isDeleted,
+    planId = planId,
+    followUpCheckpoint = followUpCheckpoint
 )

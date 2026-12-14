@@ -67,6 +67,8 @@ import com.example.data.model.FarmRecord
 import com.example.data.model.HealthStatus
 import com.example.data.model.ReminderStatus
 import com.example.data.model.ScanRecord
+import com.example.data.model.TreatmentPlan
+import com.example.data.model.TreatmentPlanStatus
 import com.example.data.offline.ScanImageCodec
 import com.example.data.repository.RemoteConfigRepository
 import com.example.data.weather.WeatherReport
@@ -131,13 +133,20 @@ fun HomeScreen(
     weatherReport: WeatherReport? = null,
     isWeatherLoading: Boolean = false,
     weatherError: String? = null,
-    onRefreshWeather: () -> Unit = {}
+    onRefreshWeather: () -> Unit = {},
+    activePlans: List<TreatmentPlan> = emptyList(),
+    onOpenPlanScan: (String) -> Unit = {}
 ) {
     val farms = (farmsState as? UiState.Success)?.data.orEmpty()
     val scans = (scansState as? UiState.Success)?.data.orEmpty()
     val healthyCount = remember(scans) { scans.count { it.statusEnum() == HealthStatus.HEALTHY } }
     val attentionCount = remember(scans) { scans.count { it.statusEnum() != HealthStatus.HEALTHY } }
-    val activeTreatmentsCount = remember(scans) { scans.count { it.treatmentStartedAt != null } }
+    val openPlans = remember(activePlans) {
+        activePlans.filter { it.statusEnum() != TreatmentPlanStatus.COMPLETED }
+    }
+    val activeTreatmentsCount = remember(scans, openPlans) {
+        maxOf(openPlans.size, scans.count { it.treatmentStartedAt != null })
+    }
 
     val dueTodayCount = remember(upcomingReminders) {
         val endOfToday = Calendar.getInstance().apply {
@@ -190,6 +199,7 @@ fun HomeScreen(
                 HomeTodayCard(
                     dueTodayCount = dueTodayCount,
                     activeTreatmentsCount = activeTreatmentsCount,
+                    openPlans = openPlans,
                     hasFarms = farms.isNotEmpty(),
                     hasScans = scans.isNotEmpty(),
                     weatherAlertsEnabled = weatherAlertsEnabled,
@@ -198,6 +208,7 @@ fun HomeScreen(
                     strings = strings,
                     language = language,
                     onReviewReminders = onOpenReminderHub,
+                    onOpenPlanScan = onOpenPlanScan,
                     onAddFarm = onOpenFarms,
                     onStartScan = { onStartScan(CropType.AUTO) },
                     onWeatherRiskClick = {
@@ -703,6 +714,12 @@ private fun HomeWeatherRiskDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Text(
+                        text = strings.weatherAttributionText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("weather_dialog_attribution")
+                    )
                     if (!weatherError.isNullOrBlank()) {
                         Text(
                             text = weatherError,
@@ -767,6 +784,7 @@ private fun WeatherMetricBadge(label: String) {
 private fun HomeTodayCard(
     dueTodayCount: Int,
     activeTreatmentsCount: Int,
+    openPlans: List<TreatmentPlan>,
     hasFarms: Boolean,
     hasScans: Boolean,
     weatherAlertsEnabled: Boolean,
@@ -775,6 +793,7 @@ private fun HomeTodayCard(
     strings: UiStrings,
     language: AppLanguage,
     onReviewReminders: () -> Unit,
+    onOpenPlanScan: (String) -> Unit,
     onAddFarm: () -> Unit,
     onStartScan: () -> Unit,
     onWeatherRiskClick: () -> Unit = {}
@@ -957,6 +976,71 @@ private fun HomeTodayCard(
                     text = strings.homeTodayClearDesc,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (openPlans.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    openPlans.take(2).forEach { plan ->
+                        val nextStep = plan.parsedSteps().firstOrNull { !it.isDone }
+                        Surface(
+                            onClick = { onOpenPlanScan(plan.scanId) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("home_today_plan_${plan.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${plan.cropDisplayName} • ${plan.diseaseName}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (nextStep != null) {
+                                        Text(
+                                            text = nextStep.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = AppIcons.ArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (weatherAlertsEnabled && weatherReport != null) {
+                Text(
+                    text = strings.weatherAttributionText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("home_weather_attribution")
                 )
             }
 
@@ -1430,12 +1514,13 @@ fun RecentScanCard(
     showReminderBar: Boolean = false,
     onReminderBarClick: (() -> Unit)? = null
 ) {
+    val thumbRaw = scan.effectiveThumbBase64()
     val thumbBitmap by produceState(
-        initialValue = ScanImageCodec.getCachedBitmap(scan.imageBase64),
-        key1 = scan.imageBase64
+        initialValue = ScanImageCodec.getCachedBitmap(thumbRaw),
+        key1 = thumbRaw
     ) {
-        if (value == null && !scan.imageBase64.isNullOrBlank()) {
-            value = ScanImageCodec.decodeFromBase64Async(scan.imageBase64)
+        if (value == null && !thumbRaw.isNullOrBlank()) {
+            value = ScanImageCodec.decodeFromBase64Async(thumbRaw)
         }
     }
     // Action surface level (tappable scan card)

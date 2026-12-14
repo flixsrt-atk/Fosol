@@ -54,6 +54,9 @@ interface CareReminderDao {
     @Query("DELETE FROM care_reminders WHERE id = :id")
     suspend fun hardDelete(id: String)
 
+    @Query("DELETE FROM care_reminders WHERE userId = :userId")
+    suspend fun deleteAllForUser(userId: String)
+
     @Query(
         "UPDATE care_reminders SET pendingCloudSync = 0, existsOnCloud = 1 " +
             "WHERE id = :id AND updatedAtEpochMs <= :syncedAtMs"

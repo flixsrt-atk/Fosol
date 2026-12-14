@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -53,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -78,17 +82,22 @@ import com.example.data.model.CropType
 import com.example.data.model.CropVarietyCatalog
 import com.example.data.model.FarmRecord
 import com.example.data.model.FeedbackReason
+import com.example.data.model.NearbyPlace
 import com.example.data.model.RepeatRule
 import com.example.data.model.ScanRecord
+import com.example.data.model.TreatmentPlan
 import com.example.data.model.VisualSymptomProfile
 import com.example.data.offline.OfflineCropAnalyzer
 import com.example.data.offline.OfflinePreliminaryReport
 import com.example.data.offline.OfflineSymptomAnswers
+import com.example.data.offline.ScanImageCodec
 import com.example.data.repository.RemoteConfigRepository
+import com.example.data.units.LocalUnitSettings
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.AppSkeletonBox
 import com.example.ui.components.DiagnosisDetailContent
+import com.example.ui.components.GuidedCameraCaptureModal
 import com.example.ui.components.OfflinePreliminaryCard
 import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.components.VoiceOutlinedTextField
@@ -157,7 +166,17 @@ fun ScanScreen(
     cameraRationaleShown: Boolean = true,
     onMarkCameraRationaleShown: () -> Unit = {},
     checkedActionStepsForScan: (String) -> Set<Int> = { emptySet() },
-    onToggleActionStepDone: ((ScanRecord, Int) -> Unit)? = null
+    onToggleActionStepDone: ((ScanRecord, Int) -> Unit)? = null,
+    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null,
+    activePlansByScanId: Map<String, TreatmentPlan> = emptyMap(),
+    localUnitSettings: LocalUnitSettings = LocalUnitSettings(),
+    nearestOfficeWithPhone: NearbyPlace? = null,
+    onStartTreatmentPlan: ((ScanRecord) -> Unit)? = null,
+    onTogglePlanStep: ((String, String) -> Unit)? = null,
+    onUpdatePlanCheckpoints: ((String, List<Int>, ScanRecord) -> Unit)? = null,
+    onTakeFollowUpPhoto: ((ScanRecord) -> Unit)? = null,
+    onOpenInGuide: ((String) -> Unit)? = null,
+    onSubmitStructuredFeedback: ((ScanRecord, String, String?, String?, Boolean, FeedbackReason?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
@@ -173,6 +192,7 @@ fun ScanScreen(
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var mediaMessage by remember { mutableStateOf<String?>(null) }
     var showCameraRationaleDialog by remember { mutableStateOf(false) }
+    var showGuidedCamera by remember { mutableStateOf(false) }
     var showOptionalDetails by remember {
         mutableStateOf(
             selectedFarmId != null || selectedVariety.isNotBlank() || farmerNotes.isNotBlank()
@@ -181,6 +201,12 @@ fun ScanScreen(
     var lastManualCrop by remember { mutableStateOf(CropType.RICE) }
     val isAutoLens = selectedCrop == CropType.AUTO
     val coroutineScope = rememberCoroutineScope()
+    val followUpGhostBitmap by produceState<Bitmap?>(initialValue = null, followUpParentScan?.id) {
+        value = followUpParentScan?.let { parent ->
+            onLoadFullPhoto?.invoke(parent)
+                ?: parent.effectiveThumbBase64()?.let { ScanImageCodec.decodeFromBase64Async(it) }
+        }
+    }
 
     LaunchedEffect(capturedBitmap) {
         val bmp = capturedBitmap
@@ -251,6 +277,28 @@ fun ScanScreen(
             } catch (_: Exception) {
                 mediaMessage = strings.cameraUnavailable
             }
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showGuidedCamera = true
+        } else {
+            launchCamera()
+        }
+    }
+
+    fun openGuidedOrSystemCamera() {
+        val hasCam = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasCam) {
+            showGuidedCamera = true
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -668,7 +716,7 @@ fun ScanScreen(
                             if (!cameraRationaleShown) {
                                 showCameraRationaleDialog = true
                             } else {
-                                launchCamera()
+                                openGuidedOrSystemCamera()
                             }
                         }
                         Row(
@@ -1320,6 +1368,7 @@ fun ScanScreen(
                             )
                         }
                         val liveActiveReminder = activeRemindersByScanId[liveScan.id]
+                        val liveActivePlan = activePlansByScanId[liveScan.id]
                         DiagnosisDetailContent(
                             scan = liveScan,
                             strings = strings,
@@ -1351,6 +1400,32 @@ fun ScanScreen(
                             checkedActionSteps = checkedActionStepsForScan(liveScan.id),
                             onToggleActionStepDone = onToggleActionStepDone?.let { cb ->
                                 { stepIdx -> cb(liveScan, stepIdx) }
+                            },
+                            onLoadFullPhoto = onLoadFullPhoto,
+                            activePlan = liveActivePlan,
+                            localUnitSettings = localUnitSettings,
+                            nearestOfficeWithPhone = nearestOfficeWithPhone,
+                            onStartTreatmentPlan = onStartTreatmentPlan?.let { cb -> { cb(liveScan) } },
+                            onTogglePlanStep = liveActivePlan?.let { plan ->
+                                onTogglePlanStep?.let { cb -> { stepId -> cb(plan.id, stepId) } }
+                            },
+                            onUpdatePlanCheckpoints = liveActivePlan?.let { plan ->
+                                onUpdatePlanCheckpoints?.let { cb -> { days -> cb(plan.id, days, liveScan) } }
+                            },
+                            onTakeFollowUpPhoto = {
+                                if (onTakeFollowUpPhoto != null) {
+                                    capturedBitmap = null
+                                    onTakeFollowUpPhoto(liveScan)
+                                } else {
+                                    capturedBitmap = null
+                                    onResetScan()
+                                }
+                            },
+                            onOpenInGuide = onOpenInGuide,
+                            onSubmitStructuredFeedback = onSubmitStructuredFeedback?.let { cb ->
+                                { verdict, cropId, diseaseId, consent, reason ->
+                                    cb(liveScan, verdict, cropId, diseaseId, consent, reason)
+                                }
                             }
                         )
                     }
@@ -1467,7 +1542,7 @@ fun ScanScreen(
                     onClick = {
                         showCameraRationaleDialog = false
                         onMarkCameraRationaleShown()
-                        launchCamera()
+                        openGuidedOrSystemCamera()
                     },
                     colors = appPrimaryButtonColors(),
                     modifier = Modifier
@@ -1488,6 +1563,22 @@ fun ScanScreen(
                 }
             },
             modifier = Modifier.testTag("scan_camera_rationale_dialog")
+        )
+    }
+
+    if (showGuidedCamera) {
+        GuidedCameraCaptureModal(
+            strings = strings,
+            followUpGhostBitmap = followUpGhostBitmap,
+            onCapturedUri = { uri ->
+                showGuidedCamera = false
+                loadPhotoAsync(uri)
+            },
+            onFallbackSystemCamera = {
+                showGuidedCamera = false
+                launchCamera()
+            },
+            onDismiss = { showGuidedCamera = false }
         )
     }
 }
