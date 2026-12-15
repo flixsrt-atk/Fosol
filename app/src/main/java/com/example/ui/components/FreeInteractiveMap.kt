@@ -10,8 +10,8 @@ import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,9 +32,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,7 @@ import com.example.data.repository.RemoteConfigRepository
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.appCardBorder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -69,6 +72,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.cos
@@ -82,10 +86,12 @@ import kotlin.math.sinh
 
 private const val OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"
 private const val OSM_REPORT_ISSUE_URL = "https://www.openstreetmap.org/fixthemap"
+private const val FAILED_TILE_RETRY_MS = 20_000L
 
 private val FALLBACK_TILE_URL_TEMPLATES = listOf(
-    "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-    "https://tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png"
+    "https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
+    "https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
+    "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"
 )
 
 internal fun buildOsmTileUrl(template: String, z: Int, x: Int, y: Int): String {
@@ -110,10 +116,23 @@ internal fun buildTileUrlCandidates(primaryTemplate: String, z: Int, x: Int, y: 
     return templates.map { buildOsmTileUrl(it, z, x, y) }.distinct()
 }
 
+internal fun isUsableTileResponse(
+    statusCode: Int,
+    xBlockedHeader: String?,
+    contentType: String?,
+    byteCount: Int
+): Boolean {
+    if (statusCode !in 200..299) return false
+    if (!xBlockedHeader.isNullOrBlank()) return false
+    val ct = contentType?.trim()?.lowercase().orEmpty()
+    if (ct.isNotEmpty() && !ct.startsWith("image/")) return false
+    return byteCount > 0
+}
+
 private object OsmTileCache {
-    val memory = LruCache<String, ImageBitmap>(64)
+    val memory = LruCache<String, ImageBitmap>(96)
     val inFlight: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
-    val failed: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+    val failedAtMs = ConcurrentHashMap<String, Long>()
     val concurrencyLimiter = Semaphore(4)
 }
 
@@ -162,10 +181,17 @@ fun FreeInteractiveMap(
     var zoom by remember { mutableIntStateOf(defaultZoomForRadiusKm(radiusKm)) }
     var tileRevision by remember { mutableIntStateOf(0) }
     var tilesUnavailable by remember { mutableStateOf(false) }
+    var manualRetryToken by remember { mutableIntStateOf(0) }
+    var lastClearedRefreshKey by remember { mutableIntStateOf(-1) }
 
     LaunchedEffect(anchorLat, anchorLon) {
         centerLat = anchorLat
         centerLon = anchorLon
+    }
+    LaunchedEffect(selectedPlace?.id) {
+        val target = selectedPlace ?: return@LaunchedEffect
+        centerLat = target.latitude
+        centerLon = target.longitude
     }
     LaunchedEffect(radiusKm) {
         zoom = defaultZoomForRadiusKm(radiusKm)
@@ -173,7 +199,8 @@ fun FreeInteractiveMap(
 
     val density = LocalDensity.current
     val tilePx = with(density) { 256.dp.toPx() }
-    val tapHitRadiusPx = with(density) { 28.dp.toPx() }
+    val tapHitRadiusPx = with(density) { 32.dp.toPx() }
+    val pinHeadOffsetPx = with(density) { 14.dp.toPx() }
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
@@ -215,20 +242,32 @@ fun FreeInteractiveMap(
         }
 
         val tileUrlTemplate = RemoteConfigRepository.shared().current().tileUrlTemplate
+        val combinedRefreshKey = refreshToken * 1000 + manualRetryToken
 
-        LaunchedEffect(refreshToken) {
-            if (refreshToken > 0) {
-                OsmTileCache.failed.clear()
-                tilesUnavailable = false
-                tileRevision++
+        LaunchedEffect(visibleKeys, tileUrlTemplate, combinedRefreshKey) {
+            if (combinedRefreshKey != lastClearedRefreshKey) {
+                lastClearedRefreshKey = combinedRefreshKey
+                if (combinedRefreshKey > 0) {
+                    OsmTileCache.failedAtMs.clear()
+                    tilesUnavailable = false
+                    tileRevision++
+                }
             }
-        }
 
-        LaunchedEffect(visibleKeys, tileUrlTemplate, refreshToken) {
             val visibleKeyStrings = visibleKeys.map { (z, x, y) -> "$z/$x/$y" }
+            if (visibleKeyStrings.any { OsmTileCache.memory.get(it) != null }) {
+                tilesUnavailable = false
+            }
+
+            val nowAtStart = System.currentTimeMillis()
             visibleKeys.forEach { (z, x, y) ->
                 val key = "$z/$x/$y"
-                if (OsmTileCache.memory.get(key) == null && OsmTileCache.inFlight.add(key)) {
+                val recentFailAt = OsmTileCache.failedAtMs[key]
+                val recentlyFailed = recentFailAt != null && (nowAtStart - recentFailAt) < FAILED_TILE_RETRY_MS
+                if (!recentlyFailed &&
+                    OsmTileCache.memory.get(key) == null &&
+                    OsmTileCache.inFlight.add(key)
+                ) {
                     launch(Dispatchers.IO) {
                         var loadedBitmap: ImageBitmap? = null
                         try {
@@ -246,8 +285,14 @@ fun FreeInteractiveMap(
                                         .build()
                                     val bmp = runCatching {
                                         OsmHttpClientProvider.sharedClient(context).newCall(req).execute().use { resp ->
-                                            if (!resp.isSuccessful) return@use null
-                                            val bytes = resp.body?.bytes() ?: return@use null
+                                            val bytes = resp.body?.bytes()
+                                            val usable = isUsableTileResponse(
+                                                statusCode = resp.code,
+                                                xBlockedHeader = resp.header("X-Blocked"),
+                                                contentType = resp.header("Content-Type"),
+                                                byteCount = bytes?.size ?: 0
+                                            )
+                                            if (!usable || bytes == null) return@use null
                                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
                                         }
                                     }.getOrNull()
@@ -258,14 +303,16 @@ fun FreeInteractiveMap(
                                 }
                             }
                             if (loadedBitmap != null) {
-                                OsmTileCache.failed.remove(key)
+                                OsmTileCache.failedAtMs.remove(key)
                                 OsmTileCache.memory.put(key, loadedBitmap)
                             } else {
-                                OsmTileCache.failed.add(key)
+                                OsmTileCache.failedAtMs[key] = System.currentTimeMillis()
                             }
                             val anyLoaded = visibleKeyStrings.any { OsmTileCache.memory.get(it) != null }
                             val allFailed = visibleKeyStrings.isNotEmpty() &&
-                                visibleKeyStrings.all { OsmTileCache.memory.get(it) == null && OsmTileCache.failed.contains(it) }
+                                visibleKeyStrings.all {
+                                    OsmTileCache.memory.get(it) == null && OsmTileCache.failedAtMs.containsKey(it)
+                                }
                             withContext(Dispatchers.Main) {
                                 if (loadedBitmap != null || anyLoaded) {
                                     tilesUnavailable = false
@@ -276,11 +323,15 @@ fun FreeInteractiveMap(
                                     tileRevision++
                                 }
                             }
+                        } catch (ce: CancellationException) {
+                            throw ce
                         } catch (_: Exception) {
-                            OsmTileCache.failed.add(key)
+                            OsmTileCache.failedAtMs[key] = System.currentTimeMillis()
                             val anyLoaded = visibleKeyStrings.any { OsmTileCache.memory.get(it) != null }
                             val allFailed = visibleKeyStrings.isNotEmpty() &&
-                                visibleKeyStrings.all { OsmTileCache.memory.get(it) == null && OsmTileCache.failed.contains(it) }
+                                visibleKeyStrings.all {
+                                    OsmTileCache.memory.get(it) == null && OsmTileCache.failedAtMs.containsKey(it)
+                                }
                             withContext(Dispatchers.Main) {
                                 if (!anyLoaded && allFailed) {
                                     tilesUnavailable = true
@@ -294,41 +345,86 @@ fun FreeInteractiveMap(
             }
         }
 
+        val currentPlaces by rememberUpdatedState(places)
+        val currentZoom by rememberUpdatedState(zoom)
+        val currentCenterLat by rememberUpdatedState(centerLat)
+        val currentCenterLon by rememberUpdatedState(centerLon)
+        val currentOnSelectPlace by rememberUpdatedState(onSelectPlace)
+        var pinchScaleAccum by remember { mutableFloatStateOf(1f) }
+
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(zoom, widthPx, heightPx) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        val currentWorldSize = tilePx.toDouble() * (1 shl zoom)
-                        val (cx, cy) = latLonToWorldNorm(centerLat, centerLon)
-                        val newNormX = cx - (dragAmount.x / currentWorldSize)
-                        val newNormY = cy - (dragAmount.y / currentWorldSize)
-                        val (nextLat, nextLon) = worldNormToLatLon(newNormX, newNormY)
-                        centerLat = nextLat
-                        centerLon = nextLon
-                    }
-                }
-                .pointerInput(places, zoom, centerLat, centerLon, widthPx, heightPx) {
-                    detectTapGestures { tapOffset ->
-                        val currentWorldSize = tilePx.toDouble() * (1 shl zoom)
-                        val (cx, cy) = latLonToWorldNorm(centerLat, centerLon)
-                        val originLeft = cx * currentWorldSize - size.width / 2.0
-                        val originTop = cy * currentWorldSize - size.height / 2.0
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = { tapOffset ->
+                            if (currentZoom < 17) {
+                                val nextZoom = currentZoom + 1
+                                val oldWorld = tilePx.toDouble() * (1 shl currentZoom)
+                                val (cx, cy) = latLonToWorldNorm(currentCenterLat, currentCenterLon)
+                                val tapNormX = (cx * oldWorld - size.width / 2.0 + tapOffset.x) / oldWorld
+                                val tapNormY = (cy * oldWorld - size.height / 2.0 + tapOffset.y) / oldWorld
+                                val (tappedLat, tappedLon) = worldNormToLatLon(tapNormX, tapNormY)
+                                centerLat = (currentCenterLat + tappedLat) / 2.0
+                                centerLon = (currentCenterLon + tappedLon) / 2.0
+                                zoom = nextZoom
+                            }
+                        },
+                        onTap = { tapOffset ->
+                            val currentWorldSize = tilePx.toDouble() * (1 shl currentZoom)
+                            val (cx, cy) = latLonToWorldNorm(currentCenterLat, currentCenterLon)
+                            val originLeft = cx * currentWorldSize - size.width / 2.0
+                            val originTop = cy * currentWorldSize - size.height / 2.0
 
-                        var closest: NearbyPlace? = null
-                        var bestDist = Float.MAX_VALUE
-                        for (place in places) {
-                            val (pxNorm, pyNorm) = latLonToWorldNorm(place.latitude, place.longitude)
-                            val sx = (pxNorm * currentWorldSize - originLeft).toFloat()
-                            val sy = (pyNorm * currentWorldSize - originTop).toFloat()
-                            val dist = hypot(tapOffset.x - sx, tapOffset.y - sy)
-                            if (dist <= tapHitRadiusPx && dist < bestDist) {
-                                bestDist = dist
-                                closest = place
+                            var closest: NearbyPlace? = null
+                            var bestDist = Float.MAX_VALUE
+                            for (place in currentPlaces) {
+                                val (pxNorm, pyNorm) = latLonToWorldNorm(place.latitude, place.longitude)
+                                val sx = (pxNorm * currentWorldSize - originLeft).toFloat()
+                                val sy = (pyNorm * currentWorldSize - originTop).toFloat()
+                                val tipDist = hypot(tapOffset.x - sx, tapOffset.y - sy)
+                                val headDist = hypot(tapOffset.x - sx, tapOffset.y - (sy - pinHeadOffsetPx))
+                                val dist = minOf(tipDist, headDist)
+                                if (dist <= tapHitRadiusPx && dist < bestDist) {
+                                    bestDist = dist
+                                    closest = place
+                                }
+                            }
+                            currentOnSelectPlace(closest)
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoomChange, _ ->
+                        if (zoomChange != 1f) {
+                            pinchScaleAccum = (pinchScaleAccum * zoomChange).coerceIn(0.4f, 2.5f)
+                            if (pinchScaleAccum >= 1.42f) {
+                                val nextZoom = (currentZoom + 1).coerceAtMost(17)
+                                if (nextZoom != currentZoom) {
+                                    zoom = nextZoom
+                                    pinchScaleAccum /= 1.42f
+                                } else {
+                                    pinchScaleAccum = 1f
+                                }
+                            } else if (pinchScaleAccum <= 0.70f) {
+                                val nextZoom = (currentZoom - 1).coerceAtLeast(10)
+                                if (nextZoom != currentZoom) {
+                                    zoom = nextZoom
+                                    pinchScaleAccum /= 0.70f
+                                } else {
+                                    pinchScaleAccum = 1f
+                                }
                             }
                         }
-                        onSelectPlace(closest)
+                        if (pan != Offset.Zero) {
+                            val currentWorldSize = tilePx.toDouble() * (1 shl currentZoom)
+                            val (cx, cy) = latLonToWorldNorm(currentCenterLat, currentCenterLon)
+                            val newNormX = cx - (pan.x / currentWorldSize)
+                            val newNormY = cy - (pan.y / currentWorldSize)
+                            val (nextLat, nextLon) = worldNormToLatLon(newNormX, newNormY)
+                            centerLat = nextLat
+                            centerLon = nextLon
+                        }
                     }
                 }
         ) {
@@ -489,7 +585,10 @@ fun FreeInteractiveMap(
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.94f),
-                    modifier = Modifier.testTag("nearby_tiles_unavailable_pill")
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { manualRetryToken++ }
+                        .testTag("nearby_tiles_unavailable_pill")
                 ) {
                     Text(
                         text = strings.nearbyTilesUnavailableNotice,

@@ -197,6 +197,28 @@ fun HistoryScreen(
         }
 
         val listPaneContent: @Composable (Modifier) -> Unit = { paneModifier ->
+            val liveOrPagedScans = remember(searchQuery, searchResults, paginatedScans, scansState) {
+                when {
+                    searchQuery.isNotBlank() && searchResults != null -> searchResults
+                    paginatedScans != null -> paginatedScans
+                    scansState is UiState.Success -> scansState.data
+                    else -> emptyList()
+                }
+            }
+            val filteredScans = remember(liveOrPagedScans, selectedFilter, searchQuery, activeRemindersByScanId) {
+                filterScans(
+                    scans = liveOrPagedScans,
+                    filter = selectedFilter,
+                    query = searchQuery,
+                    activeRemindersByScanId = activeRemindersByScanId
+                )
+            }
+            val (thisWeekScans, earlierScans) = remember(filteredScans) {
+                val weekCutoffMs = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+                val recent = filteredScans.filter { (it.createdAt?.toDate()?.time ?: 0L) >= weekCutoffMs }
+                val older = filteredScans.filter { (it.createdAt?.toDate()?.time ?: 0L) < weekCutoffMs }
+                recent to older
+            }
             Box(
                 modifier = paneModifier,
                 contentAlignment = Alignment.TopCenter
@@ -226,22 +248,10 @@ fun HistoryScreen(
                                     color = MaterialTheme.colorScheme.onBackground,
                                     fontWeight = FontWeight.Bold
                                 )
-                                val liveOrPagedScans = when {
-                                    searchQuery.isNotBlank() && searchResults != null -> searchResults
-                                    paginatedScans != null -> paginatedScans
-                                    scansState is UiState.Success -> scansState.data
-                                    else -> emptyList()
-                                }
                                 if (scansState is UiState.Success && (scansState.data.isNotEmpty() || liveOrPagedScans.isNotEmpty())) {
-                                    val filteredCount = filterScans(
-                                        scans = liveOrPagedScans,
-                                        filter = selectedFilter,
-                                        query = searchQuery,
-                                        activeRemindersByScanId = activeRemindersByScanId
-                                    ).size
                                     Text(
                                         text = localizeDigits(
-                                            String.format(strings.historyCountFmt, filteredCount),
+                                            String.format(strings.historyCountFmt, filteredScans.size),
                                             language
                                         ),
                                         style = MaterialTheme.typography.labelLarge.copy(
@@ -392,24 +402,6 @@ fun HistoryScreen(
                             )
                         }
                         is UiState.Success -> {
-                            val baseSource = when {
-                                searchQuery.isNotBlank() && searchResults != null -> searchResults
-                                paginatedScans != null -> paginatedScans
-                                else -> scansState.data
-                            }
-                            val filtered = filterScans(
-                                scans = baseSource,
-                                filter = selectedFilter,
-                                query = searchQuery,
-                                activeRemindersByScanId = activeRemindersByScanId
-                            )
-                            val weekCutoffMs = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
-                            val thisWeekScans = filtered.filter {
-                                (it.createdAt?.toDate()?.time ?: 0L) >= weekCutoffMs
-                            }
-                            val earlierScans = filtered.filter {
-                                (it.createdAt?.toDate()?.time ?: 0L) < weekCutoffMs
-                            }
                             val hasZeroHistoryOverall = scansState.data.isEmpty() &&
                                 paginatedScans.isNullOrEmpty() &&
                                 selectedFilter == HistoryFilter.ALL &&
@@ -481,7 +473,7 @@ fun HistoryScreen(
                                         }
                                     }
                                 }
-                            } else if (filtered.isEmpty()) {
+                            } else if (filteredScans.isEmpty()) {
                                 item {
                                     AppEmptyOrErrorStateCard(
                                         icon = AppIcons.Search,

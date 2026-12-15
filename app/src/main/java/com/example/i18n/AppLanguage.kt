@@ -687,6 +687,20 @@ interface UiStrings {
     val farmPreHarvestConflictFmt: String
     val resultReadMoreGuideBtn: String
     val guideSimilarDiseasesTitle: String
+    // Phase 5: Algorithms & On-Device ML
+    val duplicateScanTitle: String
+    val duplicateScanDesc: String
+    val duplicateScanViewResultBtn: String
+    val duplicateScanAnywayBtn: String
+    val recoveryEstimateLabel: String
+    // Phase 6: Safety Nets & Compliance
+    val inAppUpdateAvailableTitle: String
+    val inAppUpdateReadyTitle: String
+    val inAppUpdateActionBtn: String
+    val inAppUpdateRestartBtn: String
+    val inAppUpdateDismissBtn: String
+    val menuPrivacyPolicy: String
+    val accountDeleteWebLinkBtn: String
 }
 
 fun stringsFor(language: AppLanguage): UiStrings = when (language) {
@@ -1346,6 +1360,18 @@ private object BanglaUiStrings : UiStrings {
     override val farmPreHarvestConflictFmt = "সতর্কতা: ফসল কাটার মাত্র %d দিন বাকি, কিন্তু সক্রিয় চিকিৎসার অপেক্ষা সময় (PHI) %d দিন!"
     override val resultReadMoreGuideBtn = "গাইডে বিস্তারিত পড়ুন"
     override val guideSimilarDiseasesTitle = "অনুরূপ রোগ"
+    override val duplicateScanTitle = "আপনি সম্প্রতি এই ছবিটি পরীক্ষা করেছেন"
+    override val duplicateScanDesc = "গত ২৪ ঘণ্টার মধ্যে একই ফসলের খুব কাছাকাছি একটি ছবি ইতোমধ্যে পরীক্ষা করা হয়েছে। ডেটা বাঁচাতে আগের ফলাফলটি দেখুন অথবা নতুন করে স্ক্যান করুন।"
+    override val duplicateScanViewResultBtn = "আগের ফলাফল দেখুন"
+    override val duplicateScanAnywayBtn = "নতুন করে স্ক্যান করুন"
+    override val recoveryEstimateLabel = "আনুমানিক"
+    override val inAppUpdateAvailableTitle = "সুস্থ ফসলের নতুন আপডেট পাওয়া যাচ্ছে"
+    override val inAppUpdateReadyTitle = "আপডেট ডাউনলোড হয়েছে — চালু করতে রিস্টার্ট করুন"
+    override val inAppUpdateActionBtn = "আপডেট"
+    override val inAppUpdateRestartBtn = "রিস্টার্ট"
+    override val inAppUpdateDismissBtn = "পরে"
+    override val menuPrivacyPolicy = "গোপনীয়তা নীতি"
+    override val accountDeleteWebLinkBtn = "ওয়েবসাইটে অ্যাকাউন্ট মুছতে দেখুন"
 }
 
 private object EnglishUiStrings : UiStrings {
@@ -2000,4 +2026,16 @@ private object EnglishUiStrings : UiStrings {
     override val farmPreHarvestConflictFmt = "PHI Warning: Harvest is in %d days, but an active treatment requires a %d-day pre-harvest interval!"
     override val resultReadMoreGuideBtn = "Read more in guide"
     override val guideSimilarDiseasesTitle = "Similar diseases"
+    override val duplicateScanTitle = "You scanned this recently"
+    override val duplicateScanDesc = "A matching photo for this crop was already analyzed within the last 24 hours. Open the saved diagnosis to save data, or scan again."
+    override val duplicateScanViewResultBtn = "View previous result"
+    override val duplicateScanAnywayBtn = "Scan anyway"
+    override val recoveryEstimateLabel = "Estimate"
+    override val inAppUpdateAvailableTitle = "A new update is available on Google Play"
+    override val inAppUpdateReadyTitle = "Update downloaded — restart to apply"
+    override val inAppUpdateActionBtn = "Update"
+    override val inAppUpdateRestartBtn = "Restart"
+    override val inAppUpdateDismissBtn = "Later"
+    override val menuPrivacyPolicy = "Privacy policy"
+    override val accountDeleteWebLinkBtn = "Web deletion & privacy guide"
 }

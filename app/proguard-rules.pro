@@ -31,3 +31,25 @@
 # Preserve stack trace line numbers cleanly for Crashlytics
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Preserve LiteRT native JNI bridge and model metadata classes
+-keep class com.google.ai.edge.litert.** { *; }
+-dontwarn com.google.ai.edge.litert.**
+
+# Preserve Play In-App Update SDK classes and listeners
+-keep class com.google.android.play.core.appupdate.** { *; }
+-keep class com.google.android.play.core.install.** { *; }
+-dontwarn com.google.android.play.core.**
+
+# Preserve app offline/weather/unit domain data parsed from JSON or Parcelable/Serializable
+-keep class com.example.data.weather.** { *; }
+-keep class com.example.data.units.** { *; }
+-keep class com.example.data.offline.ImageQualityConfig { *; }
+-keep class com.example.data.offline.ImageQualityResult { *; }
+
+# Keep Coroutines FastServiceLoader / MainDispatcherFactory cleanly under R8 full mode
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn org.slf4j.**
+-dontwarn javax.annotation.**
+

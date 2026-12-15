@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "HealthyCropping"
 
 include(":app")
+include(":benchmark")

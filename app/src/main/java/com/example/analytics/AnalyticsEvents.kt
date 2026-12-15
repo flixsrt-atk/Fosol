@@ -24,7 +24,12 @@ private object FirebaseAnalyticsSink : AnalyticsSink {
     private val allowedParamKeys = setOf(
         AnalyticsEvents.PARAM_TRUST_LEVEL,
         AnalyticsEvents.PARAM_ONLINE,
-        AnalyticsEvents.PARAM_REASON
+        AnalyticsEvents.PARAM_REASON,
+        AnalyticsEvents.PARAM_CONFIDENCE_PERCENT,
+        AnalyticsEvents.PARAM_CANDIDATE_GAP,
+        AnalyticsEvents.PARAM_QUALITY_STATUS,
+        AnalyticsEvents.PARAM_KNOWN_IN_CATALOG,
+        AnalyticsEvents.PARAM_DOWNGRADE_COUNT
     )
 
     override fun logEvent(name: String, params: Map<String, Any>) {
@@ -81,10 +86,16 @@ object AnalyticsEvents {
     const val EVENT_CALL_OFFICER_CLICKED = "call_officer_clicked"
     const val EVENT_FEEDBACK_GIVEN = "feedback_given"
     const val EVENT_ONBOARDING_COMPLETED = "onboarding_completed"
+    const val EVENT_TRUST_EVALUATED = "trust_evaluated"
 
     const val PARAM_TRUST_LEVEL = "trust_level"
     const val PARAM_ONLINE = "online"
     const val PARAM_REASON = "reason"
+    const val PARAM_CONFIDENCE_PERCENT = "confidence_percent"
+    const val PARAM_CANDIDATE_GAP = "candidate_gap"
+    const val PARAM_QUALITY_STATUS = "quality_status"
+    const val PARAM_KNOWN_IN_CATALOG = "known_in_catalog"
+    const val PARAM_DOWNGRADE_COUNT = "downgrade_count"
 
     @Volatile
     private var sink: AnalyticsSink = FirebaseAnalyticsSink
@@ -106,6 +117,27 @@ object AnalyticsEvents {
                 PARAM_ONLINE to online
             )
         )
+    }
+
+    fun logTrustEvaluated(
+        trustLevel: String,
+        confidencePercent: Int,
+        candidateGap: Int?,
+        qualityStatus: String,
+        knownInCatalog: Boolean,
+        downgradeCount: Int
+    ) {
+        val params = mutableMapOf<String, Any>(
+            PARAM_TRUST_LEVEL to trustLevel.trim().lowercase().ifBlank { "unknown" }.take(32),
+            PARAM_CONFIDENCE_PERCENT to confidencePercent.coerceIn(0, 100),
+            PARAM_QUALITY_STATUS to qualityStatus.trim().lowercase().take(16),
+            PARAM_KNOWN_IN_CATALOG to knownInCatalog,
+            PARAM_DOWNGRADE_COUNT to downgradeCount.coerceIn(0, 5)
+        )
+        if (candidateGap != null) {
+            params[PARAM_CANDIDATE_GAP] = candidateGap.coerceIn(-100, 100)
+        }
+        sink.logEvent(EVENT_TRUST_EVALUATED, params)
     }
 
     fun logScanFailed(reason: String, throwable: Throwable? = null) {

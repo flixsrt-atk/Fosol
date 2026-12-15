@@ -44,11 +44,18 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
+    }
+    create("benchmark") {
+      initWith(getByName("release"))
+      signingConfig = signingConfigs.getByName("debugConfig")
+      matchingFallbacks += listOf("release")
+      isDebuggable = false
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
@@ -78,6 +85,17 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+  bundle {
+    language {
+      enableSplit = true
+    }
+    density {
+      enableSplit = true
+    }
+    abi {
+      enableSplit = true
+    }
   }
 }
 
@@ -139,10 +157,15 @@ dependencies {
   // implementation(libs.maps.compose)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.androidx.palette.ktx)
+  implementation(libs.androidx.profileinstaller)
+  implementation(libs.play.app.update)
+  implementation(libs.play.app.update.ktx)
+  implementation(libs.litert)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
+  testImplementation(libs.androidx.work.testing)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)

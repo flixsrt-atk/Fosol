@@ -880,13 +880,19 @@ fun BeforeAfterRecoveryCard(
                                     color = barColor
                                 )
                             }
-                            Text(
-                                text = strings.recoveryProbabilityLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.recoveryProbabilityLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = strings.recoveryEstimateLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
 
                         if (!beforeAfterState.comparisonSummary.isNullOrBlank()) {
@@ -1022,9 +1028,10 @@ fun BeforeAfterRecoveryCard(
                                                 MaterialTheme.colorScheme.onSurface
                                             }
                                         )
-                                        item.recoveryProbability?.takeIf { it.toInt() != resolvedRecoveryPct }?.let { pct ->
+                                        val displayPct = node.smoothedRecoveryPct ?: item.recoveryProbability?.toInt()
+                                        displayPct?.takeIf { it != resolvedRecoveryPct }?.let { pct ->
                                             Text(
-                                                text = localizeDigits("$pct%", language),
+                                                text = localizeDigits("$pct% · ${strings.recoveryEstimateLabel}", language),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = PlusJakartaFontFamily),
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.primary
@@ -1032,26 +1039,44 @@ fun BeforeAfterRecoveryCard(
                                         }
                                     }
                                     HealthStatusBadge(status = item.statusEnum(), strings = strings)
-                                    Text(
-                                        text = buildString {
-                                            append(trendLabel)
-                                            node.deltaRecoveryPct?.let { delta ->
-                                                append(" (")
-                                                append(
-                                                    localizeDigits(
-                                                        String.format(strings.timelineDeltaFmt, delta),
-                                                        language
+                                    val shownDelta = if (node.showTrendArrow) {
+                                        node.smoothedDeltaRecoveryPct ?: node.deltaRecoveryPct
+                                    } else {
+                                        null
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (node.showTrendArrow && shownDelta != null && shownDelta != 0) {
+                                            Icon(
+                                                imageVector = if (shownDelta > 0) AppIcons.TrendingUp else AppIcons.TrendingDown,
+                                                contentDescription = trendLabel,
+                                                tint = trendColor,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = buildString {
+                                                append(trendLabel)
+                                                shownDelta?.let { delta ->
+                                                    append(" (")
+                                                    append(
+                                                        localizeDigits(
+                                                            String.format(strings.timelineDeltaFmt, delta),
+                                                            language
+                                                        )
                                                     )
-                                                )
-                                                append(")")
-                                            }
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = trendColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                                    append(")")
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = trendColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }

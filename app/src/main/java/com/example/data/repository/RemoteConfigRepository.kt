@@ -32,8 +32,27 @@ data class RemoteConfigSnapshot(
     val dailyScanSoftCap: Int = RemoteConfigRepository.DEFAULT_DAILY_SCAN_SOFT_CAP,
     val tileUrlTemplate: String = RemoteConfigRepository.DEFAULT_TILE_URL_TEMPLATE,
     val overpassEndpoints: List<String> = RemoteConfigRepository.DEFAULT_OVERPASS_ENDPOINTS,
-    val weatherAlertsEnabled: Boolean = RemoteConfigRepository.DEFAULT_WEATHER_ALERTS_ENABLED
-)
+    val weatherAlertsEnabled: Boolean = RemoteConfigRepository.DEFAULT_WEATHER_ALERTS_ENABLED,
+    val qualityLaplacianMin: Double = RemoteConfigRepository.DEFAULT_QUALITY_LAPLACIAN_MIN,
+    val qualityMeanLumaMin: Double = RemoteConfigRepository.DEFAULT_QUALITY_MEAN_LUMA_MIN,
+    val qualityMeanLumaMax: Double = RemoteConfigRepository.DEFAULT_QUALITY_MEAN_LUMA_MAX,
+    val qualityDarkShareMax: Double = RemoteConfigRepository.DEFAULT_QUALITY_DARK_SHARE_MAX,
+    val qualityBrightShareMax: Double = RemoteConfigRepository.DEFAULT_QUALITY_BRIGHT_SHARE_MAX,
+    val qualityPlantMin: Double = RemoteConfigRepository.DEFAULT_QUALITY_PLANT_MIN,
+    val qualityNotPlantMax: Double = RemoteConfigRepository.DEFAULT_QUALITY_NOT_PLANT_MAX,
+    val newUiEnabled: Boolean = RemoteConfigRepository.DEFAULT_NEW_UI_ENABLED
+) {
+    fun toImageQualityConfig(): com.example.data.offline.ImageQualityConfig =
+        com.example.data.offline.ImageQualityConfig(
+            blurMin = qualityLaplacianMin,
+            meanLumaMin = qualityMeanLumaMin,
+            meanLumaMax = qualityMeanLumaMax,
+            darkPixelShareMax = qualityDarkShareMax,
+            brightPixelShareMax = qualityBrightShareMax,
+            plantMin = qualityPlantMin,
+            notPlantMax = qualityNotPlantMax
+        )
+}
 
 interface RemoteConfigSource {
     suspend fun configureAndFetch(defaults: Map<String, Any>): Map<String, Any>?
@@ -102,7 +121,15 @@ private class FirebaseRemoteConfigSource : RemoteConfigSource {
         RemoteConfigRepository.KEY_DAILY_SCAN_SOFT_CAP to rc.getLong(RemoteConfigRepository.KEY_DAILY_SCAN_SOFT_CAP),
         RemoteConfigRepository.KEY_TILE_URL_TEMPLATE to rc.getString(RemoteConfigRepository.KEY_TILE_URL_TEMPLATE),
         RemoteConfigRepository.KEY_OVERPASS_ENDPOINTS to rc.getString(RemoteConfigRepository.KEY_OVERPASS_ENDPOINTS),
-        RemoteConfigRepository.KEY_WEATHER_ALERTS_ENABLED to rc.getBoolean(RemoteConfigRepository.KEY_WEATHER_ALERTS_ENABLED)
+        RemoteConfigRepository.KEY_WEATHER_ALERTS_ENABLED to rc.getBoolean(RemoteConfigRepository.KEY_WEATHER_ALERTS_ENABLED),
+        RemoteConfigRepository.KEY_QUALITY_LAPLACIAN_MIN to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_LAPLACIAN_MIN),
+        RemoteConfigRepository.KEY_QUALITY_MEAN_LUMA_MIN to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_MEAN_LUMA_MIN),
+        RemoteConfigRepository.KEY_QUALITY_MEAN_LUMA_MAX to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_MEAN_LUMA_MAX),
+        RemoteConfigRepository.KEY_QUALITY_DARK_SHARE_MAX to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_DARK_SHARE_MAX),
+        RemoteConfigRepository.KEY_QUALITY_BRIGHT_SHARE_MAX to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_BRIGHT_SHARE_MAX),
+        RemoteConfigRepository.KEY_QUALITY_PLANT_MIN to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_PLANT_MIN),
+        RemoteConfigRepository.KEY_QUALITY_NOT_PLANT_MAX to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_NOT_PLANT_MAX),
+        RemoteConfigRepository.KEY_NEW_UI_ENABLED to rc.getBoolean(RemoteConfigRepository.KEY_NEW_UI_ENABLED)
     )
 
     companion object {
@@ -172,6 +199,14 @@ class RemoteConfigRepository(
         const val KEY_TILE_URL_TEMPLATE = "tile_url_template"
         const val KEY_OVERPASS_ENDPOINTS = "overpass_endpoints"
         const val KEY_WEATHER_ALERTS_ENABLED = "weather_alerts_enabled"
+        const val KEY_QUALITY_LAPLACIAN_MIN = "quality_laplacian_min"
+        const val KEY_QUALITY_MEAN_LUMA_MIN = "quality_mean_luma_min"
+        const val KEY_QUALITY_MEAN_LUMA_MAX = "quality_mean_luma_max"
+        const val KEY_QUALITY_DARK_SHARE_MAX = "quality_dark_share_max"
+        const val KEY_QUALITY_BRIGHT_SHARE_MAX = "quality_bright_share_max"
+        const val KEY_QUALITY_PLANT_MIN = "quality_plant_min"
+        const val KEY_QUALITY_NOT_PLANT_MAX = "quality_not_plant_max"
+        const val KEY_NEW_UI_ENABLED = "new_ui_enabled"
 
         const val DEFAULT_AI_USE_TEMPLATES = false
         const val DEFAULT_TEMPLATE_DIAGNOSIS = "crop_diagnosis_v2"
@@ -180,8 +215,8 @@ class RemoteConfigRepository(
         const val DEFAULT_TEMPLATE_TRANSLATION = "scan_translation_v2"
         const val DEFAULT_PRIMARY_MODEL = "gemini-4-hydrogen"
         const val DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite"
-        const val DEFAULT_TRUST_HIGH_MIN = 75
-        const val DEFAULT_TRUST_MEDIUM_MIN = 45
+        const val DEFAULT_TRUST_HIGH_MIN = 80
+        const val DEFAULT_TRUST_MEDIUM_MIN = 60
         const val DEFAULT_TRUST_CANDIDATE_GAP_MIN = 15
         const val DEFAULT_BLUR_MIN = 0.25
         const val DEFAULT_DAILY_SCAN_SOFT_CAP = 20
@@ -194,6 +229,14 @@ class RemoteConfigRepository(
             "https://overpass.private.coffee/api/interpreter"
         )
         const val DEFAULT_WEATHER_ALERTS_ENABLED = true
+        const val DEFAULT_NEW_UI_ENABLED = true
+        const val DEFAULT_QUALITY_LAPLACIAN_MIN = 120.0
+        const val DEFAULT_QUALITY_MEAN_LUMA_MIN = 42.0
+        const val DEFAULT_QUALITY_MEAN_LUMA_MAX = 218.0
+        const val DEFAULT_QUALITY_DARK_SHARE_MAX = 0.45
+        const val DEFAULT_QUALITY_BRIGHT_SHARE_MAX = 0.45
+        const val DEFAULT_QUALITY_PLANT_MIN = 0.12
+        const val DEFAULT_QUALITY_NOT_PLANT_MAX = 0.03
 
         @Volatile
         private var sharedInstance: RemoteConfigRepository? = null
@@ -219,7 +262,15 @@ class RemoteConfigRepository(
             KEY_DAILY_SCAN_SOFT_CAP to DEFAULT_DAILY_SCAN_SOFT_CAP.toLong(),
             KEY_TILE_URL_TEMPLATE to DEFAULT_TILE_URL_TEMPLATE,
             KEY_OVERPASS_ENDPOINTS to DEFAULT_OVERPASS_ENDPOINTS_JSON,
-            KEY_WEATHER_ALERTS_ENABLED to DEFAULT_WEATHER_ALERTS_ENABLED
+            KEY_WEATHER_ALERTS_ENABLED to DEFAULT_WEATHER_ALERTS_ENABLED,
+            KEY_QUALITY_LAPLACIAN_MIN to DEFAULT_QUALITY_LAPLACIAN_MIN,
+            KEY_QUALITY_MEAN_LUMA_MIN to DEFAULT_QUALITY_MEAN_LUMA_MIN,
+            KEY_QUALITY_MEAN_LUMA_MAX to DEFAULT_QUALITY_MEAN_LUMA_MAX,
+            KEY_QUALITY_DARK_SHARE_MAX to DEFAULT_QUALITY_DARK_SHARE_MAX,
+            KEY_QUALITY_BRIGHT_SHARE_MAX to DEFAULT_QUALITY_BRIGHT_SHARE_MAX,
+            KEY_QUALITY_PLANT_MIN to DEFAULT_QUALITY_PLANT_MIN,
+            KEY_QUALITY_NOT_PLANT_MAX to DEFAULT_QUALITY_NOT_PLANT_MAX,
+            KEY_NEW_UI_ENABLED to DEFAULT_NEW_UI_ENABLED
         )
 
         internal fun parseSnapshot(values: Map<String, Any>?): RemoteConfigSnapshot {
@@ -265,6 +316,38 @@ class RemoteConfigRepository(
                 weatherAlertsEnabled = values.booleanOrDefault(
                     KEY_WEATHER_ALERTS_ENABLED,
                     DEFAULT_WEATHER_ALERTS_ENABLED
+                ),
+                qualityLaplacianMin = values.doubleOrDefault(
+                    KEY_QUALITY_LAPLACIAN_MIN,
+                    DEFAULT_QUALITY_LAPLACIAN_MIN
+                ).coerceIn(10.0, 2000.0),
+                qualityMeanLumaMin = values.doubleOrDefault(
+                    KEY_QUALITY_MEAN_LUMA_MIN,
+                    DEFAULT_QUALITY_MEAN_LUMA_MIN
+                ).coerceIn(5.0, 120.0),
+                qualityMeanLumaMax = values.doubleOrDefault(
+                    KEY_QUALITY_MEAN_LUMA_MAX,
+                    DEFAULT_QUALITY_MEAN_LUMA_MAX
+                ).coerceIn(150.0, 250.0),
+                qualityDarkShareMax = values.doubleOrDefault(
+                    KEY_QUALITY_DARK_SHARE_MAX,
+                    DEFAULT_QUALITY_DARK_SHARE_MAX
+                ).coerceIn(0.10, 0.95),
+                qualityBrightShareMax = values.doubleOrDefault(
+                    KEY_QUALITY_BRIGHT_SHARE_MAX,
+                    DEFAULT_QUALITY_BRIGHT_SHARE_MAX
+                ).coerceIn(0.10, 0.95),
+                qualityPlantMin = values.doubleOrDefault(
+                    KEY_QUALITY_PLANT_MIN,
+                    DEFAULT_QUALITY_PLANT_MIN
+                ).coerceIn(0.02, 0.80),
+                qualityNotPlantMax = values.doubleOrDefault(
+                    KEY_QUALITY_NOT_PLANT_MAX,
+                    DEFAULT_QUALITY_NOT_PLANT_MAX
+                ).coerceIn(0.0, 0.30),
+                newUiEnabled = values.booleanOrDefault(
+                    KEY_NEW_UI_ENABLED,
+                    DEFAULT_NEW_UI_ENABLED
                 )
             )
         }

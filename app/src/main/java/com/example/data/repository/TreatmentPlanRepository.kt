@@ -53,7 +53,8 @@ class TreatmentPlanRepository(
         userId: String,
         scan: ScanRecord,
         language: AppLanguage,
-        followUpDays: List<Int> = TreatmentPlanGenerator.DEFAULT_FOLLOW_UP_DAYS
+        followUpDays: List<Int> = TreatmentPlanGenerator.DEFAULT_FOLLOW_UP_DAYS,
+        expectedHarvestDateEpochMs: Long? = null
     ): Result<TreatmentPlan> {
         return try {
             val existing = dao.getByScanId(userId, scan.id)
@@ -68,7 +69,8 @@ class TreatmentPlanRepository(
                 userId = userId,
                 language = language,
                 followUpDays = followUpDays,
-                nowMs = nowMs
+                nowMs = nowMs,
+                expectedHarvestDateEpochMs = expectedHarvestDateEpochMs
             ).copy(id = planId)
 
             val entity = generated.toEntity(

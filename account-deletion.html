@@ -218,7 +218,7 @@
         </div>
       </div>
       <p class="subtitle">
-        Official account deletion guide and draft privacy policy for the <strong>সুস্থ ফসল</strong> Android app.
+        Official account deletion guide and privacy summary for the <strong>সুস্থ ফসল</strong> Android app (<a href="./privacy-policy.html">Full Privacy Policy</a>).
       </p>
     </header>
 
@@ -247,8 +247,8 @@
           আপনি যদি অ্যাপটি আনইনস্টল করে থাকেন বা অ্যাপে প্রবেশ করতে না পারেন, তবে ইমেইলের মাধ্যমে অ্যাকাউন্ট ও ডেটা মুছে ফেলার অনুরোধ করতে পারেন:
         </p>
         <p>
-          ইমেইল ঠিকানা (প্লেসহোল্ডার — হোস্ট করার আগে আপনার আসল ঠিকানা বসান):<br />
-          <a class="email-box" href="mailto:privacy-support@healthycropping.example.com?subject=Account%20and%20Data%20Deletion%20Request">privacy-support@healthycropping.example.com</a>
+          সাপোর্ট ইমেইল:<br />
+          <a class="email-box" href="mailto:dev@healthycropping.app?subject=Account%20and%20Data%20Deletion%20Request">dev@healthycropping.app</a>
         </p>
         <ul>
           <li><strong>বিষয় (Subject):</strong> <code>Account and Data Deletion Request</code></li>
@@ -258,7 +258,7 @@
       </div>
 
       <div class="card">
-        <h2>৩. গোপনীয়তা নীতি (খসড়া) <span class="badge-draft">DRAFT</span></h2>
+        <h2>৩. গোপনীয়তা নীতি সারসংক্ষেপ</h2>
         <p>
           <strong>সুস্থ ফসল</strong> কেবল ফসলের রোগ শনাক্তকরণ, পরিচর্যা পরিকল্পনা ও স্থানীয় কৃষি সহায়তা দেওয়ার জন্য প্রয়োজনীয় তথ্য সংগ্রহ ও প্রক্রিয়াকরণ করে:
         </p>
@@ -327,8 +327,8 @@
           If you have already uninstalled the app or can no longer access your device, you can request deletion via email:
         </p>
         <p>
-          Support email (placeholder — replace before publishing):<br />
-          <a class="email-box" href="mailto:privacy-support@healthycropping.example.com?subject=Account%20and%20Data%20Deletion%20Request">privacy-support@healthycropping.example.com</a>
+          Support email:<br />
+          <a class="email-box" href="mailto:dev@healthycropping.app?subject=Account%20and%20Data%20Deletion%20Request">dev@healthycropping.app</a>
         </p>
         <ul>
           <li><strong>Subject:</strong> <code>Account and Data Deletion Request</code></li>
@@ -338,7 +338,7 @@
       </div>
 
       <div class="card">
-        <h2>3. Privacy Policy <span class="badge-draft">DRAFT</span></h2>
+        <h2>3. Privacy Policy Summary</h2>
         <p>
           <strong>সুস্থ ফসল</strong> collects and processes only the information needed to provide crop disease diagnosis, farm care reminders, weather risk guidance, and nearby agricultural support:
         </p>
@@ -359,8 +359,8 @@
               <td>Stored securely under your user account (metadata + thumbnail in the scan record, full photo in its private media subcollection) for diagnosis history and before/after recovery tracking.</td>
             </tr>
             <tr>
-              <td>Location (GPS / District-Upazila)</td>
-              <td>Used to surface local weather spray advisories and nearby agricultural offices or input dealers. Coarse location labels may accompany scans you save.</td>
+              <td>Coarse Location (District / Upazila &amp; rounded coordinates)</td>
+              <td>Used to surface local weather spray advisories (via Open-Meteo.com) and nearby agricultural offices or input dealers (via OpenStreetMap). Exact GPS coordinates are coarsened before storage or weather requests.</td>
             </tr>
             <tr>
               <td>Farms, Plans &amp; Care Reminders</td>
@@ -368,11 +368,11 @@
             </tr>
             <tr>
               <td>AI Photo Processing (Google Gemini)</td>
-              <td>When you run an online scan, before/after comparison, or agronomist follow-up, crop photos and symptoms are processed by <strong>Google&rsquo;s Gemini models via Firebase AI Logic</strong> to return diagnosis and care recommendations.</td>
+              <td>When you run an online scan, before/after comparison, or agronomist follow-up, crop photos and symptoms are processed by <strong>Google&rsquo;s Gemini models via Firebase AI Logic</strong> (protected by Firebase App Check) to return diagnosis and care recommendations.</td>
             </tr>
             <tr>
-              <td>Scan Feedback (if consented)</td>
-              <td>When you tap thumbs up/down on a scan result, that feedback flag and optional reason are stored with the scan to evaluate diagnosis quality.</td>
+              <td>Scan Feedback &amp; Diagnostics</td>
+              <td>Optional thumbs up/down feedback and anonymized stability/crash reports (Firebase Crashlytics &amp; Firebase Analytics without PII) help improve diagnostic quality and reliability.</td>
             </tr>
           </tbody>
         </table>
@@ -383,7 +383,7 @@
     </section>
 
     <footer>
-      সুস্থ ফসল &middot; Account Deletion &amp; Draft Privacy Policy &middot; Replace placeholder email before hosting publicly.
+      সুস্থ ফসল &middot; Account Deletion &amp; Privacy Guide &middot; Contact: <a href="mailto:dev@healthycropping.app">dev@healthycropping.app</a>
     </footer>
   </main>
 

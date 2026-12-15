@@ -24,9 +24,20 @@ object OsmHttpClientProvider {
     @Volatile
     private var sharedInstance: OkHttpClient? = null
 
+    internal fun sanitizeOsmContact(rawContact: String): String {
+        val trimmed = rawContact.trim()
+        if (trimmed.isBlank() ||
+            trimmed.contains("example.org", ignoreCase = true) ||
+            trimmed.contains("example.com", ignoreCase = true)
+        ) {
+            return "dev@healthycropping.app"
+        }
+        return trimmed
+    }
+
     fun buildUserAgent(): String {
         val version = BuildConfig.VERSION_NAME.ifBlank { "1.0" }
-        val contact = BuildConfig.OSM_CONTACT_EMAIL.ifBlank { "contact@example.org" }
+        val contact = sanitizeOsmContact(BuildConfig.OSM_CONTACT_EMAIL)
         return "HealthyCropping/$version ($contact)"
     }
 
@@ -64,6 +75,11 @@ object OsmHttpClientProvider {
                     .addNetworkInterceptor { chain ->
                         val req = chain.request()
                         val response = chain.proceed(req)
+                        if (!response.header("X-Blocked").isNullOrBlank()) {
+                            return@addNetworkInterceptor response.newBuilder()
+                                .header("Cache-Control", "no-store, no-cache, max-age=0")
+                                .build()
+                        }
                         if (req.method.equals("GET", ignoreCase = true) && response.isSuccessful) {
                             val hasCacheControl = !response.header("Cache-Control").isNullOrBlank()
                             val hasExpires = !response.header("Expires").isNullOrBlank()

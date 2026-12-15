@@ -1143,7 +1143,62 @@ test("Phase 4 Farm context, TreatmentPlans, CareReminder plan fields, and Feedba
   );
 });
 
+test("Phase 5.1/5.3 Scan photoHash and qualityStatus enforce 16-char hash and OK/FAIR/POOR enum", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const scansRef = aliceDb.collection("users").doc(ALICE_UID).collection("scans");
 
+  const baseScan = {
+    userId: ALICE_UID,
+    cropType: "RICE",
+    cropDisplayName: "Rice",
+    diseaseName: "Rice Blast",
+    scientificName: "Pyricularia oryzae",
+    healthStatus: "MILD",
+    confidencePercent: 85,
+    summary: "Diamond lesions detected.",
+    symptoms: ["Spindle lesions"],
+    immediateActions: ["Adjust nitrogen"],
+    preventionTips: ["Balanced potash"],
+    languageCode: "en",
+    createdAt: created,
+    updatedAt: created,
+  };
 
+  for (const status of ["OK", "FAIR", "POOR"]) {
+    await assertSucceeds(
+      scansRef.doc(`scan_q_${status}`).set({
+        ...baseScan,
+        photoHash: "0123456789abcdef",
+        qualityStatus: status,
+      })
+    );
+  }
 
+  // Reject wrong photoHash length
+  await assertFails(
+    scansRef.doc("scan_bad_hash").set({
+      ...baseScan,
+      photoHash: "0123abcd",
+      qualityStatus: "OK",
+    })
+  );
 
+  // Reject non-string photoHash
+  await assertFails(
+    scansRef.doc("scan_num_hash").set({
+      ...baseScan,
+      photoHash: 1234567890123456,
+      qualityStatus: "OK",
+    })
+  );
+
+  // Reject invalid qualityStatus enum
+  await assertFails(
+    scansRef.doc("scan_bad_quality").set({
+      ...baseScan,
+      photoHash: "0123456789abcdef",
+      qualityStatus: "TERRIBLE",
+    })
+  );
+});

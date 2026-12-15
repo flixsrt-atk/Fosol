@@ -23,6 +23,13 @@ interface ScanCacheDao {
     )
     suspend fun getSnapshot(userId: String): List<ScanCacheEntity>
 
+    @Query(
+        "SELECT * FROM scans_cache " +
+            "WHERE userId = :userId AND photoHash IS NOT NULL AND createdAtEpochMs >= :cutoffMs " +
+            "ORDER BY createdAtEpochMs DESC LIMIT 100"
+    )
+    suspend fun getRecentScansWithHash(userId: String, cutoffMs: Long): List<ScanCacheEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ScanCacheEntity)
 

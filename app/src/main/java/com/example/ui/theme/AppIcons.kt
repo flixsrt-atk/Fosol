@@ -1061,4 +1061,32 @@ object AppIcons {
             }
         }
     }
+
+    val TrendingUp: ImageVector by lazy {
+        linearIcon("TrendingUp") { s ->
+            strokePath(s) {
+                moveTo(22f, 7f)
+                lineTo(13.5f, 15.5f)
+                lineTo(8.5f, 10.5f)
+                lineTo(2f, 17f)
+                moveTo(16f, 7f)
+                horizontalLineTo(22f)
+                verticalLineTo(13f)
+            }
+        }
+    }
+
+    val TrendingDown: ImageVector by lazy {
+        linearIcon("TrendingDown") { s ->
+            strokePath(s) {
+                moveTo(22f, 17f)
+                lineTo(13.5f, 8.5f)
+                lineTo(8.5f, 13.5f)
+                lineTo(2f, 7f)
+                moveTo(16f, 17f)
+                horizontalLineTo(22f)
+                verticalLineTo(11f)
+            }
+        }
+    }
 }

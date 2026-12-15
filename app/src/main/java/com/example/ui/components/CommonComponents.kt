@@ -2,8 +2,10 @@ package com.example.ui.components
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.core.net.toUri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -920,19 +922,21 @@ internal fun NearbyPlaceRow(
 }
 
 internal fun openMapsPin(context: Context, label: String, lat: Double?, lon: Double?) {
-    val uri = NearbyLocatorService.buildMapsSearchUri(label, lat, lon)
-    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+    val geoUri = NearbyLocatorService.buildMapsSearchUri(label, lat, lon)
+    val webUri = if (lat != null && lon != null) {
+        "https://www.google.com/maps/search/?api=1&query=$lat,$lon".toUri()
+    } else {
+        "https://www.google.com/maps/search/?api=1&query=${Uri.encode(label)}".toUri()
+    }
+    val primary = Intent(Intent.ACTION_VIEW, geoUri).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    runCatching { context.startActivity(intent) }
+    NearbyLocatorService.launchMapsIntent(context, primary, geoUri, webUri)
 }
 
 internal fun openMapsCategorySearch(context: Context, query: String, lat: Double?, lon: Double?) {
-    val uri = NearbyLocatorService.buildCategorySearchUri(query, lat, lon)
-    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching { context.startActivity(intent) }
+    val (primary, webFallback) = NearbyLocatorService.buildMapsQueryIntent(query, lat, lon)
+    NearbyLocatorService.launchMapsIntent(context, primary, webFallback, webFallback)
 }
 
 /**

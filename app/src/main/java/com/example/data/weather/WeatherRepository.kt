@@ -25,7 +25,8 @@ data class DailyWeatherDay(
     val tempMinC: Double,
     val tempMaxC: Double,
     val rainProbPercent: Int,
-    val precipitationMm: Double
+    val precipitationMm: Double,
+    val humidityMeanPercent: Int? = null
 )
 
 data class WeatherReport(
@@ -43,7 +44,8 @@ data class WeatherReport(
     val spraySuitable: Boolean,
     val fetchedAtEpochMs: Long,
     val fromCache: Boolean = false,
-    val dailyForecast: List<DailyWeatherDay> = emptyList()
+    val dailyForecast: List<DailyWeatherDay> = emptyList(),
+    val weatherWindow: List<DailyWeatherDay> = emptyList()
 )
 
 class WeatherRepository(
@@ -109,8 +111,8 @@ class WeatherRepository(
             return "https://api.open-meteo.com/v1/forecast" +
                 "?latitude=$latStr&longitude=$lonStr" +
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m" +
-                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum" +
-                "&timezone=auto&forecast_days=3"
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,relative_humidity_2m_mean" +
+                "&timezone=auto&past_days=2&forecast_days=4"
         }
 
         fun computeCropWeatherRisk(
@@ -154,8 +156,17 @@ class WeatherRepository(
                     .coerceAtLeast(0.0)
                 val code = current.optInt("weather_code", 0)
 
-                val dailyArr = parseDailyArray(root.optJSONObject("daily"))
-                val todayRainProb = dailyArr.firstOrNull()?.rainProbPercent ?: if (precip > 0.0) 70 else 10
+                val windowArr = parseDailyArray(root.optJSONObject("daily"))
+                val currentDateIso = current.optString("time", "").trim().take(10)
+                val todayIdx = when {
+                    currentDateIso.length == 10 && windowArr.any { it.dateIso == currentDateIso } ->
+                        windowArr.indexOfFirst { it.dateIso == currentDateIso }
+                    windowArr.size >= 5 -> 2
+                    else -> 0
+                }
+                val dailyArr = windowArr.drop(todayIdx).take(3)
+                val todayRainProb = windowArr.getOrNull(todayIdx)?.rainProbPercent
+                    ?: if (precip > 0.0) 70 else 10
                 val (riskLevel, spraySuitable) = computeCropWeatherRisk(
                     humidityPercent = humidity,
                     precipitationMm = precip,
@@ -178,7 +189,8 @@ class WeatherRepository(
                     spraySuitable = spraySuitable,
                     fetchedAtEpochMs = fetchedAtEpochMs,
                     fromCache = false,
-                    dailyForecast = dailyArr
+                    dailyForecast = dailyArr,
+                    weatherWindow = windowArr
                 )
             } catch (_: Exception) {
                 null
@@ -193,9 +205,10 @@ class WeatherRepository(
             val minTemps = daily.optJSONArray("temperature_2m_min")
             val rainProbs = daily.optJSONArray("precipitation_probability_max")
             val rainSums = daily.optJSONArray("precipitation_sum")
+            val humMeans = daily.optJSONArray("relative_humidity_2m_mean")
 
             return buildList {
-                val count = minOf(times.length(), 3)
+                val count = minOf(times.length(), 6)
                 for (i in 0 until count) {
                     val dateIso = times.optString(i, "").trim()
                     if (dateIso.isBlank()) continue
@@ -205,6 +218,9 @@ class WeatherRepository(
                     val rProb = (rainProbs?.optInt(i, 0) ?: 0).coerceIn(0, 100)
                     val rSum = (rainSums?.optDouble(i, 0.0)?.takeIf { !it.isNaN() } ?: 0.0)
                         .coerceAtLeast(0.0)
+                    val humMean = if (humMeans != null && i < humMeans.length() && !humMeans.isNull(i)) {
+                        humMeans.optInt(i, -1).takeIf { it in 0..100 }
+                    } else null
                     add(
                         DailyWeatherDay(
                             dateIso = dateIso,
@@ -212,7 +228,8 @@ class WeatherRepository(
                             tempMinC = minT,
                             tempMaxC = maxT,
                             rainProbPercent = rProb,
-                            precipitationMm = rSum
+                            precipitationMm = rSum,
+                            humidityMeanPercent = humMean
                         )
                     )
                 }
@@ -220,18 +237,22 @@ class WeatherRepository(
         }
 
         fun encodeReportJson(report: WeatherReport): String {
-            val dailyArr = JSONArray()
-            report.dailyForecast.forEach { d ->
-                dailyArr.put(
-                    JSONObject().apply {
-                        put("dateIso", d.dateIso)
-                        put("code", d.weatherCode)
-                        put("minC", d.tempMinC)
-                        put("maxC", d.tempMaxC)
-                        put("rainProb", d.rainProbPercent)
-                        put("precipMm", d.precipitationMm)
-                    }
-                )
+            fun encodeDays(days: List<DailyWeatherDay>): JSONArray = JSONArray().apply {
+                days.forEach { d ->
+                    put(
+                        JSONObject().apply {
+                            put("dateIso", d.dateIso)
+                            put("code", d.weatherCode)
+                            put("minC", d.tempMinC)
+                            put("maxC", d.tempMaxC)
+                            put("rainProb", d.rainProbPercent)
+                            put("precipMm", d.precipitationMm)
+                            if (d.humidityMeanPercent != null) {
+                                put("humidityMean", d.humidityMeanPercent)
+                            }
+                        }
+                    )
+                }
             }
             return JSONObject().apply {
                 put("locationLabel", report.locationLabel)
@@ -247,7 +268,10 @@ class WeatherRepository(
                 put("risk", report.riskLevel.name)
                 put("sprayOk", report.spraySuitable)
                 put("fetchedAt", report.fetchedAtEpochMs)
-                put("daily", dailyArr)
+                put("daily", encodeDays(report.dailyForecast))
+                if (report.weatherWindow.isNotEmpty()) {
+                    put("window", encodeDays(report.weatherWindow))
+                }
             }.toString()
         }
 
@@ -258,11 +282,13 @@ class WeatherRepository(
                 val riskName = obj.optString("risk", WeatherRiskLevel.LOW.name)
                 val risk = WeatherRiskLevel.entries.firstOrNull { it.name == riskName }
                     ?: WeatherRiskLevel.LOW
-                val dailyArr = obj.optJSONArray("daily")
-                val daily = buildList {
-                    if (dailyArr != null) {
-                        for (i in 0 until dailyArr.length()) {
-                            val d = dailyArr.optJSONObject(i) ?: continue
+                fun decodeDays(arr: JSONArray?): List<DailyWeatherDay> = buildList {
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val d = arr.optJSONObject(i) ?: continue
+                            val hMean = if (d.has("humidityMean") && !d.isNull("humidityMean")) {
+                                d.optInt("humidityMean", -1).takeIf { it in 0..100 }
+                            } else null
                             add(
                                 DailyWeatherDay(
                                     dateIso = d.optString("dateIso", ""),
@@ -270,12 +296,15 @@ class WeatherRepository(
                                     tempMinC = d.optDouble("minC", 22.0),
                                     tempMaxC = d.optDouble("maxC", 30.0),
                                     rainProbPercent = d.optInt("rainProb", 0),
-                                    precipitationMm = d.optDouble("precipMm", 0.0)
+                                    precipitationMm = d.optDouble("precipMm", 0.0),
+                                    humidityMeanPercent = hMean
                                 )
                             )
                         }
                     }
                 }
+                val daily = decodeDays(obj.optJSONArray("daily"))
+                val window = decodeDays(obj.optJSONArray("window")).ifEmpty { daily }
                 WeatherReport(
                     locationLabel = obj.optString("locationLabel", ""),
                     latitude = obj.optDouble("lat", DEFAULT_LAT),
@@ -291,7 +320,8 @@ class WeatherRepository(
                     spraySuitable = obj.optBoolean("sprayOk", true),
                     fetchedAtEpochMs = obj.optLong("fetchedAt", 0L),
                     fromCache = asCache,
-                    dailyForecast = daily
+                    dailyForecast = daily,
+                    weatherWindow = window
                 )
             } catch (_: Exception) {
                 null

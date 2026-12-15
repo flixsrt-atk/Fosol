@@ -135,7 +135,8 @@ fun HomeScreen(
     weatherError: String? = null,
     onRefreshWeather: () -> Unit = {},
     activePlans: List<TreatmentPlan> = emptyList(),
-    onOpenPlanScan: (String) -> Unit = {}
+    onOpenPlanScan: (String) -> Unit = {},
+    newUiEnabled: Boolean = RemoteConfigRepository.shared().snapshot.value.newUiEnabled
 ) {
     val farms = (farmsState as? UiState.Success)?.data.orEmpty()
     val scans = (scansState as? UiState.Success)?.data.orEmpty()
@@ -194,30 +195,32 @@ fun HomeScreen(
                 }
             }
 
-            // 2. "Today" Card (Standard Elevated Tonal Surface — no border)
-            item {
-                HomeTodayCard(
-                    dueTodayCount = dueTodayCount,
-                    activeTreatmentsCount = activeTreatmentsCount,
-                    openPlans = openPlans,
-                    hasFarms = farms.isNotEmpty(),
-                    hasScans = scans.isNotEmpty(),
-                    weatherAlertsEnabled = weatherAlertsEnabled,
-                    weatherReport = weatherReport,
-                    isWeatherLoading = isWeatherLoading,
-                    strings = strings,
-                    language = language,
-                    onReviewReminders = onOpenReminderHub,
-                    onOpenPlanScan = onOpenPlanScan,
-                    onAddFarm = onOpenFarms,
-                    onStartScan = { onStartScan(CropType.AUTO) },
-                    onWeatherRiskClick = {
-                        showWeatherReadinessDialog = true
-                        if (weatherAlertsEnabled && weatherReport == null && !isWeatherLoading && isOnline) {
-                            onRefreshWeather()
+            // 2. "Today" Card (gated by Remote Config new_ui_enabled kill switch)
+            if (newUiEnabled) {
+                item {
+                    HomeTodayCard(
+                        dueTodayCount = dueTodayCount,
+                        activeTreatmentsCount = activeTreatmentsCount,
+                        openPlans = openPlans,
+                        hasFarms = farms.isNotEmpty(),
+                        hasScans = scans.isNotEmpty(),
+                        weatherAlertsEnabled = weatherAlertsEnabled,
+                        weatherReport = weatherReport,
+                        isWeatherLoading = isWeatherLoading,
+                        strings = strings,
+                        language = language,
+                        onReviewReminders = onOpenReminderHub,
+                        onOpenPlanScan = onOpenPlanScan,
+                        onAddFarm = onOpenFarms,
+                        onStartScan = { onStartScan(CropType.AUTO) },
+                        onWeatherRiskClick = {
+                            showWeatherReadinessDialog = true
+                            if (weatherAlertsEnabled && weatherReport == null && !isWeatherLoading && isOnline) {
+                                onRefreshWeather()
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
 
             // 3. Large Scan Hero Card (Hero Surface — houses the single filled primary CTA on Home)

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>সুস্থ ফসল (Shustho Foshool) — Privacy Policy</title>
+  <style>
+    :root {
+      --bg: #f6f8f5;
+      --surface: #ffffff;
+      --surface-alt: #eef3ec;
+      --primary: #1f6b3b;
+      --text: #1b241d;
+      --muted: #526055;
+      --border: #d7e1d5;
+      --radius: 16px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101611;
+        --surface: #18211a;
+        --surface-alt: #202c22;
+        --primary: #6dd58c;
+        --text: #e6efe7;
+        --muted: #b0beb2;
+        --border: #2e3b30;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Bengali", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .container { max-width: 920px; margin: 0 auto; padding: 28px 18px 64px; }
+    header, .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      margin-bottom: 18px;
+    }
+    h1, h2 { color: var(--primary); margin-top: 0; }
+    ul { padding-left: 20px; }
+    a { color: var(--primary); }
+    footer { text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>সুস্থ ফসল &middot; Privacy Policy (গোপনীয়তা নীতি)</h1>
+      <p>Effective Date: 2026-12-15 &middot; Contact: <a href="mailto:dev@healthycropping.app">dev@healthycropping.app</a></p>
+      <p><a href="./account-deletion.html">Account &amp; Data Deletion Instructions (অ্যাকাউন্ট মুছে ফেলার নির্দেশিকা)</a></p>
+    </header>
+
+    <section class="card" lang="bn">
+      <h2>গোপনীয়তা নীতি (বাংলা)</h2>
+      <ul>
+        <li><strong>অ্যাকাউন্ট তথ্য:</strong> শুধুমাত্র Google Sign-In দিয়ে ব্যক্তিগত অ্যাকাউন্ট যাচাই এবং আপনার স্ক্যান, খামার, রিমাইন্ডার ও চিকিৎসা পরিকল্পনা নিরাপদে সিঙ্ক করতে নাম, ইমেইল ও ইউজার আইডি ব্যবহৃত হয়।</li>
+        <li><strong>ফসলের ছবি ও ক্যামেরা:</strong> ছবি তোলা বা গ্যালারি থেকে বাছাই (Android Photo Picker — কোনো বিস্তৃত স্টোরেজ পারমিশন ছাড়া) করা ফসলের ছবি অনলাইন রোগ শনাক্তকরণের জন্য Firebase AI Logic (Google Gemini)-এ পাঠানো হয় এবং আপনার ব্যক্তিগত অ্যাকাউন্টের অধীনে এনক্রিপ্টেড ট্রানজিটে সংরক্ষিত থাকে।</li>
+        <li><strong>অবস্থান (Location):</strong> নিকটস্থ কৃষি অফিস/উপকরণ দোকান খুঁজতে (OpenStreetMap) এবং আবহাওয়া ঝুঁকির সতর্কবার্তা পেতে (Open-Meteo.com) স্থূল অবস্থান ব্যবহৃত হয়।</li>
+        <li><strong>নিরাপত্তা ও বিজ্ঞাপন-মুক্ত সেবা:</strong> সুস্থ ফসল কোনো তৃতীয় পক্ষের কাছে ব্যক্তিগত ডেটা বিক্রি বা বিজ্ঞাপনের জন্য শেয়ার করে না।</li>
+        <li><strong>ডেটা অপসারণ:</strong> অ্যাপের &ldquo;অ্যাকাউন্ট ও ডেটা&rdquo; মেনু বা <a href="./account-deletion.html">অ্যাকাউন্ট ডিলিশন পেজ</a> থেকে যেকোনো সময় সব ক্লাউড ও ডিভাইস ডেটা স্থায়ীভাবে মুছে ফেলা যায়।</li>
+      </ul>
+    </section>
+
+    <section class="card" lang="en">
+      <h2>Privacy Policy (English)</h2>
+      <ul>
+        <li><strong>Account &amp; Sync:</strong> Google Sign-In (name, email, Firebase UID) authenticates your session and isolates your private scans, farms, treatment plans, and care reminders in Cloud Firestore under strict owner-only security rules.</li>
+        <li><strong>Photos &amp; Camera:</strong> Camera access and zero-permission Android Photo Picker uploads are used strictly to diagnose crop health (on-device LiteRT offline triage and online Firebase AI Logic Gemini analysis with App Check protection).</li>
+        <li><strong>Coarse Location:</strong> Used only when permitted to show nearby agricultural offices/dealers (OpenStreetMap Overpass &amp; tile servers) and farm weather spray risk (Open-Meteo.com). Coordinates are coarsened before saving.</li>
+        <li><strong>Analytics &amp; Stability:</strong> Firebase Crashlytics and PII-free Firebase Analytics telemetry are used strictly for crash recovery and diagnostic reliability. No personal data is sold or used for advertising.</li>
+        <li><strong>Permissions Rationale:</strong> Camera (crop leaf photos), Fine/Coarse Location (nearby DAE offices &amp; local weather), Notifications &amp; Exact Alarms (timely spray/follow-up reminders).</li>
+        <li><strong>User Rights &amp; Deletion:</strong> Delete your account and all cloud + local data anytime in-app (&ldquo;Account &amp; data&rdquo;) or via <a href="./account-deletion.html">our Account Deletion page</a>.</li>
+      </ul>
+    </section>
+
+    <footer>
+      সুস্থ ফসল &middot; HealthyCropping &middot; <a href="mailto:dev@healthycropping.app">dev@healthycropping.app</a>
+    </footer>
+  </main>
+</body>
+</html>

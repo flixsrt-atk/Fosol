@@ -172,4 +172,40 @@ object DiseaseKnowledgeCatalog {
             "- [${e.id}] ${e.titleEn} / ${e.titleBn} (${e.scientificName}, ${e.severity.wireName}): Symptoms: ${e.symptomsEn} | Cultural/IPM control: ${e.controlEn}"
         }
     }
+
+    fun isDiseaseListedForCrop(
+        context: Context?,
+        cropType: CropType,
+        diseaseName: String,
+        scientificName: String = "",
+        healthStatus: HealthStatus = HealthStatus.MILD
+    ): Boolean {
+        if (healthStatus == HealthStatus.HEALTHY) return true
+        val entries = loadEntries(context)
+        val cropEntries = entries.filter { it.cropType == cropType }
+        if (cropEntries.isEmpty()) return true
+
+        val cleanDisease = diseaseName.trim().lowercase()
+        val cleanScientific = scientificName.trim().lowercase()
+        if (cleanDisease.isEmpty() && cleanScientific.isEmpty()) return false
+
+        return cropEntries.any { entry ->
+            val enTitle = entry.titleEn.trim().lowercase()
+            val bnTitle = entry.titleBn.trim().lowercase()
+            val sci = entry.scientificName.trim().lowercase()
+
+            val titleMatch = cleanDisease.isNotEmpty() && (
+                (enTitle.isNotEmpty() && (cleanDisease == enTitle || cleanDisease.contains(enTitle) || enTitle.contains(cleanDisease))) ||
+                    (bnTitle.isNotEmpty() && (cleanDisease == bnTitle || cleanDisease.contains(bnTitle) || bnTitle.contains(cleanDisease)))
+                )
+            val sciMatch = cleanScientific.isNotEmpty() && sci.isNotEmpty() && (
+                cleanScientific == sci || cleanScientific.contains(sci) || sci.contains(cleanScientific)
+                )
+            val keywordMatch = cleanDisease.isNotEmpty() && entry.keywords.any { kw ->
+                val cleanKw = kw.trim().lowercase()
+                cleanKw.length >= 4 && cleanDisease.contains(cleanKw)
+            }
+            titleMatch || sciMatch || keywordMatch
+        }
+    }
 }

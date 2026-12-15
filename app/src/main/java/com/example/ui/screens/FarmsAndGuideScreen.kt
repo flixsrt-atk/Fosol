@@ -891,7 +891,7 @@ private fun FarmsHeaderActionRow(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            if (farmsState is UiState.Success) {
+            if (farmsState is UiState.Success && farmsState.data.isNotEmpty()) {
                 Text(
                     text = localizeDigits(
                         String.format(strings.farmCountFmt, farmsState.data.size),

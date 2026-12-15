@@ -72,7 +72,10 @@ data class OfflinePreliminaryReport(
     val looksHealthy: Boolean = false,
     val primaryDiagnosis: OfflineDiagnosisResult? = null,
     val sharpnessScore: Double = 1.0,
-    val isBlurry: Boolean = false
+    val isBlurry: Boolean = false,
+    val usedMlClassifier: Boolean = false,
+    val mlTopPredictions: List<LiteRtPrediction> = emptyList(),
+    val qualityResult: QualityResult? = null
 ) {
     val lowLightWarning: Boolean
         get() = avgBrightnessPct < 24
@@ -85,11 +88,19 @@ data class OfflinePreliminaryReport(
 
     val needsQuestionnaire: Boolean
         get() = isLowConfidence
+
+    val requiresRetake: Boolean
+        get() = isBlurry || qualityResult?.status == ImageQualityStatus.POOR
 }
 
 class OfflineCropAnalyzer(
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val liteRtClassifier: LiteRtCropClassifier? = context?.let { LiteRtCropClassifier(it) }
 ) {
+
+    fun close() {
+        liteRtClassifier?.close()
+    }
 
     suspend fun analyze(
         bitmap: Bitmap,
@@ -98,7 +109,8 @@ class OfflineCropAnalyzer(
         farmerNotes: String? = null,
         selectedProfile: VisualSymptomProfile? = null,
         symptomAnswers: OfflineSymptomAnswers = OfflineSymptomAnswers(),
-        blurMin: Double = 0.25
+        blurMin: Double = 0.25,
+        qualityConfig: ImageQualityConfig = ImageQualityConfig()
     ): OfflinePreliminaryReport = withContext(Dispatchers.Default) {
         val width = bitmap.width.coerceAtLeast(1)
         val height = bitmap.height.coerceAtLeast(1)
@@ -221,7 +233,19 @@ class OfflineCropAnalyzer(
             null
         }
 
-        val ranked = rankSingleTopDiagnosis(
+        val mlOutput = runCatching {
+            liteRtClassifier?.classify(bitmap = bitmap, cropFilter = cropType)
+        }.getOrNull()
+
+        val mlBundle = mlOutput?.let { output ->
+            buildMlDiagnosisBundle(
+                output = output,
+                requestedCrop = cropType,
+                looksHealthyHeuristic = looksHealthy
+            )
+        }
+
+        val ranked = mlBundle ?: rankSingleTopDiagnosis(
             cropType = cropType,
             cropVariety = cleanVariety,
             farmerNotes = cleanNotes,
@@ -238,7 +262,20 @@ class OfflineCropAnalyzer(
             hasExplicitProfileSelection = selectedProfile != null
         )
 
+        val resolvedDetectedSuggestion = if (cropType == CropType.AUTO && mlOutput != null) {
+            mlOutput.top3.firstOrNull { it.meta.cropType != CropType.AUTO }?.meta?.cropType
+                ?: detectedSuggestion
+        } else {
+            detectedSuggestion
+        }
+
         val sharpness = computeSharpnessScore(bitmap)
+        val qualityResult = ImageQualityAnalyzer.analyzeBitmap(
+            bitmap = bitmap,
+            config = qualityConfig
+        )
+        val blurryOrPoor = sharpness < blurMin.coerceIn(0.05, 0.95) ||
+            ImageQualityHint.TOO_BLURRY in qualityResult.hints
         OfflinePreliminaryReport(
             cropType = cropType,
             cropVariety = cleanVariety,
@@ -251,15 +288,86 @@ class OfflineCropAnalyzer(
             leafCurlScorePct = leafCurlScorePct,
             wiltingRiskPct = wiltingRiskPct,
             confidencePercent = ranked.confidencePercent,
-            detectedCategorySuggestion = detectedSuggestion,
+            detectedCategorySuggestion = resolvedDetectedSuggestion,
             symptomAnswers = symptomAnswers,
             inferredProfile = inferred,
             activeProfile = active,
             matchedGuides = ranked.singlePrimaryGuideList,
-            looksHealthy = looksHealthy,
+            looksHealthy = if (mlOutput != null) {
+                mlOutput.top3.firstOrNull()?.meta?.healthStatus == HealthStatus.HEALTHY
+            } else {
+                looksHealthy
+            },
             primaryDiagnosis = ranked.diagnosisResult,
             sharpnessScore = sharpness,
-            isBlurry = sharpness < blurMin.coerceIn(0.05, 0.95)
+            isBlurry = blurryOrPoor,
+            usedMlClassifier = mlBundle != null,
+            mlTopPredictions = mlOutput?.top3.orEmpty(),
+            qualityResult = qualityResult
+        )
+    }
+
+    private fun buildMlDiagnosisBundle(
+        output: LiteRtClassificationOutput,
+        requestedCrop: CropType,
+        looksHealthyHeuristic: Boolean
+    ): RankedDiagnosisBundle? {
+        val top = output.top3.firstOrNull() ?: return null
+        val catalogById = DiseaseKnowledgeCatalog.loadEntries(context).associateBy { it.id }
+        val guide = catalogById[top.meta.guideId]
+        val resolvedCrop = if (requestedCrop != CropType.AUTO) {
+            requestedCrop
+        } else {
+            top.meta.cropType.takeIf { it != CropType.AUTO } ?: CropType.RICE
+        }
+        val alternatives = output.top3.drop(1)
+        val isHealthy = top.meta.healthStatus == HealthStatus.HEALTHY ||
+            (looksHealthyHeuristic && top.confidencePercent < 40)
+
+        val diagnosis = if (isHealthy) {
+            OfflineDiagnosisResult(
+                detectedCrop = resolvedCrop,
+                diseaseNameBn = top.meta.labelBn,
+                diseaseNameEn = top.meta.labelEn,
+                scientificName = "",
+                confidencePercent = top.confidencePercent,
+                healthStatus = HealthStatus.HEALTHY,
+                possibleCauseBn = "অফলাইন মডেলের বিশ্লেষণে পাতা সুস্থ দেখাচ্ছে।",
+                possibleCauseEn = "On-device model indicates healthy foliage.",
+                symptomsBn = guide?.symptomsBn.orEmpty(),
+                symptomsEn = guide?.symptomsEn.orEmpty(),
+                immediateActionsBn = guide?.immediateActionsBn.orEmpty(),
+                immediateActionsEn = guide?.immediateActionsEn.orEmpty(),
+                preventionTipsBn = guide?.resolvedPrevention(AppLanguage.BANGLA).orEmpty(),
+                preventionTipsEn = guide?.resolvedPrevention(AppLanguage.ENGLISH).orEmpty(),
+                alternativeDiseasesBn = alternatives.map { "${it.meta.labelBn} (${it.confidencePercent}%)" },
+                alternativeDiseasesEn = alternatives.map { "${it.meta.labelEn} (${it.confidencePercent}%)" }
+            )
+        } else {
+            OfflineDiagnosisResult(
+                detectedCrop = resolvedCrop,
+                diseaseNameBn = guide?.titleBn ?: top.meta.labelBn,
+                diseaseNameEn = guide?.titleEn ?: top.meta.labelEn,
+                scientificName = guide?.scientificName ?: top.meta.scientificName,
+                confidencePercent = top.confidencePercent,
+                healthStatus = guide?.severity ?: top.meta.healthStatus,
+                possibleCauseBn = guide?.resolvedPossibleCause(AppLanguage.BANGLA).orEmpty(),
+                possibleCauseEn = guide?.resolvedPossibleCause(AppLanguage.ENGLISH).orEmpty(),
+                symptomsBn = guide?.symptomsBn.orEmpty(),
+                symptomsEn = guide?.symptomsEn.orEmpty(),
+                immediateActionsBn = guide?.immediateActionsBn?.ifEmpty { listOf(guide.controlBn) }.orEmpty(),
+                immediateActionsEn = guide?.immediateActionsEn?.ifEmpty { listOf(guide.controlEn) }.orEmpty(),
+                preventionTipsBn = guide?.resolvedPrevention(AppLanguage.BANGLA).orEmpty(),
+                preventionTipsEn = guide?.resolvedPrevention(AppLanguage.ENGLISH).orEmpty(),
+                alternativeDiseasesBn = alternatives.map { "${it.meta.labelBn} (${it.confidencePercent}%)" },
+                alternativeDiseasesEn = alternatives.map { "${it.meta.labelEn} (${it.confidencePercent}%)" }
+            )
+        }
+
+        return RankedDiagnosisBundle(
+            singlePrimaryGuideList = listOfNotNull(guide),
+            confidencePercent = top.confidencePercent,
+            diagnosisResult = diagnosis
         )
     }
 
@@ -644,6 +752,51 @@ class OfflineCropAnalyzer(
             if (edgeCount == 0) return 0.0
             val meanEdge = edgeSum / edgeCount
             return (meanEdge / 0.14).coerceIn(0.0, 1.0)
+        }
+
+        /**
+         * Pure-Kotlin ARGB -> HSV converter returning [hue (0..360), saturation (0..1), value (0..1)]
+         * so image quality and plant-ratio algorithms run identically on Android and pure JVM tests.
+         */
+        fun rgbToHsv(argb: Int, outHsv: FloatArray = FloatArray(3)): FloatArray {
+            val r = ((argb ushr 16) and 0xFF) / 255f
+            val g = ((argb ushr 8) and 0xFF) / 255f
+            val b = (argb and 0xFF) / 255f
+
+            val maxC = maxOf(r, g, b)
+            val minC = minOf(r, g, b)
+            val delta = maxC - minC
+
+            var hue = 0f
+            if (delta > 1e-6f) {
+                hue = when (maxC) {
+                    r -> ((g - b) / delta) % 6f
+                    g -> ((b - r) / delta) + 2f
+                    else -> ((r - g) / delta) + 4f
+                } * 60f
+                if (hue < 0f) hue += 360f
+            }
+
+            val sat = if (maxC <= 1e-6f) 0f else delta / maxC
+            outHsv[0] = hue
+            outHsv[1] = sat
+            outHsv[2] = maxC
+            return outHsv
+        }
+
+        /**
+         * Shared OfflineCropAnalyzer HSV classification for plant foliage, chlorosis,
+         * brown lesions, wilting olive tones, and floral hues (excluding bright glare/walls).
+         */
+        fun isPlantColoredHsv(hue: Float, sat: Float, value: Float): Boolean {
+            val isBrightGlare = sat < 0.12f && value > 0.88f
+            if (isBrightGlare) return false
+            val isGreen = hue in 68f..168f && sat >= 0.16f && value >= 0.18f
+            val isYellowChlorosis = hue in 28f..68f && sat >= 0.22f && value >= 0.24f
+            val isBrownLesion = hue in 4f..36f && sat >= 0.22f && value in 0.14f..0.64f
+            val isWiltingOlive = hue in 45f..115f && sat in 0.12f..0.28f && value in 0.20f..0.48f
+            val isFloralHue = (hue >= 285f || hue <= 18f) && sat >= 0.42f && value >= 0.35f
+            return isGreen || isYellowChlorosis || isBrownLesion || isWiltingOlive || isFloralHue
         }
     }
 }

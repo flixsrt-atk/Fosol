@@ -252,7 +252,7 @@ class OnlineFeaturesRecoveryTest {
     }
 
     @Test
-    fun `tile url candidates include https mirrors and overpass endpoints include 3rd mirror`() {
+    fun `tile url candidates include working mirrors reject x-blocked responses and sanitize osm contact`() {
         val candidates = buildTileUrlCandidates(
             primaryTemplate = "http://insecure.example.org/{z}/{x}/{y}.png",
             z = 12,
@@ -261,8 +261,44 @@ class OnlineFeaturesRecoveryTest {
         )
         assertTrue(candidates.all { it.startsWith("https://") })
         assertTrue(candidates.any { it.contains("tile.openstreetmap.org/12/3072/1764.png") })
+        assertTrue(candidates.any { it.contains("a.tile.openstreetmap.fr/osmfr/12/3072/1764.png") })
+        assertTrue(candidates.any { it.contains("a.tile.openstreetmap.fr/hot/12/3072/1764.png") })
         assertTrue(candidates.any { it.contains("basemaps.cartocdn.com") })
-        assertTrue(candidates.any { it.contains("tile.openstreetmap.fr") })
+
+        // OSM returns HTTP 200 with X-Blocked header + block-banner PNG; must be rejected so fallback mirrors run
+        assertFalse(
+            com.example.ui.components.isUsableTileResponse(
+                statusCode = 200,
+                xBlockedHeader = "Access denied. See https://operations.osmfoundation.org/policies/tiles/",
+                contentType = "image/png",
+                byteCount = 6725
+            )
+        )
+        assertFalse(
+            com.example.ui.components.isUsableTileResponse(
+                statusCode = 200,
+                xBlockedHeader = null,
+                contentType = "text/html",
+                byteCount = 512
+            )
+        )
+        assertTrue(
+            com.example.ui.components.isUsableTileResponse(
+                statusCode = 200,
+                xBlockedHeader = null,
+                contentType = "image/png",
+                byteCount = 24064
+            )
+        )
+
+        assertFalse(
+            com.example.data.location.OsmHttpClientProvider.buildUserAgent()
+                .contains("example.org", ignoreCase = true)
+        )
+        assertEquals(
+            "dev@healthycropping.app",
+            com.example.data.location.OsmHttpClientProvider.sanitizeOsmContact("contact@example.org")
+        )
 
         assertTrue(
             RemoteConfigRepository.DEFAULT_OVERPASS_ENDPOINTS.any {

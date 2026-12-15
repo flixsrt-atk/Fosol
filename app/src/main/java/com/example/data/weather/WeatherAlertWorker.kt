@@ -105,18 +105,23 @@ class WeatherAlertWorker(
                 val label = farm.location.ifBlank { coords.locationLabel ?: farm.name }
 
                 val fetched = weatherProvider.fetchForecast(lat, lon, label).getOrNull() ?: return@forEach
-                val recentSevere = scans.count {
-                    it.farmId == farm.id && it.statusEnum() == HealthStatus.SEVERE
-                }
+                val farmScans = scans.filter { it.farmId == farm.id }
+                val recentSevere = farmScans.count { it.statusEnum() == HealthStatus.SEVERE }
                 val openPlans = plans.count {
                     it.farmId == farm.id && it.statusEnum() != TreatmentPlanStatus.COMPLETED
                 }
-                val (riskLevel, spraySuitable) = WeatherRiskScorer.scoreFarmRisk(
+                val assessment = WeatherRiskScorer.scoreFarmRiskDetailed(
+                    context = appCtx,
                     report = fetched,
                     farm = farm,
                     recentSevereCount = recentSevere,
-                    openPlansCount = openPlans
+                    openPlansCount = openPlans,
+                    activeDiseaseHints = farmScans.take(5).mapNotNull {
+                        it.diseaseName.takeIf { d -> d.isNotBlank() }
+                    }
                 )
+                val riskLevel = assessment.riskLevel
+                val spraySuitable = assessment.spraySuitable
                 val scoredReport = fetched.copy(
                     riskLevel = riskLevel,
                     spraySuitable = spraySuitable

@@ -365,7 +365,9 @@ data class ScanRecord(
     val feedbackAt: Timestamp? = null,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null,
-    val thumbBase64: String? = null
+    val thumbBase64: String? = null,
+    val photoHash: String? = null,
+    val qualityStatus: String? = null
 ) {
     fun cropEnum(): CropType = CropType.fromWire(cropType)
     fun statusEnum(): HealthStatus = HealthStatus.fromWire(healthStatus)
@@ -421,6 +423,8 @@ data class ScanRecord(
                 .takeIf { it.isNotEmpty() },
             "feedbackHelpful" to feedbackHelpful,
             "feedbackReason" to feedbackReasonEnum()?.wireName,
+            "photoHash" to photoHash?.trim()?.takeIf { it.length == 16 },
+            "qualityStatus" to qualityStatus?.trim()?.takeIf { it in VALID_QUALITY_STATUSES },
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -441,6 +445,7 @@ data class ScanRecord(
 
     private companion object {
         val VALID_DOC_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
+        val VALID_QUALITY_STATUSES = setOf("OK", "FAIR", "POOR")
     }
 }
 
@@ -463,7 +468,8 @@ data class CropDiagnosisResult(
     val imageIssue: ImageIssue = ImageIssue.NONE,
     val trustLevel: TrustLevel = TrustLevel.MEDIUM,
     val candidateDiseases: List<CandidateDisease> = emptyList(),
-    val recommendedProducts: List<RecommendedProduct> = emptyList()
+    val recommendedProducts: List<RecommendedProduct> = emptyList(),
+    val qualityResult: com.example.data.offline.QualityResult? = null
 )
 
 data class BeforeAfterComparisonResult(

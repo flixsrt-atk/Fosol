@@ -2,9 +2,11 @@ package com.example.data.offline
 
 import com.example.data.model.FarmRecord
 import com.example.data.model.HealthStatus
+import com.example.data.model.ImageIssue
 import com.example.data.model.ScanRecord
 import com.example.data.model.TreatmentPlan
 import com.example.data.model.TreatmentPlanStatus
+import kotlin.math.abs
 import kotlin.math.ceil
 
 enum class RecoveryTrend {
@@ -17,7 +19,10 @@ enum class RecoveryTrend {
 data class RecoveryTimelineNode(
     val scan: ScanRecord,
     val trendVsPrevious: RecoveryTrend,
-    val deltaRecoveryPct: Int?
+    val deltaRecoveryPct: Int?,
+    val smoothedRecoveryPct: Int? = scan.recoveryProbability?.toInt(),
+    val smoothedDeltaRecoveryPct: Int? = deltaRecoveryPct,
+    val showTrendArrow: Boolean = false
 )
 
 data class PreHarvestConflict(
@@ -27,6 +32,23 @@ data class PreHarvestConflict(
 )
 
 object RecoveryTimelineAnalyzer {
+
+    private const val MIN_ARROW_SMOOTHED_DELTA = 10
+
+    fun medianOfLastThree(values: List<Int>): Int? {
+        if (values.isEmpty()) return null
+        val window = values.takeLast(3).sorted()
+        return when (window.size) {
+            1 -> window[0]
+            2 -> (window[0] + window[1]) / 2
+            else -> window[1]
+        }
+    }
+
+    fun isPhotoQualityOk(scan: ScanRecord): Boolean {
+        if (scan.imageIssueEnum() != ImageIssue.NONE) return false
+        return scan.qualityStatus?.trim()?.equals(ImageQualityStatus.OK.name, ignoreCase = true) == true
+    }
 
     fun buildTimelineChain(
         anchorScan: ScanRecord,
@@ -61,23 +83,52 @@ object RecoveryTimelineAnalyzer {
         }
         walk(root)
 
+        val recoveryHistory = mutableListOf<Int>()
+        var previousSmoothed: Int? = null
+
         return chain.mapIndexed { idx, scan ->
+            val rawCurrPct = scan.recoveryProbability?.toInt()?.coerceIn(0, 100)
+            if (rawCurrPct != null) {
+                recoveryHistory.add(rawCurrPct)
+            }
+            val smoothedCurrPct = if (rawCurrPct != null) medianOfLastThree(recoveryHistory) else null
+
             if (idx == 0) {
+                if (smoothedCurrPct != null) {
+                    previousSmoothed = smoothedCurrPct
+                }
                 RecoveryTimelineNode(
                     scan = scan,
                     trendVsPrevious = RecoveryTrend.BASELINE,
-                    deltaRecoveryPct = null
+                    deltaRecoveryPct = null,
+                    smoothedRecoveryPct = smoothedCurrPct,
+                    smoothedDeltaRecoveryPct = null,
+                    showTrendArrow = false
                 )
             } else {
                 val prev = chain[idx - 1]
-                val currPct = scan.recoveryProbability?.toInt()
-                val prevPct = prev.recoveryProbability?.toInt()
-                val delta = if (currPct != null && prevPct != null) currPct - prevPct else null
-                val trend = classifyTrend(prev, scan, delta)
+                val prevPct = prev.recoveryProbability?.toInt()?.coerceIn(0, 100)
+                val rawDelta = if (rawCurrPct != null && prevPct != null) rawCurrPct - prevPct else null
+                val smoothedDelta = if (smoothedCurrPct != null && previousSmoothed != null) {
+                    smoothedCurrPct - previousSmoothed!!
+                } else {
+                    null
+                }
+                val trend = classifyTrend(prev, scan, rawDelta)
+                val bothQualityOk = isPhotoQualityOk(prev) && isPhotoQualityOk(scan)
+                val showArrow = bothQualityOk &&
+                    smoothedDelta != null &&
+                    abs(smoothedDelta) >= MIN_ARROW_SMOOTHED_DELTA
+                if (smoothedCurrPct != null) {
+                    previousSmoothed = smoothedCurrPct
+                }
                 RecoveryTimelineNode(
                     scan = scan,
                     trendVsPrevious = trend,
-                    deltaRecoveryPct = delta
+                    deltaRecoveryPct = rawDelta,
+                    smoothedRecoveryPct = smoothedCurrPct,
+                    smoothedDeltaRecoveryPct = smoothedDelta,
+                    showTrendArrow = showArrow
                 )
             }
         }

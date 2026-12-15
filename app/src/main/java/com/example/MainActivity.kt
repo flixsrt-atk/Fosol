@@ -1,8 +1,10 @@
 package com.example
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -77,7 +80,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -104,9 +110,14 @@ import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CareReminder
 import com.example.data.model.CropType
 import com.example.data.model.ScanRecord
+import com.example.data.offline.ClassifierEvalReport
 import com.example.data.offline.NetworkMonitor
+import com.example.data.offline.OfflineClassifierEvalHarness
 import com.example.data.offline.OfflineCropAnalyzer
 import com.example.data.offline.PendingScanQueue
+import com.example.data.play.AppUpdatePromptAction
+import com.example.data.play.AppUpdateSnapshot
+import com.example.data.play.InAppUpdateCoordinator
 import com.example.data.repository.AppThemePreference
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
@@ -246,6 +257,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HealthyCroppingRoot(
     auth: FirebaseAuth = Firebase.auth,
@@ -296,48 +308,54 @@ fun HealthyCroppingRoot(
     )
 
     HealthyCroppingTheme(themePreference = effectiveThemePref) {
-        if (user == null) {
-            AuthScreen(
-                language = language,
-                strings = strings,
-                onLanguageChange = { newLang ->
-                    scope.launch { languageRepo.setLanguage(newLang) }
-                },
-                onAuthSuccess = {}
-            )
-        } else {
-            val uid = user.uid
-            key(uid) {
-                AuthenticatedShell(
-                    userId = uid,
-                    userName = user.displayName,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { testTagsAsResourceId = true }
+        ) {
+            if (user == null) {
+                AuthScreen(
                     language = language,
                     strings = strings,
-                    languageRepo = languageRepo,
-                    pendingOpenHistory = pendingOpenHistory,
-                    pendingOpenScanId = pendingOpenScanId,
-                    pendingFollowUpScanId = pendingFollowUpScanId,
-                    onConsumeNotificationOpen = onConsumeNotificationOpen,
-                    onConsumeFollowUpOpen = onConsumeFollowUpOpen,
                     onLanguageChange = { newLang ->
                         scope.launch { languageRepo.setLanguage(newLang) }
                     },
-                    onOpenThemePicker = { showThemePicker = true },
-                    onSignOut = {
-                        signOutUser(credentialManager = credentialManager, scope = scope)
-                    }
+                    onAuthSuccess = {}
                 )
-            }
+            } else {
+                val uid = user.uid
+                key(uid) {
+                    AuthenticatedShell(
+                        userId = uid,
+                        userName = user.displayName,
+                        language = language,
+                        strings = strings,
+                        languageRepo = languageRepo,
+                        pendingOpenHistory = pendingOpenHistory,
+                        pendingOpenScanId = pendingOpenScanId,
+                        pendingFollowUpScanId = pendingFollowUpScanId,
+                        onConsumeNotificationOpen = onConsumeNotificationOpen,
+                        onConsumeFollowUpOpen = onConsumeFollowUpOpen,
+                        onLanguageChange = { newLang ->
+                            scope.launch { languageRepo.setLanguage(newLang) }
+                        },
+                        onOpenThemePicker = { showThemePicker = true },
+                        onSignOut = {
+                            signOutUser(credentialManager = credentialManager, scope = scope)
+                        }
+                    )
+                }
 
-            if (showThemePicker) {
-                ThemePickerDialog(
-                    currentPreference = themePreference,
-                    strings = strings,
-                    onSelectPreference = { newPref ->
-                        scope.launch { languageRepo.setThemePreference(newPref) }
-                    },
-                    onDismiss = { showThemePicker = false }
-                )
+                if (showThemePicker) {
+                    ThemePickerDialog(
+                        currentPreference = themePreference,
+                        strings = strings,
+                        onSelectPreference = { newPref ->
+                            scope.launch { languageRepo.setThemePreference(newPref) }
+                        },
+                        onDismiss = { showThemePicker = false }
+                    )
+                }
             }
         }
     }
@@ -483,6 +501,27 @@ private fun AuthenticatedShell(
     val activePlansByScanId by viewModel.activePlansByScanId.collectAsStateWithLifecycle()
     val farmWeatherCacheByFarmId by viewModel.farmWeatherCacheByFarmId.collectAsStateWithLifecycle()
     val localUnitSettings by viewModel.localUnitSettings.collectAsStateWithLifecycle()
+    val duplicateScanPrompt by viewModel.duplicateScanPrompt.collectAsStateWithLifecycle()
+    val inAppUpdateCoordinator = remember(context) { InAppUpdateCoordinator(context.applicationContext) }
+    val inAppUpdateSnapshot by inAppUpdateCoordinator.snapshot.collectAsStateWithLifecycle()
+    val inAppUpdateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { _ ->
+        scope.launch(Dispatchers.IO) {
+            inAppUpdateCoordinator.checkForUpdates()
+        }
+    }
+
+    DisposableEffect(inAppUpdateCoordinator) {
+        inAppUpdateCoordinator.startListening()
+        onDispose { inAppUpdateCoordinator.stopListening() }
+    }
+
+    LaunchedEffect(userId) {
+        withContext(Dispatchers.IO) {
+            inAppUpdateCoordinator.checkForUpdates()
+        }
+    }
 
     LaunchedEffect(userId, remoteConfigSnapshot.weatherAlertsEnabled) {
         if (remoteConfigSnapshot.weatherAlertsEnabled) {
@@ -585,6 +624,8 @@ private fun AuthenticatedShell(
     var homeReminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
     var showLocalUnitsDialog by remember { mutableStateOf(false) }
+    var debugEvalReport by remember { mutableStateOf<ClassifierEvalReport?>(null) }
+    var isRunningDebugEval by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val triggerInPlaceReauth: () -> Unit = {
@@ -670,6 +711,7 @@ private fun AuthenticatedShell(
     }
 
     val haptic = LocalHapticFeedback.current
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         val isCompactTopBar = maxWidth < 430.dp
@@ -713,6 +755,23 @@ private fun AuthenticatedShell(
                                 onOpenThemePicker = onOpenThemePicker,
                                 onOpenAccountDeletion = { viewModel.openAccountDeletionDialog() },
                                 onOpenLocalUnits = { showLocalUnitsDialog = true },
+                                onOpenPrivacyPolicy = {
+                                    openExternalWebUrl(
+                                        context = context,
+                                        url = privacyPolicyUrl
+                                    )
+                                },
+                                onOpenDebugClassifierEval = if (BuildConfig.DEBUG) {
+                                    {
+                                        if (!isRunningDebugEval) {
+                                            isRunningDebugEval = true
+                                            scope.launch {
+                                                debugEvalReport = OfflineClassifierEvalHarness.runEvaluation(context)
+                                                isRunningDebugEval = false
+                                            }
+                                        }
+                                    }
+                                } else null,
                                 onSignOutClick = { showSignOutConfirm = true }
                             )
                         },
@@ -749,6 +808,15 @@ private fun AuthenticatedShell(
                     isSyncing = isSyncingPending,
                     strings = strings,
                     onSyncNow = { viewModel.refreshNetworkAndSync(language) }
+                )
+                InAppUpdateBanner(
+                    snapshot = inAppUpdateSnapshot,
+                    strings = strings,
+                    onUpdateNow = { inAppUpdateCoordinator.startUpdateFlow(inAppUpdateLauncher) },
+                    onRestartToApply = {
+                        scope.launch { inAppUpdateCoordinator.completeDownloadedUpdate() }
+                    },
+                    onDismiss = { inAppUpdateCoordinator.dismissPrompt() }
                 )
                 Row(
                     modifier = Modifier
@@ -837,7 +905,8 @@ private fun AuthenticatedShell(
                                         viewModel.selectHistoryScan(matched)
                                         navigateTab(ROUTE_HISTORY)
                                     }
-                                }
+                                },
+                                newUiEnabled = remoteConfigSnapshot.newUiEnabled
                             )
                         }
                         composable(ROUTE_SCAN) {
@@ -967,7 +1036,23 @@ private fun AuthenticatedShell(
                                         reason = reason,
                                         language = language
                                     )
-                                }
+                                },
+                                duplicateScanPrompt = duplicateScanPrompt,
+                                onViewDuplicateScan = { prompt ->
+                                    viewModel.viewDuplicateScanResult(prompt, language)
+                                },
+                                onScanAnywayDuplicate = { prompt ->
+                                    viewModel.analyzeCropPhoto(
+                                        bitmap = prompt.bitmap,
+                                        cropType = prompt.cropType,
+                                        cropVariety = prompt.cropVariety,
+                                        farmerNotes = prompt.farmerNotes,
+                                        selectedFarm = prompt.selectedFarm,
+                                        language = language,
+                                        bypassDuplicateCheck = true
+                                    )
+                                },
+                                onDismissDuplicatePrompt = viewModel::dismissDuplicateScanPrompt
                             )
                         }
                         composable(ROUTE_HISTORY) {
@@ -1430,6 +1515,41 @@ private fun AuthenticatedShell(
             onDismiss = { showLocalUnitsDialog = false }
         )
     }
+    if (BuildConfig.DEBUG && debugEvalReport != null) {
+        val report = debugEvalReport!!
+        AlertDialog(
+            onDismissRequest = { debugEvalReport = null },
+            title = { Text("Offline Classifier Eval (Debug)") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Engine: ${if (report.usedLiteRtModel) "LiteRT CompiledModel" else "HSV Heuristic Fallback"}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Samples: ${report.totalSamples} | Top-1: ${(report.overallTop1Accuracy * 100).toInt()}% | Top-3: ${(report.overallTop3Accuracy * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    HorizontalDivider()
+                    report.perClass.forEach { cls ->
+                        Text(
+                            text = "${cls.labelId}: Top-1 ${(cls.top1Accuracy * 100).toInt()}%, Top-3 ${(cls.top3Accuracy * 100).toInt()}% (n=${cls.total})",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { debugEvalReport = null }) {
+                    Text("OK")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1448,7 +1568,9 @@ internal fun MainTopBarActions(
     onOpenThemePicker: () -> Unit,
     onSignOutClick: () -> Unit,
     onOpenAccountDeletion: () -> Unit = {},
-    onOpenLocalUnits: () -> Unit = {}
+    onOpenLocalUnits: () -> Unit = {},
+    onOpenPrivacyPolicy: () -> Unit = {},
+    onOpenDebugClassifierEval: (() -> Unit)? = null
 ) {
     var showOverflowMenu by remember { mutableStateOf(false) }
 
@@ -1604,6 +1726,27 @@ internal fun MainTopBarActions(
                 DropdownMenuItem(
                     text = {
                         Text(
+                            text = strings.menuPrivacyPolicy,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    onClick = {
+                        showOverflowMenu = false
+                        onOpenPrivacyPolicy()
+                    },
+                    modifier = Modifier.testTag("menu_item_privacy_policy")
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
                             text = strings.menuAccountAndData,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error
@@ -1622,6 +1765,33 @@ internal fun MainTopBarActions(
                     },
                     modifier = Modifier.testTag("menu_item_account_data")
                 )
+                if (BuildConfig.DEBUG && onOpenDebugClassifierEval != null) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "ML Eval Harness (Debug)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = AppIcons.Flask,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        onClick = {
+                            showOverflowMenu = false
+                            onOpenDebugClassifierEval()
+                        },
+                        modifier = Modifier.testTag("menu_item_debug_ml_eval")
+                    )
+                }
             }
         }
         IconButton(
@@ -1647,6 +1817,8 @@ internal fun AccountDeletionDialog(
     onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val accountDeletionUrl = stringResource(R.string.account_deletion_url)
     var acknowledged by remember(state) { mutableStateOf(false) }
     val isInProgress = state is AccountDeletionUiState.InProgress
 
@@ -1785,6 +1957,27 @@ internal fun AccountDeletionDialog(
                         )
                     }
                 }
+                if (state !is AccountDeletionUiState.InProgress) {
+                    TextButton(
+                        onClick = {
+                            openExternalWebUrl(
+                                context = context,
+                                url = accountDeletionUrl
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("account_delete_web_link_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.accountDeleteWebLinkBtn)
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1815,3 +2008,77 @@ internal fun AccountDeletionDialog(
         }
     )
 }
+
+@Composable
+internal fun InAppUpdateBanner(
+    snapshot: AppUpdateSnapshot,
+    strings: UiStrings,
+    onUpdateNow: () -> Unit,
+    onRestartToApply: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (snapshot.action == AppUpdatePromptAction.NONE) return
+    val isReadyToInstall = snapshot.action == AppUpdatePromptAction.COMPLETE_READY
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("in_app_update_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = AppIcons.Sparkles,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = if (isReadyToInstall) strings.inAppUpdateReadyTitle else strings.inAppUpdateAvailableTitle,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = if (isReadyToInstall) onRestartToApply else onUpdateNow,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("in_app_update_action_button")
+            ) {
+                Text(
+                    text = if (isReadyToInstall) strings.inAppUpdateRestartBtn else strings.inAppUpdateActionBtn,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (snapshot.action != AppUpdatePromptAction.IMMEDIATE_RECOMMENDED) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("in_app_update_dismiss_button")
+                ) {
+                    Text(strings.inAppUpdateDismissBtn)
+                }
+            }
+        }
+    }
+}
+
+internal fun openExternalWebUrl(context: Context, url: String): Boolean {
+    val trimmed = url.trim()
+    if (!trimmed.startsWith("https://")) return false
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching {
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+}
+

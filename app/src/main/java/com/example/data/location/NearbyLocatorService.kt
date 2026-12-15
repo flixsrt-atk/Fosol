@@ -536,13 +536,13 @@ class NearbyLocatorService(
             if (fresh != null) return fresh
             cts.cancel()
 
-            val last = withTimeoutOrNull(1500L) {
+            val last = withTimeoutOrNull(1_000L) {
                 fusedClient.lastLocation.await()
             }
             if (last != null) return last
 
             val fallbackCts = CancellationTokenSource()
-            val balanced = withTimeoutOrNull(3_000L) {
+            val balanced = withTimeoutOrNull(2_000L) {
                 fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, fallbackCts.token)
                     .await()
             }
@@ -793,8 +793,8 @@ class NearbyLocatorService(
         val query = buildOverpassQuery(lat, lon, safeRadius, categories)
 
         val overpassClient = httpClient.newBuilder()
-            .readTimeout(18, TimeUnit.SECONDS)
-            .callTimeout(22, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .callTimeout(11, TimeUnit.SECONDS)
             .build()
         val endpoints = remoteConfigProvider().overpassEndpoints.ifEmpty { OVERPASS_ENDPOINTS }
         var lastError: Exception? = null
@@ -907,7 +907,7 @@ class NearbyLocatorService(
 
     companion object {
         private const val TAG = "NearbyLocatorService"
-        private const val LOCATION_TIMEOUT_MS = 4_000L
+        private const val LOCATION_TIMEOUT_MS = 2_500L
         const val DEFAULT_NEARBY_RADIUS_METERS = 5_000
         const val SEARCH_RADIUS_METERS = 12_000
         private const val MAX_PLACES_PER_CATEGORY = 6
@@ -1249,13 +1249,16 @@ class NearbyLocatorService(
 
         fun buildMapsPlaceIntent(place: NearbyPlace): Pair<Intent, Uri> {
             val encodedName = Uri.encode(place.name)
-            val geoUri = "geo:${place.latitude},${place.longitude}?q=$encodedName".toUri()
+            val geoUri = "geo:${place.latitude},${place.longitude}?q=${place.latitude},${place.longitude}($encodedName)".toUri()
             val primaryIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
                 setPackage(GOOGLE_MAPS_PACKAGE)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             return primaryIntent to geoUri
         }
+
+        fun buildMapsPlaceWebUri(place: NearbyPlace): Uri =
+            "https://www.google.com/maps/search/?api=1&query=${place.latitude},${place.longitude}".toUri()
 
         fun buildMapsNavigateIntent(place: NearbyPlace): Pair<Intent, Uri> {
             val navUri = "google.navigation:q=${place.latitude},${place.longitude}".toUri()
@@ -1266,6 +1269,9 @@ class NearbyLocatorService(
             }
             return primaryIntent to fallbackGeoUri
         }
+
+        fun buildMapsNavigateWebUri(place: NearbyPlace): Uri =
+            "https://www.google.com/maps/dir/?api=1&destination=${place.latitude},${place.longitude}".toUri()
 
         fun buildMapsQueryIntent(query: String, lat: Double?, lon: Double?): Pair<Intent, Uri> {
             val geoUri = buildCategorySearchUri(query, lat, lon)
@@ -1281,19 +1287,33 @@ class NearbyLocatorService(
             return primaryIntent to webFallbackUri
         }
 
-        fun launchMapsIntent(context: Context, primaryIntent: Intent, fallbackUri: Uri) {
-            try {
-                context.startActivity(primaryIntent)
+        fun launchMapsIntent(
+            context: Context,
+            primaryIntent: Intent,
+            fallbackUri: Uri,
+            webFallbackUri: Uri? = null
+        ) {
+            if (tryStartActivity(context, primaryIntent)) return
+            val genericIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (tryStartActivity(context, genericIntent)) return
+            if (webFallbackUri != null && webFallbackUri != fallbackUri) {
+                val webIntent = Intent(Intent.ACTION_VIEW, webFallbackUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                tryStartActivity(context, webIntent)
+            }
+        }
+
+        private fun tryStartActivity(context: Context, intent: Intent): Boolean {
+            return try {
+                context.startActivity(intent)
+                true
             } catch (_: ActivityNotFoundException) {
-                val genericIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching { context.startActivity(genericIntent) }
+                false
             } catch (_: Exception) {
-                val genericIntent = Intent(Intent.ACTION_VIEW, fallbackUri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching { context.startActivity(genericIntent) }
+                false
             }
         }
     }

@@ -93,6 +93,26 @@ class Phase1NearbyComplianceTest {
         assertTrue(marketOnlyQuery.contains("marketplace"))
         assertFalse(marketOnlyQuery.contains("agrarian"))
         assertFalse(marketOnlyQuery.contains("agricultural"))
+
+        val samplePlace = NearbyPlace(
+            id = "test_place",
+            name = "Bogura Agro Store",
+            type = PlaceType.PESTICIDE,
+            latitude = 24.8470,
+            longitude = 89.3780,
+            distanceMeters = 450
+        )
+        val (placePrimary, placeGeo) = NearbyLocatorService.buildMapsPlaceIntent(samplePlace)
+        assertEquals("com.google.android.apps.maps", placePrimary.`package`)
+        assertTrue(placeGeo.toString().startsWith("geo:24.847,89.378?q=24.847,89.378("))
+        assertEquals(
+            "https://www.google.com/maps/search/?api=1&query=24.847,89.378",
+            NearbyLocatorService.buildMapsPlaceWebUri(samplePlace).toString()
+        )
+        assertEquals(
+            "https://www.google.com/maps/dir/?api=1&destination=24.847,89.378",
+            NearbyLocatorService.buildMapsNavigateWebUri(samplePlace).toString()
+        )
     }
 
     @Test
@@ -343,7 +363,8 @@ class Phase1NearbyComplianceTest {
                 HealthyCroppingDatabase.MIGRATION_5_6,
                 HealthyCroppingDatabase.MIGRATION_6_7,
                 HealthyCroppingDatabase.MIGRATION_7_8,
-                HealthyCroppingDatabase.MIGRATION_8_9
+                HealthyCroppingDatabase.MIGRATION_8_9,
+                HealthyCroppingDatabase.MIGRATION_9_10
             )
             .allowMainThreadQueries()
             .build()

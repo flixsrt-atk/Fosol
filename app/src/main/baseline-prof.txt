@@ -1,0 +1,38 @@
+# Startup & runtime Baseline Profile for সুস্থ ফসল (HealthyCropping)
+# Compiled into assets/dexopt/baseline.prof by AGP for ART install-time AOT compilation.
+
+# App entrypoint, root navigation, and theme
+HSPLcom/example/MainActivity;->**(**)**
+HSPLcom/example/MainActivityKt;->**(**)**
+Lcom/example/MainActivity;
+Lcom/example/MainActivityKt;
+HSPLcom/example/ui/theme/**->**(**)**
+HSPLcom/example/i18n/**->**(**)**
+Lcom/example/i18n/BanglaStrings;
+Lcom/example/i18n/EnglishStrings;
+
+# Primary Home, History, Scan, and Farms & Guide screens
+HSPLcom/example/ui/screens/HomeScreenKt;->**(**)**
+HSPLcom/example/ui/screens/HistoryScreenKt;->**(**)**
+HSPLcom/example/ui/screens/FarmsAndGuideScreenKt;->**(**)**
+HSPLcom/example/ui/screens/ScanScreenKt;->**(**)**
+HSPLcom/example/ui/components/CommonComponentsKt;->**(**)**
+HSPLcom/example/ui/components/NavigationComponentsKt;->**(**)**
+HSPLcom/example/ui/components/ResultCardsKt;->**(**)**
+HSPLcom/example/ui/viewmodel/MainViewModel;->**(**)**
+
+# Offline caching, Room, image decoding, and startup repositories
+HSPLcom/example/data/local/**->**(**)**
+HSPLcom/example/data/offline/ScanImageCodec;->**(**)**
+HSPLcom/example/data/offline/NetworkMonitor;->**(**)**
+HSPLcom/example/data/repository/LanguageRepository;->**(**)**
+HSPLcom/example/data/repository/FarmAndScanRepository;->**(**)**
+HSPLcom/example/data/repository/RemoteConfigRepository;->**(**)**
+HSPLcom/example/data/repository/AppCheckInitializerKt;->**(**)**
+
+# Compose runtime, layout, LazyColumn scroll, and Material 3 hot paths
+HSPLandroidx/compose/runtime/ComposerImpl;->**(**)**
+HSPLandroidx/compose/foundation/lazy/**->**(**)**
+HSPLandroidx/compose/ui/layout/**->**(**)**
+HSPLandroidx/navigation/compose/**->**(**)**
+HSPLandroidx/room/**->**(**)**

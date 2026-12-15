@@ -495,7 +495,7 @@ fun DiagnosisDetailContent(
             )
         }
 
-        val effectiveStartTreatment = if (activePlan == null) {
+        val effectiveStartTreatment = if (!isLowTrust && activePlan == null) {
             onStartTreatmentPlan ?: onMarkTreatmentStarted
         } else {
             null

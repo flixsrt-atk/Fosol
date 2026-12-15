@@ -53,7 +53,9 @@ data class ScanCacheEntity(
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
     val isPendingEnrichment: Boolean = false,
-    val localImagePath: String? = null
+    val localImagePath: String? = null,
+    val photoHash: String? = null,
+    val qualityStatus: String? = null
 ) {
     fun toDomain(): ScanRecord = ScanRecord(
         id = id,
@@ -93,7 +95,9 @@ data class ScanCacheEntity(
         feedbackAt = feedbackAtEpochMs?.let { Timestamp(Date(it)) },
         createdAt = Timestamp(Date(createdAtEpochMs)),
         updatedAt = Timestamp(Date(updatedAtEpochMs)),
-        thumbBase64 = thumbBase64
+        thumbBase64 = thumbBase64,
+        photoHash = photoHash,
+        qualityStatus = qualityStatus
     )
 }
 
@@ -143,6 +147,8 @@ fun ScanRecord.toCacheEntity(
         createdAtEpochMs = createdMs,
         updatedAtEpochMs = updatedMs,
         isPendingEnrichment = isPendingEnrichment,
-        localImagePath = localImagePath
+        localImagePath = localImagePath,
+        photoHash = photoHash,
+        qualityStatus = qualityStatus
     )
 }

@@ -40,6 +40,7 @@ import com.example.data.model.TranslatedScanContent
 import com.example.data.model.TreatmentPlan
 import com.example.data.model.VisualSymptomProfile
 import com.example.data.offline.DiseaseKnowledgeCatalog
+import com.example.data.offline.ImageQualityAnalyzer
 import com.example.data.offline.NetworkMonitor
 import com.example.data.offline.OfflineCropAnalyzer
 import com.example.data.offline.OfflinePreliminaryReport
@@ -47,6 +48,7 @@ import com.example.data.offline.OfflineSymptomAnswers
 import com.example.data.offline.OfflineSyncScheduler
 import com.example.data.offline.PendingScanItem
 import com.example.data.offline.PendingScanQueue
+import com.example.data.offline.PerceptualPhotoHash
 import com.example.data.offline.ProcessSyncLock
 import com.example.data.offline.RecoveryTimelineAnalyzer
 import com.example.data.offline.ScanImageCodec
@@ -185,6 +187,16 @@ sealed interface AccountDeletionUiState {
     data class InProgress(val stepMessage: String) : AccountDeletionUiState
     data class Error(val message: String) : AccountDeletionUiState
 }
+
+data class DuplicateScanPrompt(
+    val matchedScan: ScanRecord,
+    val bitmap: Bitmap,
+    val cropType: CropType,
+    val cropVariety: String?,
+    val farmerNotes: String?,
+    val selectedFarm: FarmRecord?,
+    val distanceBits: Int
+)
 
 class MainViewModel(
     private val repository: FarmAndScanRepository,
@@ -471,6 +483,9 @@ class MainViewModel(
     private val _accountDeletionState = MutableStateFlow<AccountDeletionUiState>(AccountDeletionUiState.Idle)
     val accountDeletionState: StateFlow<AccountDeletionUiState> = _accountDeletionState.asStateFlow()
 
+    private val _duplicateScanPrompt = MutableStateFlow<DuplicateScanPrompt?>(null)
+    val duplicateScanPrompt: StateFlow<DuplicateScanPrompt?> = _duplicateScanPrompt.asStateFlow()
+
     private val _historyPageScans = MutableStateFlow<List<ScanRecord>?>(null)
     val historyPageScans: StateFlow<List<ScanRecord>?> = _historyPageScans.asStateFlow()
     private val _historyHasMore = MutableStateFlow(false)
@@ -607,6 +622,7 @@ class MainViewModel(
         weatherJob?.cancel()
         syncSignal.close()
         networkMonitor.unregister()
+        offlineAnalyzer.close()
     }
 
     fun refreshWeather(
@@ -1194,9 +1210,33 @@ class MainViewModel(
         followUpJob?.cancel()
         translateActiveJob?.cancel()
         lastOfflineBitmap = null
+        _duplicateScanPrompt.value = null
         _diagnosisState.value = DiagnosisUiState.Idle
         _followUpState.value = FollowUpUiState.Idle
         updateTranslatingFlag()
+    }
+
+    fun dismissDuplicateScanPrompt() {
+        _duplicateScanPrompt.value = null
+    }
+
+    fun viewDuplicateScanResult(prompt: DuplicateScanPrompt, language: AppLanguage) {
+        _duplicateScanPrompt.value = null
+        val strings = stringsFor(language)
+        if (prompt.matchedScan.id.isNotBlank()) {
+            ScanImageCodec.putCachedBitmapForScan(prompt.matchedScan.id, prompt.bitmap)
+        }
+        originalScanByKey[scanCacheKey(prompt.matchedScan)] =
+            prompt.matchedScan to strings.resultAgronomistDefault
+        _diagnosisState.value = DiagnosisUiState.Success(
+            scan = prompt.matchedScan,
+            savedToHistory = true,
+            agronomistNote = strings.resultAgronomistDefault
+        )
+        val activeLang = _currentLanguage.value
+        if (activeLang != language || prompt.matchedScan.languageCode != activeLang.code) {
+            setLanguage(activeLang)
+        }
     }
 
     fun resetFollowUp() {
@@ -1675,10 +1715,15 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
+            val farms = (farmsState.value as? UiState.Success)?.data.orEmpty()
+            val linkedFarm = scan.farmId?.takeIf { it.isNotBlank() }?.let { fId ->
+                farms.firstOrNull { it.id == fId }
+            } ?: farms.firstOrNull { it.cropEnum() == scan.cropEnum() }
             planRepo.startTreatmentPlan(
                 userId = currentUserId,
                 scan = scan,
-                language = language
+                language = language,
+                expectedHarvestDateEpochMs = linkedFarm?.expectedHarvestDateEpochMs
             ).fold(
                 onSuccess = {
                     if (scan.id.isNotBlank()) {
@@ -1922,20 +1967,41 @@ class MainViewModel(
         cropVariety: String?,
         farmerNotes: String?,
         selectedFarm: FarmRecord?,
-        language: AppLanguage
+        language: AppLanguage,
+        bypassDuplicateCheck: Boolean = false
     ) {
         _currentLanguage.value = language
         analyzeJob?.cancel()
         followUpJob?.cancel()
+        _duplicateScanPrompt.value = null
         _followUpState.value = FollowUpUiState.Idle
-        _diagnosisState.value = DiagnosisUiState.Analyzing
-        AnalyticsEvents.logScanStarted()
         val strings = stringsFor(language)
         val cleanVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }
         val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
         val activeParentScan = _followUpParentScan.value
 
         analyzeJob = viewModelScope.launch {
+            val photoHash = withContext(Dispatchers.Default) {
+                runCatching { PerceptualPhotoHash.computeDHashHex(bitmap) }.getOrNull()
+            }
+            if (!bypassDuplicateCheck && activeParentScan == null && photoHash != null) {
+                val duplicateMatch = findRecentDuplicateScan(photoHash, cropType)
+                if (duplicateMatch != null) {
+                    _duplicateScanPrompt.value = DuplicateScanPrompt(
+                        matchedScan = duplicateMatch.first,
+                        bitmap = bitmap,
+                        cropType = cropType,
+                        cropVariety = cleanVariety,
+                        farmerNotes = cleanNotes,
+                        selectedFarm = selectedFarm,
+                        distanceBits = duplicateMatch.second
+                    )
+                    return@launch
+                }
+            }
+
+            _diagnosisState.value = DiagnosisUiState.Analyzing
+            AnalyticsEvents.logScanStarted()
             if (languageRepository != null) {
                 runCatching { languageRepository.incrementDailyScanCount() }
             } else {
@@ -2032,6 +2098,12 @@ class MainViewModel(
                         val encodedThumb = withContext(Dispatchers.Default) {
                             runCatching { ScanImageCodec.encodeThumbnailBase64(bitmap) }.getOrNull()
                         }
+                        val qualityResult = diagnosis.qualityResult ?: withContext(Dispatchers.Default) {
+                            ImageQualityAnalyzer.analyzeBitmap(
+                                bitmap,
+                                remoteConfigRepository.current().toImageQualityConfig()
+                            )
+                        }
                         val draftScan = ScanRecord(
                             userId = currentUserId,
                             cropType = resolvedCrop.wireName,
@@ -2062,7 +2134,9 @@ class MainViewModel(
                             trustLevel = diagnosis.trustLevel.wireName,
                             candidateDiseases = diagnosis.candidateDiseases.map { it.toWireString() },
                             recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() },
-                            thumbBase64 = encodedThumb
+                            thumbBase64 = encodedThumb,
+                            photoHash = photoHash,
+                            qualityStatus = qualityResult.status.name
                         )
                         val saveResult = repository.saveScan(
                             userId = currentUserId,
@@ -2166,6 +2240,41 @@ class MainViewModel(
         }
     }
 
+    private suspend fun findRecentDuplicateScan(
+        photoHash: String,
+        cropType: CropType
+    ): Pair<ScanRecord, Int>? {
+        val cutoffMs = System.currentTimeMillis() - PerceptualPhotoHash.DUPLICATE_WINDOW_MS
+        val cached = withContext(Dispatchers.IO) {
+            appContext?.let { ctx ->
+                runCatching {
+                    HealthyCroppingDatabase.getInstance(ctx).scanCacheDao()
+                        .getRecentScansWithHash(currentUserId, cutoffMs)
+                        .map { it.toDomain() }
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+        }
+        val inMemory = (scansState.value as? UiState.Success)?.data.orEmpty()
+            .filter { scan ->
+                !scan.photoHash.isNullOrBlank() &&
+                    (scan.createdAt?.toDate()?.time ?: 0L) >= cutoffMs
+            }
+        val combined = (cached + inMemory).distinctBy { it.id.ifBlank { it.photoHash ?: "" } }
+        var bestMatch: Pair<ScanRecord, Int>? = null
+        for (candidate in combined) {
+            val candidateCrop = candidate.cropEnum()
+            val sameCrop = cropType == CropType.AUTO || candidateCrop == cropType
+            if (!sameCrop) continue
+            val dist = PerceptualPhotoHash.hammingDistance(photoHash, candidate.photoHash)
+            if (dist <= PerceptualPhotoHash.DEFAULT_MAX_HAMMING_DISTANCE &&
+                (bestMatch == null || dist < bestMatch.second)
+            ) {
+                bestMatch = candidate to dist
+            }
+        }
+        return bestMatch
+    }
+
     private suspend fun handleOfflinePreliminaryCheck(
         bitmap: Bitmap,
         cropType: CropType,
@@ -2177,12 +2286,14 @@ class MainViewModel(
         parentScanId: String? = null
     ) {
         lastOfflineBitmap = bitmap
+        val rcSnapshot = remoteConfigRepository.current()
         val report = offlineAnalyzer.analyze(
             bitmap = bitmap,
             cropType = cropType,
             cropVariety = cropVariety,
             farmerNotes = farmerNotes,
-            blurMin = remoteConfigRepository.current().blurMin
+            blurMin = rcSnapshot.blurMin,
+            qualityConfig = rcSnapshot.toImageQualityConfig()
         )
         val queuedItem = runCatching {
             pendingQueue.enqueue(
@@ -2231,13 +2342,15 @@ class MainViewModel(
         val bmp = lastOfflineBitmap ?: return
         _selectedCrop.value = suggestedCrop
         viewModelScope.launch {
+            val rcSnapshot = remoteConfigRepository.current()
             val updatedReport = offlineAnalyzer.analyze(
                 bitmap = bmp,
                 cropType = suggestedCrop,
                 cropVariety = current.report.cropVariety,
                 farmerNotes = current.report.farmerNotes,
                 symptomAnswers = current.report.symptomAnswers,
-                blurMin = remoteConfigRepository.current().blurMin
+                blurMin = rcSnapshot.blurMin,
+                qualityConfig = rcSnapshot.toImageQualityConfig()
             )
             _diagnosisState.value = current.copy(
                 cropType = suggestedCrop,
@@ -2309,6 +2422,9 @@ class MainViewModel(
                     val encodedThumb = withContext(Dispatchers.Default) {
                         ScanImageCodec.encodeThumbnailBase64(bitmap)
                     }
+                    val itemPhotoHash = withContext(Dispatchers.Default) {
+                        runCatching { PerceptualPhotoHash.computeDHashHex(bitmap) }.getOrNull()
+                    }
                     val itemFarm = knownFarms.firstOrNull { it.id == item.farmId }
                     val result = diagnoseWithTransientRetry(
                         bitmap = bitmap,
@@ -2338,6 +2454,12 @@ class MainViewModel(
                                 nearbyContext.latitude,
                                 nearbyContext.longitude
                             )
+                            val itemQualityStatus = diagnosis.qualityResult?.status?.name ?: withContext(Dispatchers.Default) {
+                                ImageQualityAnalyzer.analyzeBitmap(
+                                    bitmap,
+                                    remoteConfigRepository.current().toImageQualityConfig()
+                                ).status.name
+                            }
                             val draftScan = ScanRecord(
                                 userId = currentUserId,
                                 cropType = resolvedCrop.wireName,
@@ -2368,7 +2490,9 @@ class MainViewModel(
                                 trustLevel = diagnosis.trustLevel.wireName,
                                 candidateDiseases = diagnosis.candidateDiseases.map { it.toWireString() },
                                 recommendedProducts = diagnosis.recommendedProducts.map { it.toWireString() },
-                                thumbBase64 = encodedThumb
+                                thumbBase64 = encodedThumb,
+                                photoHash = itemPhotoHash,
+                                qualityStatus = itemQualityStatus
                             )
                             val saveResult = repository.saveScan(
                                 userId = currentUserId,

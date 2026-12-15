@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">সুস্থ ফসল</string>
+    <string name="privacy_policy_url" translatable="false">https://healthycropping.app/privacy-policy.html</string>
+    <string name="account_deletion_url" translatable="false">https://healthycropping.app/account-deletion.html</string>
 </resources>

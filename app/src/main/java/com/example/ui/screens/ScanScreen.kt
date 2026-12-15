@@ -114,6 +114,7 @@ import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.standardTonalSurfaceColor
 import com.example.ui.viewmodel.DiagnosisUiState
+import com.example.ui.viewmodel.DuplicateScanPrompt
 import com.example.ui.viewmodel.FollowUpUiState
 import com.example.ui.viewmodel.UiState
 import kotlinx.coroutines.Dispatchers
@@ -176,7 +177,11 @@ fun ScanScreen(
     onUpdatePlanCheckpoints: ((String, List<Int>, ScanRecord) -> Unit)? = null,
     onTakeFollowUpPhoto: ((ScanRecord) -> Unit)? = null,
     onOpenInGuide: ((String) -> Unit)? = null,
-    onSubmitStructuredFeedback: ((ScanRecord, String, String?, String?, Boolean, FeedbackReason?) -> Unit)? = null
+    onSubmitStructuredFeedback: ((ScanRecord, String, String?, String?, Boolean, FeedbackReason?) -> Unit)? = null,
+    duplicateScanPrompt: DuplicateScanPrompt? = null,
+    onViewDuplicateScan: ((DuplicateScanPrompt) -> Unit)? = null,
+    onScanAnywayDuplicate: ((DuplicateScanPrompt) -> Unit)? = null,
+    onDismissDuplicatePrompt: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
@@ -880,7 +885,7 @@ fun ScanScreen(
                             }
                         }
 
-                        if (bmp != null && !hasReadyResult) {
+                        if (bmp != null && !hasReadyResult && diagnosisState !is DiagnosisUiState.Error) {
                             Button(
                                 onClick = {
                                     onAnalyzePhoto(
@@ -1323,6 +1328,10 @@ fun ScanScreen(
                             onApplySuggestedCrop = onApplyOfflineSuggestedCrop,
                             onSetCareReminder = {
                                 offlineReminderQueuedState = diagnosisState
+                            },
+                            onRetakePhotoClick = {
+                                capturedBitmap = null
+                                onResetScan()
                             }
                         )
                     }
@@ -1563,6 +1572,73 @@ fun ScanScreen(
                 }
             },
             modifier = Modifier.testTag("scan_camera_rationale_dialog")
+        )
+    }
+
+    if (duplicateScanPrompt != null) {
+        AlertDialog(
+            onDismissRequest = onDismissDuplicatePrompt,
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = strings.duplicateScanTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = strings.duplicateScanDesc,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        color = standardTonalSurfaceColor(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = duplicateScanPrompt.matchedScan.cropDisplayName,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = duplicateScanPrompt.matchedScan.diseaseName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onViewDuplicateScan?.invoke(duplicateScanPrompt) },
+                    colors = appPrimaryButtonColors(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("duplicate_scan_view_button")
+                ) {
+                    Text(strings.duplicateScanViewResultBtn)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { onScanAnywayDuplicate?.invoke(duplicateScanPrompt) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("duplicate_scan_anyway_button")
+                ) {
+                    Text(strings.duplicateScanAnywayBtn)
+                }
+            },
+            modifier = Modifier.testTag("scan_duplicate_dialog")
         )
     }
 

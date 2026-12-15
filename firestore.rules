@@ -97,6 +97,8 @@ service cloud.firestore {
              (!('feedbackHelpful' in data) || data.feedbackHelpful is bool) &&
              (!('feedbackReason' in data) || data.feedbackReason == null || data.feedbackReason in ['WRONG_CROP', 'WRONG_DISEASE', 'UNCLEAR_STEPS']) &&
              (!('feedbackAt' in data) || (data.feedbackAt is timestamp && data.feedbackAt <= request.time)) &&
+             (!('photoHash' in data) || data.photoHash == null || (data.photoHash is string && data.photoHash.size() == 16)) &&
+             (!('qualityStatus' in data) || data.qualityStatus == null || data.qualityStatus in ['OK', 'FAIR', 'POOR']) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -189,7 +191,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(scanId) &&
                        incoming().keys().hasAll(['userId', 'cropType', 'cropDisplayName', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'plantOverview', 'farmerNotes', 'farmId', 'farmName', 'thumbBase64', 'imageBase64', 'locationLabel', 'latitude', 'longitude', 'nearbySummary', 'nearbyAgroPlaces', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'treatmentStartedAt', 'parentScanId', 'lastFollowUpScanId', 'recoveryProbability', 'imageIssue', 'trustLevel', 'candidateDiseases', 'recommendedProducts', 'feedbackHelpful', 'feedbackReason', 'feedbackAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'cropType', 'cropDisplayName', 'cropVariety', 'plantOverview', 'farmerNotes', 'farmId', 'farmName', 'thumbBase64', 'imageBase64', 'locationLabel', 'latitude', 'longitude', 'nearbySummary', 'nearbyAgroPlaces', 'diseaseName', 'scientificName', 'healthStatus', 'confidencePercent', 'summary', 'symptoms', 'immediateActions', 'preventionTips', 'languageCode', 'treatmentStartedAt', 'parentScanId', 'lastFollowUpScanId', 'recoveryProbability', 'imageIssue', 'trustLevel', 'candidateDiseases', 'recommendedProducts', 'feedbackHelpful', 'feedbackReason', 'feedbackAt', 'photoHash', 'qualityStatus', 'createdAt', 'updatedAt']) &&
                        isValidScan(incoming(), userId);
 
       allow update: if isOwner(userId) &&

@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import com.example.analytics.AnalyticsEvents
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.CropType
+import com.example.data.model.ImageIssue
+import com.example.data.model.TrustLevel
 import com.example.data.model.VisualSymptomProfile
 import com.example.data.offline.OfflinePreliminaryReport
 import com.example.data.offline.OfflineSymptomAnswers
@@ -83,7 +85,8 @@ fun OfflinePreliminaryCard(
     onAnswerQuestionnaire: (OfflineSymptomAnswers) -> Unit = {},
     onApplySuggestedCrop: (CropType) -> Unit = {},
     onSetCareReminder: (() -> Unit)? = null,
-    onShareReportClick: ((String) -> Unit)? = null
+    onShareReportClick: ((String) -> Unit)? = null,
+    onRetakePhotoClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val healthyColors = statusHealthyColors()
@@ -126,6 +129,18 @@ fun OfflinePreliminaryCard(
             }
         }
 
+        if (report.requiresRetake) {
+            val issue = report.qualityResult?.toPrimaryImageIssue()
+                ?.takeIf { it != ImageIssue.NONE }
+                ?: ImageIssue.TOO_BLURRY
+            RetakePhotoCard(
+                issue = issue,
+                trustLevel = TrustLevel.RETAKE_REQUIRED,
+                strings = strings,
+                onRetakeClick = onRetakePhotoClick
+            )
+        }
+
         // Rough check header + Collapsible Color Signals Card
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -152,18 +167,34 @@ fun OfflinePreliminaryCard(
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier.testTag("offline_rough_check_badge")
-                            ) {
-                                Text(
-                                    text = strings.offlineRoughCheckBadge,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
+                            if (report.usedMlClassifier) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.testTag("offline_ml_classifier_badge")
+                                ) {
+                                    Text(
+                                        text = if (isBn) "অন-ডিভাইস এআই মডেল (LiteRT)" else "On-device AI (LiteRT)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.testTag("offline_rough_check_badge")
+                                ) {
+                                    Text(
+                                        text = strings.offlineRoughCheckBadge,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                             Text(
                                 text = strings.offlineTriageTitle,
@@ -188,18 +219,20 @@ fun OfflinePreliminaryCard(
                             )
                         }
                     }
-                    Surface(
-                        color = if (report.confidencePercent >= 70) healthyColors.container else mildColors.container,
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.testTag("offline_confidence_pill")
-                    ) {
-                        Text(
-                            text = String.format(strings.offlineConfidenceFmt, report.confidencePercent),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
-                            fontWeight = FontWeight.Bold,
-                            color = if (report.confidencePercent >= 70) healthyColors.content else mildColors.content,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                    if (!report.requiresRetake) {
+                        Surface(
+                            color = if (report.confidencePercent >= 70) healthyColors.container else mildColors.container,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.testTag("offline_confidence_pill")
+                        ) {
+                            Text(
+                                text = String.format(strings.offlineConfidenceFmt, report.confidencePercent),
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                fontWeight = FontWeight.Bold,
+                                color = if (report.confidencePercent >= 70) healthyColors.content else mildColors.content,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
 
@@ -218,7 +251,7 @@ fun OfflinePreliminaryCard(
                     }
                 }
 
-                if (report.looksHealthy) {
+                if (report.looksHealthy && !report.requiresRetake) {
                     Surface(
                         color = healthyColors.container,
                         shape = RoundedCornerShape(12.dp),
@@ -363,7 +396,8 @@ fun OfflinePreliminaryCard(
             }
         }
 
-        if (cropType == CropType.AUTO) {
+        if (!report.requiresRetake) {
+            if (cropType == CropType.AUTO) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = RoundedCornerShape(18.dp),
@@ -661,8 +695,9 @@ fun OfflinePreliminaryCard(
                 }
             }
         }
+        }
 
-        if (onSetCareReminder != null) {
+        if (!report.requiresRetake && onSetCareReminder != null) {
             FilledTonalButton(
                 onClick = onSetCareReminder,
                 colors = appTonalButtonColors(),

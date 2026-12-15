@@ -22,10 +22,13 @@ import com.example.data.model.ImageIssue
 import com.example.data.model.RecommendedProduct
 import com.example.data.model.ScanRecord
 import com.example.data.model.TranslatedScanContent
+import com.example.analytics.AnalyticsEvents
 import com.example.data.offline.AiProductRecommendationInput
 import com.example.data.offline.ApprovedProductCatalog
 import com.example.data.offline.DiagnosisTrustEvaluator
 import com.example.data.offline.DiseaseKnowledgeCatalog
+import com.example.data.offline.ImageQualityAnalyzer
+import com.example.data.offline.ImageQualityStatus
 import com.example.i18n.AppLanguage
 import com.google.firebase.Firebase
 import com.google.firebase.ai.FirebaseAI
@@ -56,6 +59,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -63,6 +67,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -78,8 +83,8 @@ private const val TRANSLATION_PRIMARY_TIMEOUT_MS = 15_000L
 private const val TRANSLATION_FALLBACK_TIMEOUT_MS = 22_000L
 private const val PRIMARY_COOLDOWN_MS = 120_000L
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|500|503|504)\\b")
-private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|500|502|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b4(?:[013-9]\\d|2[0-8])\\b")
 private val AUTH_HTTP_STATUS_REGEX = Regex("\\b401\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "unavailable",
@@ -166,6 +171,38 @@ internal fun safeThinkingLevelForModel(modelName: String, desired: ThinkingLevel
         lower.contains("nano-banana") -> if (desired == ThinkingLevel.LOW) ThinkingLevel.MINIMAL else desired
         else -> if (desired == ThinkingLevel.MINIMAL) ThinkingLevel.LOW else desired
     }
+}
+
+internal suspend fun <T> executeWithExponentialBackoff(
+    maxAttempts: Int = 3,
+    initialDelayMs: Long = 800L,
+    factor: Double = 2.0,
+    maxDelayMs: Long = 6_000L,
+    isRetryable: (Exception) -> Boolean,
+    delayFn: suspend (Long) -> Unit = { delay(it) },
+    block: suspend (attempt: Int) -> T
+): T {
+    val safeMaxAttempts = maxAttempts.coerceAtLeast(1)
+    var currentDelayMs = initialDelayMs.coerceAtLeast(0L)
+    var lastError: Exception? = null
+    for (attempt in 1..safeMaxAttempts) {
+        try {
+            return block(attempt)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            lastError = e
+            val shouldRetry = attempt < safeMaxAttempts && isRetryable(e)
+            if (!shouldRetry) {
+                throw e
+            }
+            if (currentDelayMs > 0L) {
+                delayFn(currentDelayMs)
+            }
+            currentDelayMs = (currentDelayMs * factor).toLong().coerceAtMost(maxDelayMs)
+        }
+    }
+    throw lastError ?: IllegalStateException("Retry loop exhausted without exception")
 }
 
 @OptIn(PublicPreviewAPI::class)
@@ -668,7 +705,7 @@ class CropAiRepository internal constructor(
                 fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
             )
 
-            val json = JSONObject(jsonText.trim())
+            val json = JSONObject(extractJsonObjectText(jsonText))
 
             val parsedCategory = CropType.fromWire(json.optString("detectedCropCategory", ""))
             val resolvedCategory = when {
@@ -699,6 +736,17 @@ class CropAiRepository internal constructor(
             val parsedScientific = json.optString("scientificName", "")
             val parsedConfidence = json.optInt("confidencePercent", 75).coerceIn(0, 100)
             val parsedIssue = ImageIssue.fromWire(json.optString("imageIssue", "NONE"))
+            val qualityResult = withContext(Dispatchers.Default) {
+                ImageQualityAnalyzer.analyzeBitmap(
+                    bitmap = bitmap,
+                    config = rcSnapshot.toImageQualityConfig()
+                )
+            }
+            val effectiveIssue = when {
+                parsedIssue != ImageIssue.NONE -> parsedIssue
+                qualityResult.status == ImageQualityStatus.POOR -> qualityResult.toPrimaryImageIssue()
+                else -> ImageIssue.NONE
+            }
             val parsedCandidates = parseCandidateDiseases(json.optJSONArray("candidateDiseases"))
             val aiRecommendedProducts = parseRecommendedProductInputs(json.optJSONArray("recommendedProducts"))
             val productQueries = json.optJSONArray("recommendedProductQueries").toStringList(limit = 5)
@@ -710,16 +758,33 @@ class CropAiRepository internal constructor(
                 aiRecommendedProducts = aiRecommendedProducts,
                 aiSuggestedQueries = productQueries,
                 healthStatus = parsedStatus,
-                imageIssue = parsedIssue,
+                imageIssue = effectiveIssue,
                 language = language
             )
-            val computedTrust = DiagnosisTrustEvaluator.evaluateTrust(
+            val diseaseKnownForCrop = DiseaseKnowledgeCatalog.isDiseaseListedForCrop(
+                context = appContext,
+                cropType = resolvedCategory,
+                diseaseName = parsedDiseaseName,
+                scientificName = parsedScientific,
+                healthStatus = parsedStatus
+            )
+            val trustAssessment = DiagnosisTrustEvaluator.evaluateTrustDetailed(
                 confidencePercent = parsedConfidence,
-                imageIssue = parsedIssue,
+                imageIssue = effectiveIssue,
                 candidateDiseases = parsedCandidates,
                 highMin = rcSnapshot.trustHighMin,
                 mediumMin = rcSnapshot.trustMediumMin,
-                candidateGapMin = rcSnapshot.trustCandidateGapMin
+                candidateGapMin = rcSnapshot.trustCandidateGapMin,
+                qualityStatus = qualityResult.status,
+                diseaseKnownForCrop = diseaseKnownForCrop
+            )
+            AnalyticsEvents.logTrustEvaluated(
+                trustLevel = trustAssessment.trustLevel.wireName,
+                confidencePercent = parsedConfidence,
+                candidateGap = trustAssessment.topCandidateGap,
+                qualityStatus = qualityResult.status.name,
+                knownInCatalog = diseaseKnownForCrop,
+                downgradeCount = trustAssessment.downgradeReasons.size
             )
 
             val result = CropDiagnosisResult(
@@ -738,10 +803,11 @@ class CropAiRepository internal constructor(
                 preventionTips = json.optJSONArray("preventionTips").toStringList(limit = 6),
                 agronomistNote = json.optString("agronomistNote", ""),
                 nearbySolutionsAdvisory = json.optString("nearbySolutionsAdvisory", "").trim(),
-                imageIssue = parsedIssue,
-                trustLevel = computedTrust,
+                imageIssue = effectiveIssue,
+                trustLevel = trustAssessment.trustLevel,
                 candidateDiseases = parsedCandidates,
-                recommendedProducts = whitelistedProducts
+                recommendedProducts = whitelistedProducts,
+                qualityResult = qualityResult
             )
             Result.success(result)
         } catch (e: TimeoutCancellationException) {
@@ -822,7 +888,7 @@ class CropAiRepository internal constructor(
                 fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
             )
 
-            val json = JSONObject(jsonText.trim())
+            val json = JSONObject(extractJsonObjectText(jsonText))
             val prob = json.optInt("recoveryProbability", 65).coerceIn(0, 100)
             val summary = json.optString("comparisonSummary", "").trim().ifBlank {
                 if (language == AppLanguage.BANGLA) {
@@ -878,10 +944,11 @@ class CropAiRepository internal constructor(
                 val text = withTimeout(primaryTimeoutMs) {
                     aiClient.generateTemplateText(templateId, inputs)
                 }
-                if (text.isNotBlank()) {
+                val normalized = extractJsonObjectText(text)
+                if (normalized.isNotBlank()) {
                     // Validate JSON shape before accepting template output
-                    JSONObject(text.trim())
-                    return text
+                    JSONObject(normalized)
+                    return normalized
                 }
             } catch (e: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
@@ -889,13 +956,19 @@ class CropAiRepository internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (isAuthExpiredError(e)) {
-                    return retryTemplateOrFailAuth(templateId, templateInputsProvider(), language, primaryTimeoutMs, e)
-                }
                 if (isAppCheckTokenError(e)) {
                     throw e
                 }
-                Log.w(TAG, "Prompt template $templateId failed (${e.message}); falling back to direct model")
+                if (isAuthExpiredError(e)) {
+                    val retried = retryTemplateOrFailAuth(templateId, templateInputsProvider(), language, primaryTimeoutMs, e)
+                    val normalizedRetry = retried?.let { extractJsonObjectText(it) }.orEmpty()
+                    if (normalizedRetry.isNotBlank() && runCatching { JSONObject(normalizedRetry) }.isSuccess) {
+                        return normalizedRetry
+                    }
+                    Log.w(TAG, "Prompt template $templateId unusable after auth refresh; falling back to direct model")
+                } else {
+                    Log.w(TAG, "Prompt template $templateId failed (${e.message}); falling back to direct model")
+                }
             }
         }
 
@@ -931,7 +1004,7 @@ class CropAiRepository internal constructor(
         language: AppLanguage,
         timeoutMs: Long,
         originalError: Exception
-    ): String {
+    ): String? {
         val refreshed = authRefresher()
         if (!refreshed) {
             throw AuthExpiredException(mapAuthExpiredMessage(language), originalError)
@@ -940,11 +1013,21 @@ class CropAiRepository internal constructor(
             withTimeout(timeoutMs) {
                 aiClient.generateTemplateText(templateId, inputs)
             }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Prompt template $templateId timed out after auth refresh; falling back to direct model", e)
+            null
+        } catch (e: CancellationException) {
+            throw e
         } catch (retryErr: Exception) {
             if (isAuthExpiredError(retryErr)) {
                 throw AuthExpiredException(mapAuthExpiredMessage(language), retryErr)
             }
-            throw retryErr
+            if (isAppCheckTokenError(retryErr)) {
+                throw retryErr
+            }
+            Log.w(TAG, "Prompt template $templateId failed after auth refresh (${retryErr.message}); falling back to direct model")
+            null
         }
     }
 
@@ -1061,33 +1144,32 @@ class CropAiRepository internal constructor(
         fallbackTimeoutMs: Long
     ): String {
         return try {
-            withTimeout(fallbackTimeoutMs) {
-                aiClient.generateDirectJson(
-                    modelName = fallbackModelName,
-                    thinkingLevel = fallbackThinking,
-                    task = task,
-                    prompt = requestContent
-                )
+            executeWithExponentialBackoff(
+                maxAttempts = 3,
+                initialDelayMs = 800L,
+                factor = 2.0,
+                maxDelayMs = 3_200L,
+                isRetryable = { e ->
+                    isTransientFailoverError(e) && e !is TimeoutCancellationException
+                }
+            ) { attempt ->
+                if (attempt > 1) {
+                    Log.w(TAG, "Fallback model $fallbackModelName transient retry #$attempt")
+                }
+                withTimeout(fallbackTimeoutMs) {
+                    aiClient.generateDirectJson(
+                        modelName = fallbackModelName,
+                        thinkingLevel = fallbackThinking,
+                        task = task,
+                        prompt = requestContent
+                    )
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             when {
                 isAuthExpiredError(e) -> throw AuthExpiredException(mapAuthExpiredMessage(language), e)
-                isAppCheckTokenError(e) -> throw e
-                isNonTransientClientError(e) -> throw e
-                isTransientFailoverError(e) && e !is TimeoutCancellationException -> {
-                    Log.w(TAG, "Fallback model $fallbackModelName briefly busy; retrying once after 1s", e)
-                    delay(1_000L)
-                    withTimeout(fallbackTimeoutMs) {
-                        aiClient.generateDirectJson(
-                            modelName = fallbackModelName,
-                            thinkingLevel = fallbackThinking,
-                            task = task,
-                            prompt = requestContent
-                        )
-                    }
-                }
                 else -> throw e
             }
         }
@@ -1509,7 +1591,7 @@ class CropAiRepository internal constructor(
                 primaryTimeoutMs = TRANSLATION_PRIMARY_TIMEOUT_MS,
                 fallbackTimeoutMs = TRANSLATION_FALLBACK_TIMEOUT_MS
             )
-            val json = JSONObject(jsonText.trim())
+            val json = JSONObject(extractJsonObjectText(jsonText))
             val translatedCandidates = mergeTranslatedCandidates(origCandidates, json.optJSONArray("candidateDiseases"))
             val translatedProducts = mergeTranslatedProducts(origProducts, json.optJSONArray("recommendedProducts"))
             Result.success(
@@ -1666,6 +1748,25 @@ class CropAiRepository internal constructor(
     }
 
     companion object {
+        internal fun extractJsonObjectText(raw: String): String {
+            var cleaned = raw.trim()
+            if (cleaned.startsWith("```")) {
+                cleaned = cleaned.removePrefix("```json")
+                    .removePrefix("```JSON")
+                    .removePrefix("```")
+                    .trim()
+                if (cleaned.endsWith("```")) {
+                    cleaned = cleaned.removeSuffix("```").trim()
+                }
+            }
+            val startIdx = cleaned.indexOf('{')
+            val endIdx = cleaned.lastIndexOf('}')
+            if (startIdx >= 0 && endIdx > startIdx) {
+                return cleaned.substring(startIdx, endIdx + 1).trim()
+            }
+            return cleaned
+        }
+
         fun isAuthExpiredError(throwable: Throwable?): Boolean {
             if (throwable == null) return false
             if (isAppCheckTokenError(throwable)) return false

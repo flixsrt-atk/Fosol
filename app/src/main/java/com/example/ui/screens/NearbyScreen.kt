@@ -430,11 +430,21 @@ fun NearbyScreen(
                                 onSelectPlace = onSelectPlace,
                                 onViewOnMaps = { place ->
                                     val (primary, fallback) = NearbyLocatorService.buildMapsPlaceIntent(place)
-                                    NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                    NearbyLocatorService.launchMapsIntent(
+                                        context,
+                                        primary,
+                                        fallback,
+                                        NearbyLocatorService.buildMapsPlaceWebUri(place)
+                                    )
                                 },
                                 onNavigatePlace = { place ->
                                     val (primary, fallback) = NearbyLocatorService.buildMapsNavigateIntent(place)
-                                    NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                    NearbyLocatorService.launchMapsIntent(
+                                        context,
+                                        primary,
+                                        fallback,
+                                        NearbyLocatorService.buildMapsNavigateWebUri(place)
+                                    )
                                 },
                                 onCallPhone = { place, phone ->
                                     if (place.type == PlaceType.KRISHI_OFFICE) {
@@ -476,7 +486,7 @@ fun NearbyScreen(
             } else {
                 // 2.7 Compact Phone Layout: Interactive Map behind BottomSheetScaffold list + pinned bottom CTA
                 val scaffoldState = rememberBottomSheetScaffoldState()
-                val sheetPeek = (availableHeight * 0.48f).coerceIn(200.dp, 450.dp)
+                val sheetPeek = (availableHeight * 0.42f).coerceIn(210.dp, 360.dp)
 
                 BottomSheetScaffold(
                     scaffoldState = scaffoldState,
@@ -544,11 +554,21 @@ fun NearbyScreen(
                                     onDismiss = { onSelectPlace(null) },
                                     onViewOnMaps = {
                                         val (primary, fallback) = NearbyLocatorService.buildMapsPlaceIntent(selectedPlace)
-                                        NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                        NearbyLocatorService.launchMapsIntent(
+                                            context,
+                                            primary,
+                                            fallback,
+                                            NearbyLocatorService.buildMapsPlaceWebUri(selectedPlace)
+                                        )
                                     },
                                     onNavigate = {
                                         val (primary, fallback) = NearbyLocatorService.buildMapsNavigateIntent(selectedPlace)
-                                        NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                        NearbyLocatorService.launchMapsIntent(
+                                            context,
+                                            primary,
+                                            fallback,
+                                            NearbyLocatorService.buildMapsNavigateWebUri(selectedPlace)
+                                        )
                                     },
                                     onCall = { phone ->
                                         if (selectedPlace.type == PlaceType.KRISHI_OFFICE) {
@@ -566,11 +586,21 @@ fun NearbyScreen(
                                     onSelectPlace = { place -> onSelectPlace(place) },
                                     onViewOnMaps = { place ->
                                         val (primary, fallback) = NearbyLocatorService.buildMapsPlaceIntent(place)
-                                        NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                        NearbyLocatorService.launchMapsIntent(
+                                            context,
+                                            primary,
+                                            fallback,
+                                            NearbyLocatorService.buildMapsPlaceWebUri(place)
+                                        )
                                     },
                                     onNavigatePlace = { place ->
                                         val (primary, fallback) = NearbyLocatorService.buildMapsNavigateIntent(place)
-                                        NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                                        NearbyLocatorService.launchMapsIntent(
+                                            context,
+                                            primary,
+                                            fallback,
+                                            NearbyLocatorService.buildMapsNavigateWebUri(place)
+                                        )
                                     },
                                     onCallPhone = { place, phone ->
                                         if (place.type == PlaceType.KRISHI_OFFICE) {
@@ -845,11 +875,21 @@ private fun NearbyMapContent(
                 onDismiss = { onSelectPlace(null) },
                 onViewOnMaps = {
                     val (primary, fallback) = NearbyLocatorService.buildMapsPlaceIntent(selectedPlace)
-                    NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                    NearbyLocatorService.launchMapsIntent(
+                        context,
+                        primary,
+                        fallback,
+                        NearbyLocatorService.buildMapsPlaceWebUri(selectedPlace)
+                    )
                 },
                 onNavigate = {
                     val (primary, fallback) = NearbyLocatorService.buildMapsNavigateIntent(selectedPlace)
-                    NearbyLocatorService.launchMapsIntent(context, primary, fallback)
+                    NearbyLocatorService.launchMapsIntent(
+                        context,
+                        primary,
+                        fallback,
+                        NearbyLocatorService.buildMapsNavigateWebUri(selectedPlace)
+                    )
                 },
                 onCall = { phone ->
                     if (selectedPlace.type == PlaceType.KRISHI_OFFICE) {

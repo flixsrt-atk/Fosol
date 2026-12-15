@@ -182,7 +182,7 @@ object ApprovedProductCatalog {
         language: AppLanguage,
         maxResults: Int = 3
     ): List<RecommendedProduct> {
-        if (healthStatus == HealthStatus.HEALTHY || imageIssue == ImageIssue.NOT_A_PLANT) {
+        if (healthStatus == HealthStatus.HEALTHY || imageIssue != ImageIssue.NONE) {
             return emptyList()
         }
         val entries = loadProducts(context)
@@ -279,28 +279,93 @@ object ApprovedProductCatalog {
     }
 }
 
+data class TrustAssessment(
+    val trustLevel: TrustLevel,
+    val confidencePercent: Int,
+    val topCandidateGap: Int?,
+    val qualityStatus: ImageQualityStatus,
+    val diseaseKnownForCrop: Boolean,
+    val downgradeReasons: List<String>
+)
+
 object DiagnosisTrustEvaluator {
     fun evaluateTrust(
         confidencePercent: Int,
         imageIssue: ImageIssue,
         candidateDiseases: List<CandidateDisease>,
-        highMin: Int = 75,
-        mediumMin: Int = 45,
-        candidateGapMin: Int = 15
-    ): TrustLevel {
-        if (imageIssue != ImageIssue.NONE) {
-            return TrustLevel.RETAKE_REQUIRED
-        }
+        highMin: Int = 80,
+        mediumMin: Int = 60,
+        candidateGapMin: Int = 15,
+        qualityStatus: ImageQualityStatus = ImageQualityStatus.OK,
+        diseaseKnownForCrop: Boolean = true
+    ): TrustLevel = evaluateTrustDetailed(
+        confidencePercent = confidencePercent,
+        imageIssue = imageIssue,
+        candidateDiseases = candidateDiseases,
+        highMin = highMin,
+        mediumMin = mediumMin,
+        candidateGapMin = candidateGapMin,
+        qualityStatus = qualityStatus,
+        diseaseKnownForCrop = diseaseKnownForCrop
+    ).trustLevel
+
+    fun evaluateTrustDetailed(
+        confidencePercent: Int,
+        imageIssue: ImageIssue,
+        candidateDiseases: List<CandidateDisease>,
+        highMin: Int = 80,
+        mediumMin: Int = 60,
+        candidateGapMin: Int = 15,
+        qualityStatus: ImageQualityStatus = ImageQualityStatus.OK,
+        diseaseKnownForCrop: Boolean = true
+    ): TrustAssessment {
         val clampedConf = confidencePercent.coerceIn(0, 100)
-        if (clampedConf < mediumMin) {
-            return TrustLevel.LOW
+        val topAltConfidence = candidateDiseases.maxOfOrNull { it.confidencePercent }
+        val gap = topAltConfidence?.let { clampedConf - it }
+
+        if (imageIssue != ImageIssue.NONE) {
+            return TrustAssessment(
+                trustLevel = TrustLevel.RETAKE_REQUIRED,
+                confidencePercent = clampedConf,
+                topCandidateGap = gap,
+                qualityStatus = qualityStatus,
+                diseaseKnownForCrop = diseaseKnownForCrop,
+                downgradeReasons = listOf("image_issue_${imageIssue.wireName.lowercase()}")
+            )
         }
-        val topAltConfidence = candidateDiseases.maxOfOrNull { it.confidencePercent } ?: 0
-        val gap = clampedConf - topAltConfidence
-        return if (clampedConf >= highMin && gap >= candidateGapMin) {
-            TrustLevel.HIGH
-        } else {
-            TrustLevel.MEDIUM
+
+        var tier = when {
+            clampedConf >= highMin -> 2
+            clampedConf >= mediumMin -> 1
+            else -> 0
         }
+
+        val reasons = mutableListOf<String>()
+        if (gap != null && gap < candidateGapMin) {
+            tier -= 1
+            reasons += "narrow_candidate_gap"
+        }
+        if (qualityStatus == ImageQualityStatus.POOR) {
+            tier -= 1
+            reasons += "poor_image_quality"
+        }
+        if (!diseaseKnownForCrop) {
+            tier -= 1
+            reasons += "unknown_disease_for_crop"
+        }
+
+        val resolvedTrust = when {
+            tier >= 2 -> TrustLevel.HIGH
+            tier == 1 -> TrustLevel.MEDIUM
+            else -> TrustLevel.LOW
+        }
+        return TrustAssessment(
+            trustLevel = resolvedTrust,
+            confidencePercent = clampedConf,
+            topCandidateGap = gap,
+            qualityStatus = qualityStatus,
+            diseaseKnownForCrop = diseaseKnownForCrop,
+            downgradeReasons = reasons
+        )
     }
 }
