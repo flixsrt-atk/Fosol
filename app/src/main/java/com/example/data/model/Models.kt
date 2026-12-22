@@ -180,6 +180,21 @@ data class RecommendedProduct(
     val protectiveGear: String = "",
     val source: String = ""
 ) {
+    fun isVerifiedDisplaySafe(): Boolean {
+        if (verificationRequired) return false
+        if (id.isBlank() || id.equals("custom", ignoreCase = true) || title.isBlank()) return false
+        return listOf(
+            id,
+            title,
+            activeIngredient,
+            doseGuide,
+            waitingPeriod,
+            category,
+            protectiveGear,
+            source
+        ).none { containsPlaceholderMarker(it) }
+    }
+
     fun toWireString(): String {
         val cleanId = id.replace("|", "_").trim().take(36)
         val cleanTitle = title.replace("|", "/").trim().take(64)
@@ -196,6 +211,14 @@ data class RecommendedProduct(
     }
 
     companion object {
+        private val PLACEHOLDER_MARKERS = listOf("todo", "placeholder", "dae_todo")
+
+        internal fun containsPlaceholderMarker(text: String): Boolean {
+            if (text.isBlank()) return false
+            val lower = text.lowercase()
+            return PLACEHOLDER_MARKERS.any { lower.contains(it) }
+        }
+
         fun fromWire(raw: String): RecommendedProduct? {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return null
@@ -219,9 +242,9 @@ data class RecommendedProduct(
                 RecommendedProduct(
                     id = "custom",
                     title = trimmed.take(120),
-                    activeIngredient = "TODO: Verify with Upazila Agriculture Officer",
-                    doseGuide = "TODO: Verify dose",
-                    waitingPeriod = "TODO: Verify PHI",
+                    activeIngredient = "",
+                    doseGuide = "",
+                    waitingPeriod = "",
                     verificationRequired = true
                 )
             }
@@ -380,6 +403,8 @@ data class ScanRecord(
         candidateDiseases.mapNotNull { CandidateDisease.fromWire(it) }.take(3)
     fun parsedRecommendedProducts(): List<RecommendedProduct> =
         recommendedProducts.mapNotNull { RecommendedProduct.fromWire(it) }.take(5)
+    fun parsedVerifiedRecommendedProducts(): List<RecommendedProduct> =
+        parsedRecommendedProducts().filter { it.isVerifiedDisplaySafe() }
 
     fun toCreateMap(uid: String): Map<String, Any> {
         val (coarseLat, coarseLon) = LocationPrivacy.coarsenLatLon(latitude, longitude)

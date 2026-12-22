@@ -160,6 +160,24 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidConsentVersionId(versionId) {
+      return versionId is string && versionId.matches('^[1-9][0-9]{0,5}$');
+    }
+
+    function isValidUserConsent(data, versionId) {
+      return data.termsVersion is int &&
+             data.termsVersion >= 1 &&
+             data.termsVersion <= 999999 &&
+             string(data.termsVersion) == versionId &&
+             data.acceptedAt is timestamp &&
+             data.acceptedAt <= request.time &&
+             data.appVersion is string &&
+             data.appVersion.size() >= 1 &&
+             data.appVersion.size() <= 40 &&
+             data.language in ['bn', 'en'] &&
+             data.analytics is bool;
+    }
+
     match /users/{userId} {
       allow get, list, delete: if isOwner(userId);
     }
@@ -280,6 +298,21 @@ service cloud.firestore {
                        isValidFeedback(incoming(), userId);
 
       allow delete: if isOwner(userId) && isValidId(feedbackId);
+    }
+
+    match /users/{userId}/consents/{version} {
+      allow get: if isOwner(userId) && isValidConsentVersionId(version);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidConsentVersionId(version) &&
+                       incoming().keys().hasAll(['termsVersion', 'acceptedAt', 'appVersion', 'language', 'analytics']) &&
+                       incoming().keys().hasOnly(['termsVersion', 'acceptedAt', 'appVersion', 'language', 'analytics']) &&
+                       isValidUserConsent(incoming(), version);
+
+      allow update: if false;
+
+      allow delete: if isOwner(userId) && isValidConsentVersionId(version);
     }
   }
 }

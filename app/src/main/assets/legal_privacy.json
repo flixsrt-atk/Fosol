@@ -1,0 +1,60 @@
+{
+  "docId": "privacy_policy",
+  "version": "1.0",
+  "effectiveDate": "Draft",
+  "legalEntity": "HealthyCropping student project (draft)",
+  "contactEmail": "To be provided before public release",
+  "titleBn": "গোপনীয়তা নীতি",
+  "titleEn": "Privacy Policy",
+  "sections": [
+    {
+      "id": "overview",
+      "headingBn": "পরিচিতি",
+      "bodyBn": "সুস্থ ফসল (HealthyCropping) পরিচালনা করছে HealthyCropping student project (draft)। আমরা কৃষক ও ব্যবহারকারীদের ব্যক্তিগত তথ্য সহজভাবে ও ন্যূনতম পরিসরে সুরক্ষিত রাখার চেষ্টা করি।",
+      "headingEn": "Overview",
+      "bodyEn": "HealthyCropping is operated by HealthyCropping student project (draft). This policy explains in plain language what information we collect, why we use it, who processes it, and how you control and delete your data."
+    },
+    {
+      "id": "data_collected",
+      "headingBn": "১. আমরা কোন কোন তথ্য সংগ্রহ করি",
+      "bodyBn": "• Google অ্যাকাউন্ট: সাইন-ইন ও ব্যক্তিগত ডেটা সুরক্ষিত রাখতে নাম, ইমেইল ঠিকানা এবং Firebase User UID।\n• ফসলের ছবি ও নোট: ক্যামেরা বা Android Photo Picker (বিস্তৃত স্টোরেজ পারমিশন ছাড়াই) থেকে দেওয়া ছবি, থাম্বনেইল, জাত ও লেখা/বলা নোট।\n• খামার ও রিমাইন্ডার: আপনার খামার/প্লটের তথ্য, চিকিৎসা পরিকল্পনা এবং পরিচর্যার রিমাইন্ডার ও অ্যালার্ম।\n• অবস্থান (Location): কেবল নিকটস্থ (Nearby) পর্দায় অনুমতি দিলে ডিভাইসে নির্ভুল অবস্থান ব্যবহৃত হয়; আর AI পরামর্শ, সংরক্ষিত স্ক্যান ও MET Norway আবহাওয়ার ঝুঁকি দেখতে স্থূল (coarse) অবস্থান ব্যবহৃত হয়।\n• ফিডব্যাক: স্ক্যান সহায়ক হয়েছে কি না, কারণ এবং কেবল আলাদা সম্মতি দিলে ছবি।\n• ক্র্যাশ ও অ্যানালিটিক্স (শুধু অপ্ট-ইন করলে): আপনি সম্মতি দিলে কেবল PII-মুক্ত ত্রুটি লগ ও ব্যবহারিক তথ্য সংগ্রহ করা হয়।",
+      "headingEn": "1. Data We Collect",
+      "bodyEn": "• Google Account: Display name, email address, and Firebase UID from Google Sign-In to authenticate and isolate your private data.\n• Crop Photos & Notes: Photos captured or chosen via Android Photo Picker (no broad storage permissions), thumbnails, crop variety, and written or voice notes.\n• Farm Data & Reminders: Farms/plots, treatment plans, and scheduled care reminders.\n• Location: Precise location is used on-device only when permitted on the Nearby screen; coarse location (district/upazila or rounded coordinates) is used for AI context, saved records, and MET Norway weather checks.\n• Feedback: Optional helpfulness vote, reason, and (only with explicit photo checkbox consent) attached photo.\n• Crash & Usage Analytics (Opt-In Only): Collected strictly if you opt in, using anonymized Crashlytics logs and PII-free events without photos, notes, names, UIDs, or exact GPS."
+    },
+    {
+      "id": "purposes",
+      "headingBn": "২. তথ্য ব্যবহারের উদ্দেশ্য",
+      "bodyBn": "অনলাইন AI ও অফলাইন টুলের মাধ্যমে ফসলের রোগের প্রাথমিক ধারণা দেওয়া, আপনার স্ক্যান ইতিহাস/খামার/রিমাইন্ডার সংরক্ষণ ও সিঙ্ক করা, স্থানীয় আবহাওয়া ঝুঁকির প্রাথমিক অনুমান দেখানো, নিকটস্থ কৃষি সহায়তা কেন্দ্র খোঁজা, নিরাপত্তা নিশ্চিত করা (App Check) এবং কেবল অপ্ট-ইন করলে অ্যাপের ত্রুটি সমাধান করা।",
+      "headingEn": "2. Purposes of Processing",
+      "bodyEn": "To provide online AI and offline crop screening, store and sync your scan history, farms, and reminders, display coarse weather risk estimates, locate nearby agricultural offices or agro shops, protect service integrity (App Check), and—only if opted in—fix crashes and improve reliability."
+    },
+    {
+      "id": "processors",
+      "headingBn": "৩. কারা তথ্য প্রক্রিয়াকরণ করে (Processors & Recipients)",
+      "bodyBn": "• Google Firebase / Google Cloud: Authentication, Cloud Firestore, Remote Config, App Check এবং অপ্ট-ইন করলে Crashlytics/Analytics।\n• Gemini (Firebase AI Logic-এর মাধ্যমে): অনলাইন স্ক্যান, তুলনা, ফলো-আপ ও অনুবাদের জন্য ছবি, নোট ও স্থূল এলাকা প্রক্রিয়াকরণ।\n• MET Norway (api.met.no, CC BY 4.0): আবহাওয়ার পূর্বাভাস আনতে কেবল স্থূল স্থানাঙ্ক (সর্বোচ্চ ৪ দশমিক স্থান) ও User-Agent পায় (নাম/ইমেইল/ছবি যায় না)।\n• OpenStreetMap / Overpass API / Nominatim: মানচিত্র টাইল ও নিকটস্থ কৃষি স্থান খুঁজতে মানচিত্র স্থানাঙ্ক ও User-Agent পায় (Google অ্যাকাউন্ট বা ছবি যায় না)।\nআমরা কোনো ব্যক্তিগত তথ্য বিক্রি করি না এবং বিজ্ঞাপন বা অ্যাড ট্র্যাকিং (AD_ID) ব্যবহার করি না।",
+      "headingEn": "3. Processors & Recipients",
+      "bodyEn": "• Google Firebase / Google Cloud: Authentication, Cloud Firestore, Remote Config, App Check, and opt-in Crashlytics/Analytics.\n• Google Gemini via Firebase AI Logic: Processes crop photos, notes, and coarse location during online diagnosis, comparison, follow-up, and translation.\n• MET Norway (api.met.no, CC BY 4.0): Receives only coarse coordinates (max 4 decimal places) and custom User-Agent for weather forecasts (no account info or photos).\n• OpenStreetMap / Overpass / Nominatim: Receives map coordinates/areas and custom User-Agent for tiles, geocoding, and place search (no Google account info or photos).\nWe never sell personal data or use advertising networks or Advertising IDs."
+    },
+    {
+      "id": "storage_retention",
+      "headingBn": "৪. সংরক্ষণ স্থান ও সময়সীমা",
+      "bodyBn": "আপনার ক্লাউড ডেটা Google Firebase / Google Cloud সার্ভারে সংরক্ষিত থাকে, যা বাংলাদেশের বাইরে অবস্থিত হতে পারে। আপনি নিজে কোনো স্ক্যান/খামার/রিমাইন্ডার বা পুরো অ্যাকাউন্ট মুছে না ফেলা পর্যন্ত আপনার তথ্য রাখা হয়।",
+      "headingEn": "4. Storage Location & Retention",
+      "bodyEn": "Cloud data is stored on Google Firebase / Google Cloud servers, which may be located outside Bangladesh. We retain your data until you delete individual records or delete your account."
+    },
+    {
+      "id": "deletion_security",
+      "headingBn": "৫. অ্যাপের ভেতর থেকে ডেটা অপসারণ ও নিরাপত্তা",
+      "bodyBn": "অনলাইনে থাকা অবস্থায় তিন-ডট (⋮) মেনু → \"অ্যাকাউন্ট ও ডেটা\" থেকে নিশ্চিত করে Google পুনরায় যাচাই করলে আপনার Firestore ডেটা (/farms, /scans, /media, /reminders, /plans, /feedback), ডিভাইস ক্যাশ (ভাষা ব্যতীত) এবং Firebase Auth অ্যাকাউন্ট স্থায়ীভাবে মুছে যাবে। সব যোগাযোগ HTTPS/TLS, App Check ও owner-only নিরাপত্তা নিয়মে সুরক্ষিত।",
+      "headingEn": "5. In-App Deletion & Security",
+      "bodyEn": "While online, open the three-dot menu → \"Account & data\", confirm, and complete Google re-authentication to permanently delete all Firestore records (/farms, /scans, /media, /reminders, /plans, /feedback), local caches (keeping display language), and your Firebase Auth account. Data in transit uses HTTPS/TLS alongside App Check and strict owner-only Firestore rules."
+    },
+    {
+      "id": "children_changes_contact",
+      "headingBn": "৬. শিশু, পরিবর্তন ও যোগাযোগ",
+      "bodyBn": "অ্যাপটি ১৩ বছরের কম বয়সী শিশুদের জন্য নয়; কোনো শিশুর তথ্য মুছতে চাইলে নিচের ইমেইলে জানান। নীতিমালা বদলালে কার্যকর তারিখ আপডেট হবে এবং গুরুত্বপূর্ণ পরিবর্তনে অ্যাপে জানানো হবে।\nআইনি সত্তা: HealthyCropping student project (draft)\nকার্যকর তারিখ: Draft\nযোগাযোগ: To be provided before public release",
+      "headingEn": "6. Children, Changes & Contact",
+      "bodyEn": "HealthyCropping is not directed to children under 13 (or local digital consent age). Policy updates revise the Effective Date and notify you in-app for material changes.\nLegal Entity: HealthyCropping student project (draft)\nEffective Date: Draft\nContact: To be provided before public release"
+    }
+  ]
+}

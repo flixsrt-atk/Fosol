@@ -1,12 +1,14 @@
 package com.example.ui.auth
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,14 +23,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -39,40 +44,49 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
+import com.example.BuildConfig
+import com.example.data.legal.LegalDocType
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
+import com.example.openExternalWebUrl
 import com.example.ui.components.LanguageTogglePill
+import com.example.ui.components.LegalDocumentDialog
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.appPrimaryButtonColors
-import com.example.ui.theme.elevatedTonalSurfaceColor
-import com.example.ui.theme.heroGradientColors
 import com.example.ui.theme.standardTonalSurfaceColor
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
     language: AppLanguage,
     strings: UiStrings,
     onLanguageChange: (AppLanguage) -> Unit,
     onAuthSuccess: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenPrivacyPolicy: (() -> Unit)? = null,
+    onOpenTermsOfUse: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { androidx.credentials.CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
     var isDisposed by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+
     DisposableEffect(Unit) {
         onDispose { isDisposed = true }
     }
@@ -104,63 +118,128 @@ fun AuthScreen(
         )
     }
 
+    val washColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(washColor, Color.Transparent),
+                        center = Offset(size.width * 0.82f, size.height * 0.14f),
+                        radius = size.maxDimension * 0.56f
+                    ),
+                    center = Offset(size.width * 0.82f, size.height * 0.14f),
+                    radius = size.maxDimension * 0.56f
+                )
+            }
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("auth_screen")
     ) {
         val isExpanded = maxWidth >= 840.dp
+        val maxContentWidth = if (isExpanded) 1040.dp else 540.dp
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
-                modifier = Modifier.widthIn(max = if (isExpanded) 1040.dp else 560.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Top brand + Bangla/EN pill
-                AuthTopBrandBar(
-                    language = language,
-                    strings = strings,
-                    onLanguageChange = onLanguageChange
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = maxContentWidth),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                if (isExpanded) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_tablet_two_pane"),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        AuthHeroBannerCard(
-                            strings = strings,
-                            modifier = Modifier.weight(1.1f)
-                        )
-                        Column(
-                            modifier = Modifier.weight(0.95f),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                    AuthTopBrandBar(
+                        language = language,
+                        strings = strings,
+                        onLanguageChange = onLanguageChange
+                    )
+
+                    if (isExpanded) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_tablet_two_pane"),
+                            horizontalArrangement = Arrangement.spacedBy(32.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AuthFeaturesCard(strings = strings)
-                            AuthErrorBanner(errorMessage = errorMessage)
-                            GoogleSignInCtaButton(
-                                isLoading = isLoading,
-                                strings = strings,
-                                onClick = startSignIn
-                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(20.dp)
+                            ) {
+                                AuthTitleSection(strings = strings)
+                                AuthIllustration(modifier = Modifier.fillMaxWidth())
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                AuthFeaturesCard(strings = strings)
+                                AuthErrorBanner(errorMessage = errorMessage)
+                                AuthLegalLinksRow(
+                                    strings = strings,
+                                    onPrivacyClick = {
+                                        if (onOpenPrivacyPolicy != null) onOpenPrivacyPolicy() else activeLegalDoc = LegalDocType.PRIVACY_POLICY
+                                    },
+                                    onTermsClick = {
+                                        if (onOpenTermsOfUse != null) onOpenTermsOfUse() else activeLegalDoc = LegalDocType.TERMS_OF_USE
+                                    }
+                                )
+                            }
                         }
+                    } else {
+                        AuthTitleSection(strings = strings)
+                        AuthIllustration(modifier = Modifier.fillMaxWidth())
+                        AuthFeaturesCard(strings = strings)
+                        AuthErrorBanner(errorMessage = errorMessage)
+                        AuthLegalLinksRow(
+                            strings = strings,
+                            onPrivacyClick = {
+                                if (onOpenPrivacyPolicy != null) onOpenPrivacyPolicy() else activeLegalDoc = LegalDocType.PRIVACY_POLICY
+                            },
+                            onTermsClick = {
+                                if (onOpenTermsOfUse != null) onOpenTermsOfUse() else activeLegalDoc = LegalDocType.TERMS_OF_USE
+                            }
+                        )
                     }
-                } else {
-                    AuthHeroBannerCard(strings = strings)
-                    AuthFeaturesCard(strings = strings)
-                    AuthErrorBanner(errorMessage = errorMessage)
-                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+
+            if (scrollState.canScrollForward) {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                )
+            }
+
+            // Pinned bottom-right primary rounded action button
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = maxContentWidth),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     GoogleSignInCtaButton(
                         isLoading = isLoading,
                         strings = strings,
@@ -168,6 +247,142 @@ fun AuthScreen(
                     )
                 }
             }
+        }
+    }
+
+    activeLegalDoc?.let { docType ->
+        val webUrl = when (docType) {
+            LegalDocType.PRIVACY_POLICY -> BuildConfig.PRIVACY_POLICY_URL
+            LegalDocType.TERMS_OF_USE -> BuildConfig.TERMS_OF_USE_URL
+        }
+        LegalDocumentDialog(
+            docType = docType,
+            initialLanguage = language,
+            strings = strings,
+            webUrl = webUrl,
+            onOpenWebUrl = { url -> openExternalWebUrl(context, url) },
+            onDismiss = { activeLegalDoc = null }
+        )
+    }
+}
+
+@Composable
+private fun AuthTitleSection(strings: UiStrings) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = strings.authHeadline,
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() }
+        )
+        Text(
+            text = strings.authSubhead,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun AuthIllustration(modifier: Modifier = Modifier) {
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val tertiaryContainer = MaterialTheme.colorScheme.tertiaryContainer
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+
+    Box(
+        modifier = modifier
+            .padding(vertical = 8.dp)
+            .testTag("auth_hero_card"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier.size(164.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = center
+                drawCircle(
+                    color = primaryContainer.copy(alpha = 0.55f),
+                    radius = size.minDimension * 0.48f,
+                    center = c
+                )
+                drawCircle(
+                    color = tertiaryContainer.copy(alpha = 0.55f),
+                    radius = size.minDimension * 0.22f,
+                    center = Offset(size.width * 0.78f, size.height * 0.24f)
+                )
+                drawCircle(
+                    color = primaryContainer.copy(alpha = 0.90f),
+                    radius = size.minDimension * 0.34f,
+                    center = c
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = AppIcons.Sprout,
+                    contentDescription = null,
+                    tint = onPrimary,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AuthLegalLinksRow(
+    strings: UiStrings,
+    onPrivacyClick: () -> Unit,
+    onTermsClick: () -> Unit
+) {
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("auth_legal_links_row"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        TextButton(
+            onClick = onPrivacyClick,
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("auth_privacy_link_button")
+        ) {
+            Text(
+                text = strings.menuPrivacyPolicy,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    textDecoration = TextDecoration.Underline,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+        }
+        TextButton(
+            onClick = onTermsClick,
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("auth_terms_link_button")
+        ) {
+            Text(
+                text = strings.menuTermsOfUse,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    textDecoration = TextDecoration.Underline,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
         }
     }
 }
@@ -185,35 +400,29 @@ private fun AuthTopBrandBar(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.weight(1f)
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.primary),
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = AppIcons.Sprout,
                     contentDescription = strings.appTitle,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(26.dp)
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = strings.appTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = strings.appSubtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = strings.appTitle,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
         }
 
         LanguageTogglePill(
@@ -225,137 +434,16 @@ private fun AuthTopBrandBar(
 }
 
 @Composable
-private fun AuthHeroBannerCard(
-    strings: UiStrings,
-    modifier: Modifier = Modifier
-) {
-    val heroColors = heroGradientColors(MaterialTheme.colorScheme.primary)
-    val heroOverlayInk = MaterialTheme.colorScheme.onPrimary
-
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = elevatedTonalSurfaceColor(),
-        tonalElevation = 2.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .testTag("auth_hero_card")
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Brush.linearGradient(colors = heroColors))
-        ) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val w = size.width
-                val h = size.height
-                drawCircle(
-                    color = heroOverlayInk.copy(alpha = 0.16f),
-                    radius = h * 0.42f,
-                    center = Offset(w * 0.88f, h * 0.14f)
-                )
-                drawCircle(
-                    color = heroOverlayInk.copy(alpha = 0.12f),
-                    radius = h * 0.28f,
-                    center = Offset(w * 0.88f, h * 0.14f),
-                    style = Stroke(width = 2.5f)
-                )
-                val sweep = Path().apply {
-                    moveTo(0f, h * 0.34f)
-                    cubicTo(w * 0.32f, h * 0.20f, w * 0.68f, h * 0.42f, w, h * 0.24f)
-                }
-                drawPath(
-                    path = sweep,
-                    color = heroOverlayInk.copy(alpha = 0.18f),
-                    style = Stroke(width = 3f, cap = StrokeCap.Round)
-                )
-            }
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = heroOverlayInk.copy(alpha = 0.20f),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, heroOverlayInk.copy(alpha = 0.42f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Sparkles,
-                                contentDescription = null,
-                                tint = heroOverlayInk,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = strings.scanModeAutoLens,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = heroOverlayInk,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    Surface(
-                        color = heroOverlayInk.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, heroOverlayInk.copy(alpha = 0.35f)),
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = AppIcons.Leaf,
-                                contentDescription = null,
-                                tint = heroOverlayInk,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(topStart = 26.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = strings.authHeadline,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = strings.authSubhead,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun AuthFeaturesCard(strings: UiStrings) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = standardTonalSurfaceColor(),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("auth_features_card")
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             AuthFeatureRow(
@@ -379,7 +467,7 @@ private fun AuthErrorBanner(errorMessage: String?) {
     if (errorMessage == null) return
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("auth_error_banner")
@@ -402,34 +490,35 @@ private fun GoogleSignInCtaButton(
     Button(
         onClick = onClick,
         enabled = !isLoading,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = appPrimaryButtonColors(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 58.dp)
+            .heightIn(min = 54.dp)
             .testTag("google_sign_in_button")
     ) {
         if (isLoading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(20.dp),
                 color = MaterialTheme.colorScheme.onPrimary,
                 strokeWidth = 2.5.dp
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = strings.signingIn,
-                style = MaterialTheme.typography.titleMedium
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
             )
         } else {
             Icon(
                 imageVector = AppIcons.CheckCircle,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = strings.signInWithGoogle,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -447,16 +536,16 @@ private fun AuthFeatureRow(
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
         Text(

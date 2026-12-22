@@ -101,7 +101,6 @@ import com.example.data.offline.ScanImageCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.actionCardBorder
 import com.example.ui.theme.appAssistChipColors
 import com.example.ui.theme.appCardBorder
@@ -374,7 +373,8 @@ fun BeforeAfterRecoveryCard(
     timelineScans: List<ScanRecord> = emptyList(),
     onOpenTimelineScan: ((ScanRecord) -> Unit)? = null,
     language: AppLanguage = AppLanguage.ENGLISH,
-    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null
+    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null,
+    aiImagePreviewEnabled: Boolean = false
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -499,12 +499,14 @@ fun BeforeAfterRecoveryCard(
                 )
             }
 
-            // Clear Mode Separation: Mode B (Actual After user follow-up) vs Mode A (Expected After AI)
+            val effectiveMode = if (aiImagePreviewEnabled) selectedMode else BeforeAfterMode.ACTUAL_AFTER
+
+            // Clear Mode Separation: Mode B (Actual After user follow-up) vs Mode A (Expected After AI, gated)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val actualSelected = selectedMode == BeforeAfterMode.ACTUAL_AFTER
+                val actualSelected = effectiveMode == BeforeAfterMode.ACTUAL_AFTER
                 FilterChip(
                     selected = actualSelected,
                     onClick = { selectedMode = BeforeAfterMode.ACTUAL_AFTER },
@@ -513,25 +515,27 @@ fun BeforeAfterRecoveryCard(
                     label = { Text(strings.beforeAfterModeActual) },
                     modifier = Modifier.testTag("before_after_mode_actual")
                 )
-                val expectedSelected = selectedMode == BeforeAfterMode.EXPECTED_AFTER
-                FilterChip(
-                    selected = expectedSelected,
-                    onClick = { selectedMode = BeforeAfterMode.EXPECTED_AFTER },
-                    colors = appFilterChipColors(),
-                    border = appFilterChipBorder(expectedSelected),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = AppIcons.Sparkles,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = { Text(strings.beforeAfterModeExpected) },
-                    modifier = Modifier.testTag("before_after_mode_expected")
-                )
+                if (aiImagePreviewEnabled) {
+                    val expectedSelected = effectiveMode == BeforeAfterMode.EXPECTED_AFTER
+                    FilterChip(
+                        selected = expectedSelected,
+                        onClick = { selectedMode = BeforeAfterMode.EXPECTED_AFTER },
+                        colors = appFilterChipColors(),
+                        border = appFilterChipBorder(expectedSelected),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = AppIcons.Sparkles,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(strings.beforeAfterModeExpected) },
+                        modifier = Modifier.testTag("before_after_mode_expected")
+                    )
+                }
             }
 
-            if (selectedMode == BeforeAfterMode.EXPECTED_AFTER) {
+            if (aiImagePreviewEnabled && effectiveMode == BeforeAfterMode.EXPECTED_AFTER) {
                 if (beforeAfterState.isGeneratingExpected) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -875,7 +879,7 @@ fun BeforeAfterRecoveryCard(
                                 )
                                 Text(
                                     text = localizeDigits("$resolvedRecoveryPct%", language),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlusJakartaFontFamily),
+                                    style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = barColor
                                 )
@@ -1020,7 +1024,7 @@ fun BeforeAfterRecoveryCard(
                                     ) {
                                         Text(
                                             text = shortDate,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isActive) {
                                                 MaterialTheme.colorScheme.onPrimaryContainer
@@ -1032,7 +1036,7 @@ fun BeforeAfterRecoveryCard(
                                         displayPct?.takeIf { it != resolvedRecoveryPct }?.let { pct ->
                                             Text(
                                                 text = localizeDigits("$pct% · ${strings.recoveryEstimateLabel}", language),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = PlusJakartaFontFamily),
+                                                style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
@@ -1392,7 +1396,7 @@ fun SetCareReminderDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = timeLabel,
-                                style = MaterialTheme.typography.headlineLarge.copy(fontFamily = PlusJakartaFontFamily),
+                                style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -2139,7 +2143,7 @@ private fun HomeCareReminderRow(
                 ) {
                     Text(
                         text = timeText,
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (isDueNow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

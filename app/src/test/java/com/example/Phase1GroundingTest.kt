@@ -26,6 +26,7 @@ import com.example.data.model.ScanRecord
 import com.example.data.model.TrustLevel
 import com.example.data.offline.AiProductRecommendationInput
 import com.example.data.offline.ApprovedProductCatalog
+import com.example.data.offline.ApprovedProductEntry
 import com.example.data.offline.DiagnosisTrustEvaluator
 import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.i18n.AppLanguage
@@ -94,30 +95,54 @@ class Phase1GroundingTest {
     }
 
     @Test
-    fun `approved product catalog matches bundled whitelist drops unapproved ids and grounds disease knowledge`() {
+    fun `approved product catalog excludes unverified todo entries drops unapproved ids and grounds disease knowledge`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val loaded = ApprovedProductCatalog.loadProducts(context)
-        assertTrue(loaded.isNotEmpty())
-        val firstAllowedId = loaded.first { CropType.RICE in it.cropTypes }.id
+        val rawLoaded = ApprovedProductCatalog.loadProducts(context)
+        assertTrue(rawLoaded.isNotEmpty())
+        val verifiedLoaded = ApprovedProductCatalog.loadVerifiedProducts(context)
+        // Bundled asset currently has verificationRequired=true / TODO entries, which must never be exposed
+        assertTrue(verifiedLoaded.isEmpty())
 
-        val validated = ApprovedProductCatalog.validateAndResolveProducts(
-            context = context,
+        val verifiedEntry = ApprovedProductEntry(
+            id = "verified_rice_fungicide_guide",
+            cropTypes = listOf(CropType.RICE),
+            diseaseKeywords = listOf("blast", "fungicide", "pyricularia"),
+            productTitleBn = "ধানের ব্লাস্ট অনুমোদিত ছত্রাকনাশক",
+            productTitleEn = "Rice Blast Fungicide Guide",
+            activeIngredient = "Tricyclazole 75% WP",
+            doseGuide = "0.6 g/L water",
+            waitingPeriod = "14 days",
+            category = "fungicide",
+            verificationRequired = false,
+            preHarvestDays = 14,
+            protectiveGear = "Gloves and mask",
+            source = "DAE Guideline"
+        )
+        val unverifiedTodoEntry = verifiedEntry.copy(
+            id = "dae_todo_rice_fungal",
+            productTitleEn = "TODO: Unverified guide",
+            verificationRequired = true
+        )
+
+        val validated = ApprovedProductCatalog.validateAndResolveProductsFromEntries(
+            entries = listOf(verifiedEntry, unverifiedTodoEntry),
             cropType = CropType.RICE,
             diseaseName = "Rice Blast",
             scientificName = "Pyricularia oryzae",
             aiRecommendedProducts = listOf(
                 AiProductRecommendationInput(id = "unapproved_fake_brand_x99", doseNote = "99ml/L"),
-                AiProductRecommendationInput(id = firstAllowedId)
+                AiProductRecommendationInput(id = "dae_todo_rice_fungal"),
+                AiProductRecommendationInput(id = verifiedEntry.id)
             ),
             healthStatus = HealthStatus.MILD,
             imageIssue = ImageIssue.NONE,
             language = AppLanguage.ENGLISH
         )
-        assertEquals(listOf(firstAllowedId), validated.map { it.id })
+        assertEquals(listOf(verifiedEntry.id), validated.map { it.id })
 
-        // Unknown-only AI products yield empty list (allowing SEVERE fallback banner)
-        val noneValid = ApprovedProductCatalog.validateAndResolveProducts(
-            context = context,
+        // Unknown-only AI products yield empty list (allowing officer / 16123 fallback banner)
+        val noneValid = ApprovedProductCatalog.validateAndResolveProductsFromEntries(
+            entries = listOf(verifiedEntry),
             cropType = CropType.RICE,
             diseaseName = "Rice Blast",
             scientificName = "Pyricularia oryzae",
@@ -137,8 +162,8 @@ class Phase1GroundingTest {
         assertTrue(topMatches.size in 1..3)
         assertTrue(topMatches.all { it.cropType == CropType.RICE })
 
-        val matched = ApprovedProductCatalog.matchProducts(
-            context = context,
+        val matched = ApprovedProductCatalog.matchProductsFromEntries(
+            entries = listOf(verifiedEntry, unverifiedTodoEntry),
             cropType = CropType.RICE,
             diseaseName = "Rice Blast",
             scientificName = "Pyricularia oryzae",
@@ -147,8 +172,8 @@ class Phase1GroundingTest {
         )
         assertTrue(matched.isNotEmpty())
         assertTrue(matched.none { it.title.contains("unapproved_fake_brand_x99", ignoreCase = true) })
-        assertTrue(matched.all { it.verificationRequired })
-        assertTrue(matched.any { it.activeIngredient.contains("TODO", ignoreCase = true) })
+        assertTrue(matched.none { it.verificationRequired })
+        assertTrue(matched.none { it.activeIngredient.contains("TODO", ignoreCase = true) })
     }
 
     @Test
@@ -354,13 +379,13 @@ class Phase1GroundingTest {
             ),
             recommendedProducts = listOf(
                 RecommendedProduct(
-                    id = "dae_todo_rice_fungal",
-                    title = "TODO: Rice Fungal Management Guide",
-                    activeIngredient = "TODO: Verify active ingredient",
-                    doseGuide = "TODO: Verify dose per acre",
-                    waitingPeriod = "TODO: Verify PHI",
+                    id = "verified_rice_fungal",
+                    title = "Rice Blast Management Guide",
+                    activeIngredient = "Tricyclazole 75% WP",
+                    doseGuide = "0.6 g/L water",
+                    waitingPeriod = "14 days",
                     category = "fungicide",
-                    verificationRequired = true
+                    verificationRequired = false
                 ).toWireString()
             )
         )
@@ -391,7 +416,7 @@ class Phase1GroundingTest {
         composeRule.onNodeWithText("Brown Spot", substring = true).performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("recommended_products_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(strings.recommendedProductsVerifyBadge).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Rice Blast Management Guide").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("diagnosis_safety_line").performScrollTo().assertIsDisplayed()
     }
 

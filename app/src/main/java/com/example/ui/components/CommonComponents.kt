@@ -81,7 +81,6 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.LocalReduceMotion
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.actionCardBorder
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appCardElevation
@@ -604,7 +603,7 @@ fun DiseaseGuideCard(
                 if (entry.scientificName.isNotBlank()) {
                     Text(
                         text = entry.scientificName,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = PlusJakartaFontFamily),
+                        style = MaterialTheme.typography.bodySmall,
                         fontStyle = FontStyle.Italic,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

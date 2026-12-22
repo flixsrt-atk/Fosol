@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -116,11 +115,11 @@ fun AppBottomNavigationBar(
 ) {
     Column(modifier = modifier.testTag("app_bottom_navigation")) {
         HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
         )
         NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 0.dp,
             windowInsets = WindowInsets.navigationBars
         ) {
@@ -182,7 +181,7 @@ fun AppNavigationRail(
             .testTag("app_navigation_rail")
     ) {
         NavigationRail(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxHeight()
         ) {
             Spacer(modifier = Modifier.weight(1f))
@@ -227,8 +226,8 @@ fun AppNavigationRail(
             Spacer(modifier = Modifier.weight(1f))
         }
         VerticalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
         )
     }
 }
@@ -246,11 +245,7 @@ private fun NavTabIcon(
             } else {
                 MaterialTheme.colorScheme.primaryContainer
             },
-            border = if (selected) {
-                null
-            } else {
-                BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
-            },
+            border = null,
             modifier = Modifier
                 .defaultMinSize(minWidth = 60.dp, minHeight = 32.dp)
                 .testTag("nav_scan_pill")

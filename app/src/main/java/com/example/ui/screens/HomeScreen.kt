@@ -57,8 +57,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.CareReminder
@@ -71,9 +74,11 @@ import com.example.data.model.TreatmentPlan
 import com.example.data.model.TreatmentPlanStatus
 import com.example.data.offline.ScanImageCodec
 import com.example.data.repository.RemoteConfigRepository
+import com.example.data.weather.MET_NORWAY_LICENSE_URL
 import com.example.data.weather.WeatherReport
 import com.example.data.weather.WeatherRepository
 import com.example.data.weather.WeatherRiskLevel
+import java.util.Locale
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.AppEmptyOrErrorStateCard
@@ -85,7 +90,6 @@ import com.example.ui.components.cropIconFor
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.localizeDigits
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.actionCardBorder
 import com.example.ui.theme.appCardElevation
 import com.example.ui.theme.appOutlinedButtonColors
@@ -187,7 +191,8 @@ fun HomeScreen(
                     )
                     Text(
                         text = userName?.takeIf { it.isNotBlank() } ?: strings.homeFarmerFallback,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -339,12 +344,11 @@ fun HomeScreen(
                     ) {
                         items(CropType.farmCropEntries) { crop ->
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = actionCardBorder(),
+                                shape = RoundedCornerShape(50),
+                                color = standardTonalSurfaceColor(),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(50))
                                     .clickable { onStartScan(crop) }
                                     .testTag("quick_crop_${crop.wireName.lowercase()}")
                             ) {
@@ -559,28 +563,27 @@ private fun HomeWeatherRiskDialog(
                                     language
                                 ),
                                 style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = PlusJakartaFontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                text = WeatherRepository.wmoConditionLabel(weatherReport.weatherCode, strings),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = weatherIconFor(weatherReport.symbolCode),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = WeatherRepository.symbolCodeLabel(weatherReport.symbolCode, strings),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        Text(
-                            text = localizeDigits(
-                                String.format(
-                                    strings.weatherFeelsLikeFmt,
-                                    WeatherRepository.formatRoundedTemp(weatherReport.apparentTemperatureC)
-                                ),
-                                language
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
 
                     FlowRow(
@@ -594,13 +597,19 @@ private fun HomeWeatherRiskDialog(
                             )
                         )
                         WeatherMetricBadge(
-                            label = "${strings.weatherRainChanceLabel}: ${
-                                localizeDigits("${weatherReport.rainProbPercent}%", language)
+                            label = "${strings.weatherRainAmountLabel}: ${
+                                localizeDigits(
+                                    String.format(Locale.US, strings.weatherRainMmFmt, weatherReport.precipitationMm),
+                                    language
+                                )
                             }"
                         )
                         WeatherMetricBadge(
                             label = "${strings.weatherWindLabel}: ${
-                                localizeDigits("${WeatherRepository.formatRoundedTemp(weatherReport.windSpeedKmh)} km/h", language)
+                                localizeDigits(
+                                    String.format(Locale.US, strings.weatherWindMsFmt, weatherReport.windSpeedMs),
+                                    language
+                                )
                             }"
                         )
                     }
@@ -631,7 +640,7 @@ private fun HomeWeatherRiskDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "$riskWord • $sprayText",
+                                    text = "$riskWord (${strings.weatherRiskEarlyEstimateLabel}) • $sprayText",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = riskColors.content
@@ -678,13 +687,24 @@ private fun HomeWeatherRiskDialog(
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
-                                            Text(
-                                                text = WeatherRepository.wmoConditionLabel(day.weatherCode, strings),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = weatherIconFor(day.symbolCode),
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = WeatherRepository.symbolCodeLabel(day.symbolCode, strings),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
@@ -693,13 +713,15 @@ private fun HomeWeatherRiskDialog(
                                                     language
                                                 ),
                                                 style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontFamily = PlusJakartaFontFamily,
                                                     fontWeight = FontWeight.Bold
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
-                                                text = localizeDigits("${day.rainProbPercent}%", language),
+                                                text = localizeDigits(
+                                                    String.format(Locale.US, strings.weatherRainMmFmt, day.precipitationMm),
+                                                    language
+                                                ),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
@@ -717,10 +739,8 @@ private fun HomeWeatherRiskDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text(
-                        text = strings.weatherAttributionText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    MetNorwayAttributionRow(
+                        strings = strings,
                         modifier = Modifier.testTag("weather_dialog_attribution")
                     )
                     if (!weatherError.isNullOrBlank()) {
@@ -840,7 +860,7 @@ private fun HomeTodayCard(
                     )
                 }
 
-                // Weather-risk chip backed by live Open-Meteo telemetry when enabled
+                // Weather-risk chip backed by live MET Norway telemetry when enabled
                 val chipRiskColors = when {
                     !weatherAlertsEnabled || weatherReport == null -> null
                     weatherReport.riskLevel == WeatherRiskLevel.LOW -> statusHealthyColors()
@@ -856,7 +876,7 @@ private fun HomeTodayCard(
                             WeatherRiskLevel.MODERATE -> strings.weatherRiskLevelModerate
                             WeatherRiskLevel.HIGH -> strings.weatherRiskLevelHigh
                         }
-                        localizeDigits(
+                        val formattedBase = localizeDigits(
                             String.format(
                                 strings.weatherChipLiveFmt,
                                 WeatherRepository.formatRoundedTemp(weatherReport.temperatureC),
@@ -864,6 +884,7 @@ private fun HomeTodayCard(
                             ),
                             language
                         )
+                        "$formattedBase (${strings.weatherRiskEarlyEstimateLabel})"
                     }
                     isWeatherLoading ->
                         "${strings.homeWeatherRiskCheckLabel}: ${strings.weatherLoadingLabel}"
@@ -1039,10 +1060,8 @@ private fun HomeTodayCard(
             }
 
             if (weatherAlertsEnabled && weatherReport != null) {
-                Text(
-                    text = strings.weatherAttributionText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                MetNorwayAttributionRow(
+                    strings = strings,
                     modifier = Modifier.testTag("home_weather_attribution")
                 )
             }
@@ -1688,3 +1707,51 @@ fun RecentScanCard(
         }
     }
 }
+
+internal fun weatherIconFor(symbolCode: String): androidx.compose.ui.graphics.vector.ImageVector {
+    val base = WeatherRepository.baseSymbolCode(symbolCode)
+    return when {
+        base == "clearsky" || base == "fair" -> AppIcons.CloudCheck
+        base.contains("thunder") -> AppIcons.AlertTriangle
+        else -> AppIcons.CloudQueue
+    }
+}
+
+@Composable
+internal fun MetNorwayAttributionRow(
+    strings: UiStrings,
+    modifier: Modifier = Modifier
+) {
+    val uriHandler = LocalUriHandler.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(
+                role = Role.Button,
+                onClickLabel = strings.aboutWeatherLicenseDesc
+            ) {
+                runCatching { uriHandler.openUri(MET_NORWAY_LICENSE_URL) }
+            }
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = strings.weatherAttributionText,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Text(
+            text = "• ${strings.aboutWeatherLicenseLink}",
+            style = MaterialTheme.typography.labelSmall.copy(
+                textDecoration = TextDecoration.Underline,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+

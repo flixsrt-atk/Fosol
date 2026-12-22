@@ -119,7 +119,6 @@ import com.example.ui.components.localizeDigits
 import com.example.ui.components.openMapsCategorySearch
 import com.example.ui.components.openMapsPin
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appFilterChipBorder
 import com.example.ui.theme.appFilterChipColors
@@ -194,7 +193,10 @@ fun FarmsAndGuideScreen(
         plantingDateEpochMs: Long?,
         expectedHarvestDateEpochMs: Long?,
         onComplete: () -> Unit
-    ) -> Unit)? = null
+    ) -> Unit)? = null,
+    aiImagePreviewEnabled: Boolean = false,
+    openAddFarmTrigger: Boolean = false,
+    onConsumeOpenAddFarm: () -> Unit = {}
 ) {
     val allScans = (scansState as? UiState.Success)?.data.orEmpty()
     val effectiveComparisonScans = remember(comparisonScans, allScans) {
@@ -211,6 +213,15 @@ fun FarmsAndGuideScreen(
     var guideCropFilter by remember { mutableStateOf<CropType?>(null) }
     var expandedGuideId by remember(initialGuideEntryId) { mutableStateOf(initialGuideEntryId) }
     val guideListState = rememberLazyListState()
+
+    LaunchedEffect(openAddFarmTrigger) {
+        if (openAddFarmTrigger) {
+            selectedSegment = 0
+            editingFarm = null
+            showFarmDialog = true
+            onConsumeOpenAddFarm()
+        }
+    }
 
     LaunchedEffect(preselectedScanId) {
         if (!preselectedScanId.isNullOrBlank()) {
@@ -463,7 +474,8 @@ fun FarmsAndGuideScreen(
                                         hasMoreComparisonScans = hasMoreComparisonScans,
                                         isLoadingMoreComparisonScans = isLoadingMoreComparisonScans,
                                         onLoadMoreComparisonScans = onLoadMoreComparisonScans,
-                                        onLoadFullPhoto = onLoadFullPhoto
+                                        onLoadFullPhoto = onLoadFullPhoto,
+                                        aiImagePreviewEnabled = aiImagePreviewEnabled
                                     )
                                 }
 
@@ -533,7 +545,8 @@ fun FarmsAndGuideScreen(
                                         hasMoreComparisonScans = hasMoreComparisonScans,
                                         isLoadingMoreComparisonScans = isLoadingMoreComparisonScans,
                                         onLoadMoreComparisonScans = onLoadMoreComparisonScans,
-                                        onLoadFullPhoto = onLoadFullPhoto
+                                        onLoadFullPhoto = onLoadFullPhoto,
+                                        aiImagePreviewEnabled = aiImagePreviewEnabled
                                     )
                                     CachedNearbyAgroCard(
                                         cachedNearby = cachedNearbyAgro,
@@ -586,9 +599,7 @@ fun FarmsAndGuideScreen(
                                                 String.format(strings.guideCountFmt, filteredGuides.size),
                                                 language
                                             ),
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontFamily = PlusJakartaFontFamily
-                                            ),
+                                            style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.primary,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -897,9 +908,7 @@ private fun FarmsHeaderActionRow(
                         String.format(strings.farmCountFmt, farmsState.data.size),
                         language
                     ),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = PlusJakartaFontFamily
-                    ),
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("farms_count_pill")
                 )
@@ -1061,9 +1070,7 @@ private fun FarmCard(
                         }.joinToString(" • ")
                         Text(
                             text = localizeDigits(metaSub, language),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = PlusJakartaFontFamily
-                            ),
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -1151,9 +1158,7 @@ private fun FarmCard(
                                     language
                                 )
                             },
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = PlusJakartaFontFamily
-                            ),
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f)
@@ -1196,9 +1201,7 @@ private fun FarmCard(
                                                 String.format(strings.farmOpenPlansFmt, openPlansCount),
                                                 language
                                             ),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = PlusJakartaFontFamily
-                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
@@ -1317,15 +1320,16 @@ private fun FarmCard(
                                     shape = RoundedCornerShape(50),
                                     color = riskColors.container
                                 ) {
-                                    Text(
-                                        text = localizeDigits(
-                                            String.format(
-                                                strings.weatherChipLiveFmt,
-                                                WeatherRepository.formatRoundedTemp(weatherReport.temperatureC),
-                                                riskWord
-                                            ),
-                                            language
+                                    val baseChipText = localizeDigits(
+                                        String.format(
+                                            strings.weatherChipLiveFmt,
+                                            WeatherRepository.formatRoundedTemp(weatherReport.temperatureC),
+                                            riskWord
                                         ),
+                                        language
+                                    )
+                                    Text(
+                                        text = "$baseChipText (${strings.weatherRiskEarlyEstimateLabel})",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = riskColors.content,
@@ -1362,11 +1366,7 @@ private fun FarmCard(
                             }
                         }
                         if (weatherReport != null) {
-                            Text(
-                                text = strings.weatherAttributionText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            MetNorwayAttributionRow(strings = strings)
                         }
                     }
                 }
@@ -1902,7 +1902,8 @@ private fun BeforeAfterComparisonSection(
     hasMoreComparisonScans: Boolean = false,
     isLoadingMoreComparisonScans: Boolean = false,
     onLoadMoreComparisonScans: (() -> Unit)? = null,
-    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null
+    onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null,
+    aiImagePreviewEnabled: Boolean = false
 ) {
     if (allScans.isEmpty()) {
         Surface(
@@ -2101,7 +2102,8 @@ private fun BeforeAfterComparisonSection(
             timelineScans = timelineScans,
             onOpenTimelineScan = onOpenFollowUpScan,
             language = language,
-            onLoadFullPhoto = onLoadFullPhoto
+            onLoadFullPhoto = onLoadFullPhoto,
+            aiImagePreviewEnabled = aiImagePreviewEnabled
         )
     }
 }
@@ -2127,17 +2129,12 @@ private fun BeforeAfterScanSelectorChip(
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        border = if (selected) {
-            BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            appCardBorder()
-        },
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else standardTonalSurfaceColor(),
         modifier = Modifier
             .widthIn(min = 176.dp, max = 236.dp)
             .heightIn(min = 58.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .selectable(
                 selected = selected,
                 onClick = onClick,

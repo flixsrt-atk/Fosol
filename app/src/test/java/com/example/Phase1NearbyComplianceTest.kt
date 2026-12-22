@@ -226,8 +226,8 @@ class Phase1NearbyComplianceTest {
             forceRefresh = true
         )
         assertTrue(result1.places.any { it.name == "Karatoa Agro Shop" })
-        // Since Overpass returned 0 KRISHI_OFFICE items, nearest Upazila Agriculture Office(s) are merged with source labels
-        assertTrue(result1.places.any { it.type == PlaceType.KRISHI_OFFICE && !it.sourceLabel.isNullOrBlank() })
+        // Since bundled upazila catalog has no verified:true entries, unverified placeholder offices are NOT injected
+        assertFalse(result1.places.any { it.type == PlaceType.KRISHI_OFFICE })
         assertFalse(result1.usingFallbackOffices)
         assertTrue(seenUrls.contains("https://mirror1.example.org/api/interpreter"))
         assertTrue(seenUrls.contains("https://mirror2.example.org/api/interpreter"))
@@ -251,11 +251,39 @@ class Phase1NearbyComplianceTest {
     }
 
     @Test
-    fun `upazila agri offices catalog loads placeholders with source labels and migrates v6 cache cleanly`() = runBlocking {
+    fun `upazila agri offices catalog excludes unverified placeholders accepts verified entries and migrates v6 cache cleanly`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val upazilaEntries = UpazilaAgriOfficeCatalog.loadEntries(context)
-        assertTrue(upazilaEntries.size >= 10)
-        assertTrue(upazilaEntries.all { it.phone == null && it.source.isNotBlank() })
+        assertTrue(upazilaEntries.all { it.verified && !it.phone.isNullOrBlank() })
+
+        val sampleJson = """
+            [
+              {
+                "name": "Placeholder Upazila Office",
+                "upazila": "Test",
+                "district": "Dhaka",
+                "lat": 23.75,
+                "lon": 90.38,
+                "phone": null,
+                "source": "DAE Directory",
+                "verified": false
+              },
+              {
+                "name": "Bogura Sadar Upazila Agriculture Office",
+                "upazila": "Bogura Sadar",
+                "district": "Bogura",
+                "lat": 24.8465,
+                "lon": 89.3776,
+                "phone": "+8801711000000",
+                "source": "DAE Directory",
+                "verified": true
+              }
+            ]
+        """.trimIndent()
+        val parsedVerified = UpazilaAgriOfficeCatalog.parseJson(sampleJson)
+        assertEquals(1, parsedVerified.size)
+        assertEquals("Bogura Sadar Upazila Agriculture Office", parsedVerified.first().name)
+        assertEquals("+8801711000000", parsedVerified.first().phone)
 
         val dbName = "phase1_migration_6_7_test.db"
         context.deleteDatabase(dbName)
@@ -386,31 +414,59 @@ class Phase1NearbyComplianceTest {
     }
 
     @Test
-    fun `fallback dae office catalog loads clean todo entries without invented phones and kicks in offline`() = runBlocking {
+    fun `fallback dae office catalog excludes unverified placeholders accepts verified json and signals directory fallback offline`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val entries = FallbackDaeOfficeCatalog.loadEntries(context)
-        assertTrue(entries.size >= 10)
-        // Must NEVER contain invented phone numbers
-        assertTrue(entries.all { it.phone == null })
-        assertTrue(entries.any { it.addressEn.contains("TODO") && it.addressBn.contains("TODO") })
+        // Bundled fallback catalog must never surface unverified entries or null phones
+        assertTrue(entries.all { it.verified && !it.phone.isNullOrBlank() })
 
-        val nearestToBogura = FallbackDaeOfficeCatalog.findNearest(
-            context = context,
-            originLat = 24.85,
-            originLon = 89.37,
-            language = AppLanguage.ENGLISH,
-            limit = 3
-        )
-        assertEquals("dae_ref_bogura", nearestToBogura.first().id)
-        assertTrue(nearestToBogura.first().isFallbackReference)
-        assertNull(nearestToBogura.first().phone)
+        val sampleJson = """
+            [
+              {
+                "id": "dae_ref_bogura",
+                "divisionBn": "বগুড়া",
+                "divisionEn": "Bogura",
+                "nameBn": "বগুড়া কৃষি অফিস",
+                "nameEn": "Bogura DAE Reference",
+                "addressBn": "বগুড়া সদর",
+                "addressEn": "Bogura Sadar",
+                "latitude": 24.85,
+                "longitude": 89.37,
+                "phone": "+8801712000000",
+                "verified": true
+              },
+              {
+                "id": "dae_unverified_todo",
+                "divisionBn": "ঢাকা",
+                "divisionEn": "Dhaka",
+                "nameBn": "TODO Office",
+                "nameEn": "Placeholder DAE Office",
+                "addressBn": "TODO",
+                "addressEn": "Placeholder address",
+                "latitude": 23.75,
+                "longitude": 90.38,
+                "phone": null,
+                "verified": false
+              }
+            ]
+        """.trimIndent()
+        val parsed = FallbackDaeOfficeCatalog.parseJson(sampleJson)
+        assertEquals(1, parsed.size)
+        assertEquals("dae_ref_bogura", parsed.first().id)
 
-        // JSON round-trip preserves isFallbackReference
-        val json = NearbyLocatorService.encodeRichPlacesJson(nearestToBogura)
+        val nearestFromParsed = parsed.map {
+            it.toNearbyPlace(distanceMeters = 500, language = AppLanguage.ENGLISH)
+        }
+        assertTrue(nearestFromParsed.first().isFallbackReference)
+        assertEquals("+8801712000000", nearestFromParsed.first().phone)
+
+        // JSON round-trip preserves isFallbackReference for verified places
+        val json = NearbyLocatorService.encodeRichPlacesJson(nearestFromParsed)
         val decoded = NearbyLocatorService.decodeRichPlacesJson(json)
+        assertEquals(1, decoded.size)
         assertTrue(decoded.first().isFallbackReference)
 
-        // When Overpass fails & Room cache is empty, NearbyLocatorService returns bundled DAE references
+        // When Overpass fails & Room cache is empty, NearbyLocatorService signals usingFallbackOffices=true without placeholder rows
         val failingClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 Response.Builder()
@@ -438,8 +494,7 @@ class Phase1NearbyComplianceTest {
             forceRefresh = true
         )
         assertTrue(offlineResult.usingFallbackOffices)
-        assertTrue(offlineResult.places.isNotEmpty())
-        assertTrue(offlineResult.places.all { it.isFallbackReference && it.type == PlaceType.KRISHI_OFFICE })
+        assertTrue(offlineResult.places.all { !it.phone.isNullOrBlank() && !it.address.orEmpty().contains("Placeholder", ignoreCase = true) })
         db.close()
     }
 

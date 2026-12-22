@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>সুস্থ ফসল (HealthyCropping) — Legal &amp; Privacy Hub</title>
+  <style>
+    :root {
+      --bg: #f6f8f5;
+      --surface: #ffffff;
+      --surface-alt: #eef3ec;
+      --primary: #1f6b3b;
+      --primary-soft: #dff1e4;
+      --text: #1b241d;
+      --muted: #526055;
+      --border: #d7e1d5;
+      --radius: 16px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101611;
+        --surface: #18211a;
+        --surface-alt: #202c22;
+        --primary: #6dd58c;
+        --primary-soft: #1b3b25;
+        --text: #e6efe7;
+        --muted: #b0beb2;
+        --border: #2e3b30;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Bengali", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      font-size: 16px;
+    }
+    .container { max-width: 860px; margin: 0 auto; padding: 24px 16px 56px; }
+    header, .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .top-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    h1 { margin: 0; font-size: 1.45rem; color: var(--primary); }
+    h2 { margin: 0 0 8px; font-size: 1.18rem; color: var(--primary); }
+    .muted { color: var(--muted); font-size: 0.94rem; }
+    .lang-tabs {
+      display: inline-flex;
+      gap: 6px;
+      background: var(--surface-alt);
+      padding: 4px;
+      border-radius: 999px;
+    }
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 14px;
+      min-height: 40px;
+      border-radius: 999px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .lang-btn[aria-pressed="true"] {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    @media (prefers-color-scheme: dark) {
+      .lang-btn[aria-pressed="true"] { color: #092612; }
+    }
+    .link-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    @media (min-width: 640px) {
+      .link-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    .doc-link {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      text-decoration: none;
+      color: var(--text);
+      min-height: 140px;
+    }
+    .doc-link:hover, .doc-link:focus-visible {
+      border-color: var(--primary);
+      outline: 2px solid var(--primary-soft);
+    }
+    .doc-cta {
+      margin-top: 12px;
+      color: var(--primary);
+      font-weight: 700;
+      font-size: 0.95rem;
+    }
+    .meta-box {
+      background: var(--surface-alt);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 0.92rem;
+    }
+    .hidden { display: none; }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-top: 22px;
+    }
+    a { color: var(--primary); }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div class="top-row">
+        <h1>সুস্থ ফসল &middot; HealthyCropping</h1>
+        <div class="lang-tabs" role="group" aria-label="Language selection">
+          <button type="button" class="lang-btn" data-lang="both" aria-pressed="true" onclick="setLang('both')">বাংলা + English</button>
+          <button type="button" class="lang-btn" data-lang="bn" aria-pressed="false" onclick="setLang('bn')">বাংলা</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false" onclick="setLang('en')">English</button>
+        </div>
+      </div>
+      <div class="lang-bn">
+        <p class="muted">সুস্থ ফসল অ্যান্ড্রয়েড অ্যাপের গোপনীয়তা নীতি, ব্যবহারের শর্তাবলি এবং অ্যাকাউন্ট ও ডেটা মুছে ফেলার নির্দেশিকা।</p>
+      </div>
+      <div class="lang-en">
+        <p class="muted">Official Privacy Policy, Terms of Use, and Account &amp; Data Deletion guide for the HealthyCropping Android app.</p>
+      </div>
+      <div class="meta-box">
+        <strong>Legal Entity / আইনি সত্তা:</strong> HealthyCropping student project (draft)<br />
+        <strong>Effective Date / কার্যকর তারিখ:</strong> Draft<br />
+        <strong>Contact / যোগাযোগ:</strong> To be provided before public release
+      </div>
+    </header>
+
+    <section class="link-grid" aria-label="Legal documents">
+      <a class="doc-link" href="./privacy-policy.html">
+        <div>
+          <h2>Privacy Policy</h2>
+          <p class="lang-bn muted">গোপনীয়তা নীতি: আমরা কী ডেটা সংগ্রহ করি, কীভাবে ব্যবহার করি এবং আপনি কীভাবে তা মুছতে পারেন।</p>
+          <p class="lang-en muted">What data we collect, third-party processors, retention, security, and deletion rights.</p>
+        </div>
+        <span class="doc-cta">পড়ুন / Read Privacy Policy &rarr;</span>
+      </a>
+
+      <a class="doc-link" href="./terms.html">
+        <div>
+          <h2>Terms of Use</h2>
+          <p class="lang-bn muted">ব্যবহারের শর্তাবলি: AI পরামর্শের সীমাবদ্ধতা, ব্যবহারকারীর দায়িত্ব ও সেবার শর্ত।</p>
+          <p class="lang-en muted">App scope, AI disclaimer, acceptable use, content license, and update re-acceptance.</p>
+        </div>
+        <span class="doc-cta">পড়ুন / Read Terms of Use &rarr;</span>
+      </a>
+
+      <a class="doc-link" href="./account-deletion.html">
+        <div>
+          <h2>Account Deletion</h2>
+          <p class="lang-bn muted">অ্যাকাউন্ট ও ডেটা অপসারণ: অ্যাপের ভেতর থেকে বা ইমেইলে স্থায়ীভাবে সব ডেটা মুছুন।</p>
+          <p class="lang-en muted">Step-by-step instructions to delete your account and all cloud + device data.</p>
+        </div>
+        <span class="doc-cta">দেখুন / Deletion Guide &rarr;</span>
+      </a>
+    </section>
+
+    <footer>
+      সুস্থ ফসল (HealthyCropping) &middot; HealthyCropping student project (draft) &middot; To be provided before public release
+    </footer>
+  </main>
+
+  <script>
+    function setLang(mode) {
+      var bnEls = document.querySelectorAll('.lang-bn');
+      var enEls = document.querySelectorAll('.lang-en');
+      bnEls.forEach(function(el) {
+        if (mode === 'en') el.classList.add('hidden'); else el.classList.remove('hidden');
+      });
+      enEls.forEach(function(el) {
+        if (mode === 'bn') el.classList.add('hidden'); else el.classList.remove('hidden');
+      });
+      document.querySelectorAll('.lang-btn').forEach(function(btn) {
+        btn.setAttribute('aria-pressed', btn.getAttribute('data-lang') === mode ? 'true' : 'false');
+      });
+    }
+  </script>
+</body>
+</html>

@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class NetworkMonitor(context: Context) {
+open class NetworkMonitor(context: Context) {
 
     private val connectivityManager =
         context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -20,7 +20,7 @@ class NetworkMonitor(context: Context) {
     private var activeNetworkBlocked: Boolean = false
 
     private val _isOnline = MutableStateFlow(false)
-    val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
+    open val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -84,7 +84,7 @@ class NetworkMonitor(context: Context) {
         }
     }
 
-    fun refresh(): Boolean {
+    open fun refresh(): Boolean {
         return runCatching {
             val active = connectivityManager.activeNetwork
             if (active == null) {

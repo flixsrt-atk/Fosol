@@ -114,14 +114,14 @@ class Phase6WorkManagerTest {
     }
 
     @Test
-    fun `WeatherAlertWorker enqueueDaily and cancel manage unique periodic work with network constraint`() {
+    fun `WeatherAlertWorker enqueueDaily and cancel manage unique periodic work without network constraint`() {
         WeatherAlertWorker.enqueueDaily(context)
 
         val scheduled = workManager
             .getWorkInfosForUniqueWork("daily_farm_weather_risk_check")
             .get()
         assertEquals(1, scheduled.size)
-        assertEquals(NetworkType.CONNECTED, scheduled.first().constraints.requiredNetworkType)
+        assertEquals(NetworkType.NOT_REQUIRED, scheduled.first().constraints.requiredNetworkType)
 
         WeatherAlertWorker.cancel(context)
         val afterCancel = workManager
@@ -190,7 +190,7 @@ class Phase6WorkManagerTest {
 
         val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val highHumidityProvider = object : WeatherProvider {
-            override val attributionText: String = "Weather data by Open-Meteo.com"
+            override val attributionText: String = "Weather data from MET Norway"
             override suspend fun fetchForecast(
                 latitude: Double,
                 longitude: Double,
@@ -201,22 +201,19 @@ class Phase6WorkManagerTest {
                     latitude = latitude,
                     longitude = longitude,
                     temperatureC = 26.0,
-                    apparentTemperatureC = 28.0,
                     humidityPercent = 92,
-                    windSpeedKmh = 6.0,
+                    windSpeedMs = 1.7,
                     precipitationMm = 14.0,
-                    rainProbPercent = 85,
-                    weatherCode = 65,
+                    symbolCode = "heavyrain",
                     riskLevel = WeatherRiskLevel.HIGH,
                     spraySuitable = false,
                     fetchedAtEpochMs = System.currentTimeMillis(),
                     dailyForecast = listOf(
                         DailyWeatherDay(
                             dateIso = todayIso,
-                            weatherCode = 65,
+                            symbolCode = "heavyrain",
                             tempMinC = 22.0,
                             tempMaxC = 28.0,
-                            rainProbPercent = 85,
                             precipitationMm = 14.0,
                             humidityMeanPercent = 90
                         )
@@ -224,10 +221,9 @@ class Phase6WorkManagerTest {
                     weatherWindow = listOf(
                         DailyWeatherDay(
                             dateIso = todayIso,
-                            weatherCode = 65,
+                            symbolCode = "heavyrain",
                             tempMinC = 22.0,
                             tempMaxC = 28.0,
-                            rainProbPercent = 85,
                             precipitationMm = 14.0,
                             humidityMeanPercent = 90
                         )
@@ -261,5 +257,103 @@ class Phase6WorkManagerTest {
         )
         val afterSecondRun = db.farmWeatherCacheDao().getByFarmId("farm_active")
         assertEquals(todayIso, afterSecondRun?.lastAlertedDayKey)
+    }
+
+    @Test
+    fun `weather alert worker cache-only mode evaluates fresh cache and skips cache older than 48 hours`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = HealthyCroppingDatabase.getInstance(context)
+        val uid = "worker_cache_only_user"
+        val nowMs = 1_766_000_000_000L
+        val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+
+        db.farmCacheDao().upsert(
+            FarmCacheEntity(
+                id = "farm_fresh",
+                userId = uid,
+                name = "Fresh Plot",
+                primaryCrop = CropType.RICE.wireName,
+                plotCount = 1,
+                location = "Dhaka",
+                notes = "",
+                weatherAlertsMuted = false,
+                createdAtEpochMs = nowMs,
+                updatedAtEpochMs = nowMs
+            )
+        )
+        db.farmCacheDao().upsert(
+            FarmCacheEntity(
+                id = "farm_stale",
+                userId = uid,
+                name = "Stale Plot",
+                primaryCrop = CropType.RICE.wireName,
+                plotCount = 1,
+                location = "Bogura",
+                notes = "",
+                weatherAlertsMuted = false,
+                createdAtEpochMs = nowMs,
+                updatedAtEpochMs = nowMs
+            )
+        )
+
+        val freshFetchedAt = nowMs - (12L * 60L * 60L * 1000L) // 12h old
+        val staleFetchedAt = nowMs - (49L * 60L * 60L * 1000L) // 49h old (> 48h limit)
+
+        val baseReport = WeatherReport(
+            locationLabel = "Dhaka",
+            latitude = 23.8103,
+            longitude = 90.4125,
+            temperatureC = 26.0,
+            humidityPercent = 90,
+            windSpeedMs = 2.0,
+            precipitationMm = 10.0,
+            symbolCode = "rain",
+            riskLevel = WeatherRiskLevel.LOW, // will be re-scored to HIGH from cached metrics
+            spraySuitable = true,
+            fetchedAtEpochMs = freshFetchedAt,
+            dailyForecast = listOf(DailyWeatherDay(todayIso, "rain", 22.0, 28.0, 10.0, 88))
+        )
+
+        db.farmWeatherCacheDao().upsert(
+            com.example.data.local.FarmWeatherCacheEntity(
+                farmId = "farm_fresh",
+                userId = uid,
+                reportJson = com.example.data.weather.WeatherRepository.encodeReportJson(baseReport),
+                riskLevel = WeatherRiskLevel.LOW.name,
+                spraySuitable = true,
+                fetchedAtEpochMs = freshFetchedAt,
+                lastAlertedDayKey = null
+            )
+        )
+        db.farmWeatherCacheDao().upsert(
+            com.example.data.local.FarmWeatherCacheEntity(
+                farmId = "farm_stale",
+                userId = uid,
+                reportJson = com.example.data.weather.WeatherRepository.encodeReportJson(
+                    baseReport.copy(locationLabel = "Bogura", fetchedAtEpochMs = staleFetchedAt)
+                ),
+                riskLevel = WeatherRiskLevel.LOW.name,
+                spraySuitable = true,
+                fetchedAtEpochMs = staleFetchedAt,
+                lastAlertedDayKey = null
+            )
+        )
+
+        WeatherAlertWorker.refreshAndAlertFarms(
+            context = context,
+            userId = uid,
+            language = AppLanguage.ENGLISH,
+            notifyUser = true,
+            weatherProvider = null,
+            clockMs = { nowMs }
+        )
+
+        val freshAfter = db.farmWeatherCacheDao().getByFarmId("farm_fresh")
+        val staleAfter = db.farmWeatherCacheDao().getByFarmId("farm_stale")
+        assertEquals(WeatherRiskLevel.HIGH.name, freshAfter?.riskLevel)
+        assertEquals(freshFetchedAt, freshAfter?.fetchedAtEpochMs)
+        assertEquals(todayIso, freshAfter?.lastAlertedDayKey)
+        assertEquals("Stale (>48h) cache must be skipped", WeatherRiskLevel.LOW.name, staleAfter?.riskLevel)
+        assertNull("Stale (>48h) cache must not alert", staleAfter?.lastAlertedDayKey)
     }
 }

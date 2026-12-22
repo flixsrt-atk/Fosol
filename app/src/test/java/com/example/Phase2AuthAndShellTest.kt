@@ -19,6 +19,7 @@ import com.example.data.repository.ThemeBrightnessMode
 import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
 import com.example.ui.auth.AuthScreen
+import com.example.ui.components.AppNavigationDrawerSheet
 import com.example.ui.components.ThemePickerDialog
 import com.example.ui.theme.HealthyCroppingTheme
 import org.junit.Assert.assertEquals
@@ -100,54 +101,73 @@ class Phase2AuthAndShellTest {
     }
 
     @Test
-    fun `top bar actions meet 48dp bounds and theme picker selects swatches cleanly`() {
+    fun `top bar actions meet 48dp bounds and drawer invokes actions cleanly`() {
         val strings = stringsFor(AppLanguage.ENGLISH)
         var pref by mutableStateOf(AppThemePreference())
         var openedTheme = false
         var openedNearby = false
         var openedReminders = false
+        var synced = false
 
         composeRule.setContent {
             HealthyCroppingTheme(themePreference = pref) {
-                MainTopBarActions(
-                    isOnline = true,
-                    pendingCount = 2,
-                    isSyncingPending = false,
-                    upcomingReminderCount = 1,
-                    currentLanguage = AppLanguage.ENGLISH,
-                    strings = strings,
-                    compactStatus = true,
-                    onSyncClick = {},
-                    onSelectLanguage = {},
-                    onOpenNearby = { openedNearby = true },
-                    onOpenReminderHub = { openedReminders = true },
-                    onOpenThemePicker = { openedTheme = true },
-                    onSignOutClick = {}
-                )
+                androidx.compose.foundation.layout.Column {
+                    MainTopBarActions(
+                        isOnline = true,
+                        pendingCount = 2,
+                        isSyncingPending = false,
+                        upcomingReminderCount = 1,
+                        strings = strings,
+                        compactStatus = true,
+                        onSyncClick = { synced = true },
+                        onOpenReminderHub = { openedReminders = true }
+                    )
+                    AppNavigationDrawerSheet(
+                        userName = "Rahim Uddin",
+                        userEmail = "rahim@example.com",
+                        userPhotoUrl = null,
+                        upcomingReminderCount = 1,
+                        currentLanguage = AppLanguage.ENGLISH,
+                        strings = strings,
+                        onSelectLanguage = {},
+                        onOpenNearby = { openedNearby = true },
+                        onOpenReminderHub = { openedReminders = true },
+                        onOpenThemeAndColour = { openedTheme = true },
+                        onOpenLocalUnits = {},
+                        onOpenTermsAndPrivacy = {},
+                        onOpenPrivacyPolicy = {},
+                        onOpenTermsOfUse = {},
+                        onOpenAccountDeletion = {},
+                        onOpenAbout = {},
+                        onSignOutClick = {}
+                    )
+                }
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("top_bar_more_button")
+        composeRule.onNodeWithTag("top_bar_more_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("top_bar_sync_button")
             .assertHeightIsAtLeast(48.dp)
             .performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("menu_item_nearby").performClick()
-        composeRule.waitForIdle()
-        assertTrue(openedNearby)
+        assertTrue(synced)
 
-        composeRule.onNodeWithTag("top_bar_more_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("menu_item_reminders").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_bar_reminders_button")
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
         assertTrue(openedReminders)
 
-        composeRule.onNodeWithTag("top_bar_more_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("menu_item_theme").performClick()
-        composeRule.waitForIdle()
+        openedReminders = false
+        composeRule.onNodeWithTag("menu_item_nearby").performScrollTo().performClick()
+        assertTrue(openedNearby)
+
+        composeRule.onNodeWithTag("menu_item_reminders").performScrollTo().performClick()
+        assertTrue(openedReminders)
+
+        composeRule.onNodeWithTag("menu_item_theme").performScrollTo().performClick()
         assertTrue(openedTheme)
-        composeRule.onNodeWithTag("sign_out_button").assertHeightIsAtLeast(48.dp)
+
+        composeRule.onNodeWithTag("sign_out_button").performScrollTo().assertHeightIsAtLeast(48.dp)
     }
 
     @Test
@@ -169,7 +189,11 @@ class Phase2AuthAndShellTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("theme_swatch_botanical").assertIsSelected()
-        composeRule.onNodeWithTag("theme_brightness_dark").performClick()
+        composeRule.onNodeWithTag("theme_brightness_dark").assertDoesNotExist()
+        composeRule.onNodeWithTag("theme_follow_system_switch").performClick()
+        composeRule.waitForIdle()
+        assertEquals(false, pref.followSystem)
+        composeRule.onNodeWithTag("theme_brightness_dark").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(ThemeBrightnessMode.DARK, pref.brightnessMode)
         composeRule.onNodeWithTag("theme_dialog_done_button").assertHeightIsAtLeast(48.dp)

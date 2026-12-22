@@ -258,9 +258,9 @@ fun ReminderHubSheet(
                 }
                 Button(
                     onClick = onAddReminder,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(18.dp),
                     colors = appPrimaryButtonColors(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("reminder_hub_add_button")

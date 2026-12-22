@@ -567,19 +567,19 @@ class Phase5AlgorithmsAndMlTest {
     }
 
     // -------------------------------------------------------------------------
-    // 5.5 Weather Risk Rules & Open-Meteo Window
+    // 5.5 Weather Risk Rules & MET Norway Window
     // -------------------------------------------------------------------------
 
     @Test
-    fun `weather risk rules json scores low moderate and high risk over today-2 to today+3 window`() {
+    fun `weather risk rules json scores low moderate and high risk using met norway metrics`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val rules = WeatherRiskScorer.loadRules(context)
         assertTrue(rules.size >= 6)
 
-        val url = WeatherRepository.buildOpenMeteoUrl(24.85, 89.37)
-        assertTrue(url.contains("past_days=2"))
-        assertTrue(url.contains("forecast_days=4"))
-        assertTrue(url.contains("relative_humidity_2m_mean"))
+        val url = WeatherRepository.buildMetNorwayUrl(24.851234, 89.379876)
+        assertTrue(url.startsWith("https://api.met.no/weatherapi/locationforecast/2.0/compact"))
+        assertTrue(url.contains("lat=24.8512"))
+        assertTrue(url.contains("lon=89.3799"))
 
         val riceFarm = FarmRecord(
             id = "f_rice",
@@ -590,22 +590,20 @@ class Phase5AlgorithmsAndMlTest {
         )
 
         val dryWindow = listOf(
-            DailyWeatherDay("2026-12-10", 0, 18.0, 29.0, 5, 0.0, 52),
-            DailyWeatherDay("2026-12-11", 0, 18.0, 29.0, 10, 0.0, 55),
-            DailyWeatherDay("2026-12-12", 1, 19.0, 30.0, 10, 0.0, 58),
-            DailyWeatherDay("2026-12-13", 0, 18.5, 30.0, 5, 0.0, 54)
+            DailyWeatherDay("2026-12-10", "clearsky_day", 18.0, 29.0, 0.0, 52, 2.0),
+            DailyWeatherDay("2026-12-11", "clearsky_day", 18.0, 29.0, 0.0, 55, 2.2),
+            DailyWeatherDay("2026-12-12", "fair_day", 19.0, 30.0, 0.0, 58, 2.4),
+            DailyWeatherDay("2026-12-13", "clearsky_day", 18.5, 30.0, 0.0, 54, 1.8)
         )
         val lowReport = WeatherReport(
             locationLabel = "Bogura",
             latitude = 24.85,
             longitude = 89.37,
             temperatureC = 28.0,
-            apparentTemperatureC = 29.0,
             humidityPercent = 56,
-            windSpeedKmh = 6.0,
+            windSpeedMs = 1.7,
             precipitationMm = 0.0,
-            rainProbPercent = 5,
-            weatherCode = 0,
+            symbolCode = "clearsky_day",
             riskLevel = WeatherRiskLevel.LOW,
             spraySuitable = true,
             fetchedAtEpochMs = 1L,
@@ -617,14 +615,14 @@ class Phase5AlgorithmsAndMlTest {
         assertEquals(WeatherRiskLevel.LOW, lowAssessment.riskLevel)
 
         val moderateWindow = listOf(
-            DailyWeatherDay("2026-12-10", 2, 22.0, 29.0, 45, 0.6, 74),
-            DailyWeatherDay("2026-12-11", 2, 22.0, 29.0, 35, 0.4, 73)
+            DailyWeatherDay("2026-12-10", "lightrain_day", 22.0, 29.0, 1.6, 74, 3.0),
+            DailyWeatherDay("2026-12-11", "partlycloudy_day", 22.0, 29.0, 0.4, 73, 2.5)
         )
         val moderateReport = lowReport.copy(
             temperatureC = 27.0,
             humidityPercent = 76,
             precipitationMm = 0.5,
-            rainProbPercent = 42,
+            symbolCode = "partlycloudy_day",
             dailyForecast = moderateWindow,
             weatherWindow = moderateWindow
         )
@@ -636,16 +634,17 @@ class Phase5AlgorithmsAndMlTest {
         assertEquals(WeatherRiskLevel.MODERATE, modAssessment.riskLevel)
 
         val severeWetWindow = listOf(
-            DailyWeatherDay("2026-12-10", 61, 21.0, 28.0, 80, 7.2, 88),
-            DailyWeatherDay("2026-12-11", 63, 22.0, 28.5, 85, 8.0, 90),
-            DailyWeatherDay("2026-12-12", 61, 22.0, 27.5, 75, 5.5, 86),
-            DailyWeatherDay("2026-12-13", 3, 21.0, 28.0, 60, 2.5, 84)
+            DailyWeatherDay("2026-12-10", "rain", 21.0, 28.0, 7.2, 88, 5.5),
+            DailyWeatherDay("2026-12-11", "heavyrain", 22.0, 28.5, 8.0, 90, 6.2),
+            DailyWeatherDay("2026-12-12", "rain", 22.0, 27.5, 5.5, 86, 4.8),
+            DailyWeatherDay("2026-12-13", "cloudy", 21.0, 28.0, 2.5, 84, 3.5)
         )
         val highReport = lowReport.copy(
             temperatureC = 25.0,
             humidityPercent = 89,
             precipitationMm = 6.0,
-            rainProbPercent = 82,
+            windSpeedMs = 5.5,
+            symbolCode = "heavyrain",
             dailyForecast = severeWetWindow.drop(2),
             weatherWindow = severeWetWindow
         )

@@ -164,7 +164,9 @@ class OfflineSyncWorker(
                         farmerNotes = item.farmerNotes,
                         language = itemLang,
                         nearbyContext = nearbyContext,
-                        parentScan = parentScan
+                        parentScan = parentScan,
+                        imageSource = com.example.data.firebase.ScanImageSource.OFFLINE_SYNC,
+                        isOnlineHint = true
                     )
 
                     aiResult.fold(

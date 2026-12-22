@@ -232,12 +232,10 @@ class Phase4FeaturesTest {
             latitude = 24.85,
             longitude = 89.37,
             temperatureC = 25.5,
-            apparentTemperatureC = 27.0,
             humidityPercent = 88,
-            windSpeedKmh = 14.0,
+            windSpeedMs = 3.9,
             precipitationMm = 4.2,
-            rainProbPercent = 75,
-            weatherCode = 61,
+            symbolCode = "rain",
             riskLevel = WeatherRiskLevel.LOW,
             spraySuitable = true,
             fetchedAtEpochMs = 1_700_000_000_000L
@@ -254,9 +252,9 @@ class Phase4FeaturesTest {
         val lowRiskReport = highRiskReport.copy(
             temperatureC = 26.0,
             humidityPercent = 48,
-            windSpeedKmh = 6.0,
+            windSpeedMs = 1.7,
             precipitationMm = 0.0,
-            rainProbPercent = 5
+            symbolCode = "clearsky_day"
         )
         val (lowRisk, lowSprayOk) = WeatherRiskScorer.scoreFarmRisk(
             report = lowRiskReport,
@@ -281,7 +279,7 @@ class Phase4FeaturesTest {
             cropType = CropType.RICE.wireName,
             healthStatus = HealthStatus.SEVERE.wireName,
             recoveryProbability = 55,
-            recommendedProducts = listOf("dae_todo_rice_fungal|Fungicide|TODO|14 days|TODO|fungicide|true"),
+            recommendedProducts = listOf("rice_fungal_verified|Rice Fungal Management|Tricyclazole|0.6 g/L|14 days|fungicide|false|14"),
             createdAt = Timestamp(Date(nowMs - 6 * 86_400_000L))
         )
         val follow1 = ScanRecord(

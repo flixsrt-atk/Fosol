@@ -325,12 +325,13 @@ object TreatmentPlanGenerator {
         scan: ScanRecord,
         language: AppLanguage
     ): List<ApprovedProductEntry> {
-        val fromScan = scan.parsedRecommendedProducts()
+        val fromScan = scan.parsedVerifiedRecommendedProducts()
         if (fromScan.isEmpty()) return emptyList()
-        val catalogById = ApprovedProductCatalog.loadProducts(context).associateBy { it.id.lowercase() }
+        val catalogById = ApprovedProductCatalog.loadVerifiedProducts(context)
+            .associateBy { it.id.lowercase() }
         if (catalogById.isEmpty()) {
             return fromScan
-                .filter { !it.id.equals("custom", ignoreCase = true) }
+                .filter { it.isVerifiedDisplaySafe() }
                 .map { rec ->
                     ApprovedProductEntry(
                         id = rec.id,

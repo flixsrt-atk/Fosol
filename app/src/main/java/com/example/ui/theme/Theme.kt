@@ -42,6 +42,7 @@ import com.example.data.repository.AppTextScale
 import com.example.data.repository.AppThemePreference
 import com.example.data.repository.ColorSource
 import com.example.data.repository.ThemeBrightnessMode
+import com.example.i18n.AppLanguage
 
 val LocalAppTextScale = compositionLocalOf { AppTextScale.NORMAL }
 val LocalReduceMotion = compositionLocalOf { false }
@@ -119,61 +120,61 @@ val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
 )
 
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(26.dp)
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
 fun appCardBorder(accent: Boolean = false): BorderStroke = BorderStroke(
-    width = if (accent) 1.4.dp else 1.1.dp,
+    width = if (accent) 1.dp else 0.dp,
     color = if (accent) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (LocalUseDarkTheme.current) 0.65f else 0.72f)
+        MaterialTheme.colorScheme.primary.copy(alpha = if (LocalUseDarkTheme.current) 0.40f else 0.35f)
     } else {
-        MaterialTheme.colorScheme.outline
+        Color.Transparent
     }
 )
 
 @Composable
 fun appCardElevation(): CardElevation = CardDefaults.cardElevation(
-    defaultElevation = if (LocalUseDarkTheme.current) 1.dp else 2.dp
+    defaultElevation = 0.dp
 )
 
 @Composable
 fun appFilterChipColors(): SelectableChipColors = FilterChipDefaults.filterChipColors(
-    containerColor = MaterialTheme.colorScheme.surface,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     labelColor = MaterialTheme.colorScheme.onSurface,
-    iconColor = MaterialTheme.colorScheme.primary,
-    selectedContainerColor = MaterialTheme.colorScheme.primary,
-    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-    selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimary
+    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
 )
 
 @Composable
 fun appFilterChipBorder(selected: Boolean): BorderStroke = BorderStroke(
-    width = 1.2.dp,
-    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    width = if (selected) 1.dp else 0.dp,
+    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Transparent
 )
 
 @Composable
 fun appAssistChipColors(): ChipColors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
-    containerColor = MaterialTheme.colorScheme.surface,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     labelColor = MaterialTheme.colorScheme.onSurface,
     leadingIconContentColor = MaterialTheme.colorScheme.primary
 )
 
 @Composable
 fun appOutlinedButtonColors(): ButtonColors = ButtonDefaults.outlinedButtonColors(
-    containerColor = MaterialTheme.colorScheme.surface,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     contentColor = MaterialTheme.colorScheme.primary
 )
 
 @Composable
 fun appOutlinedButtonBorder(): BorderStroke = BorderStroke(
-    width = 1.2.dp,
-    color = MaterialTheme.colorScheme.outline
+    width = 1.dp,
+    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 )
 
 @Composable
@@ -196,11 +197,11 @@ fun standardTonalSurfaceColor(): Color = MaterialTheme.colorScheme.surfaceContai
 @Composable
 fun elevatedTonalSurfaceColor(): Color = MaterialTheme.colorScheme.surfaceContainer
 
-/** Action surface level: outlined border strictly for tappable cards and controls. */
+/** Action surface level: subtle hairline for tappable tonal cards and controls. */
 @Composable
 fun actionCardBorder(): BorderStroke = BorderStroke(
-    width = 1.dp,
-    color = MaterialTheme.colorScheme.outline
+    width = 0.5.dp,
+    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
 )
 
 @Composable
@@ -220,27 +221,24 @@ fun rememberReduceMotionEnabled(): Boolean {
 
 fun resolveEffectiveThemePreference(
     saved: AppThemePreference,
-    isLoginScreen: Boolean
-): AppThemePreference = if (isLoginScreen) {
-    AppThemePreference(
-        colorSource = ColorSource.Botanical,
-        brightnessMode = ThemeBrightnessMode.LIGHT,
-        textScale = saved.textScale
-    )
-} else {
-    saved
-}
+    @Suppress("UNUSED_PARAMETER") isLoginScreen: Boolean
+): AppThemePreference = saved
 
 @Composable
 fun HealthyCroppingTheme(
     themePreference: AppThemePreference = AppThemePreference(),
+    language: AppLanguage = AppLanguage.BANGLA,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    autoDarkProvider: () -> Boolean = { com.example.data.repository.isAutoDarkHour() },
     content: @Composable () -> Unit
 ) {
-    val useDark = when (themePreference.brightnessMode) {
-        ThemeBrightnessMode.FOLLOW_SYSTEM -> darkTheme
-        ThemeBrightnessMode.LIGHT -> false
-        ThemeBrightnessMode.DARK -> true
+    val useDark = when {
+        themePreference.followSystem -> darkTheme
+        themePreference.brightnessMode == ThemeBrightnessMode.FOLLOW_SYSTEM -> darkTheme
+        themePreference.brightnessMode == ThemeBrightnessMode.LIGHT -> false
+        themePreference.brightnessMode == ThemeBrightnessMode.DARK -> true
+        themePreference.brightnessMode == ThemeBrightnessMode.AUTO -> autoDarkProvider()
+        else -> darkTheme
     }
 
     val context = LocalContext.current
@@ -287,6 +285,10 @@ fun HealthyCroppingTheme(
                 if (useDark) buildDarkColorSchemeFromSeed(source.preset.seedArgb)
                 else buildLightColorSchemeFromSeed(source.preset.seedArgb)
             }
+            is ColorSource.Custom -> {
+                if (useDark) buildDarkColorSchemeFromSeed(source.seedArgb)
+                else buildLightColorSchemeFromSeed(source.seedArgb)
+            }
             ColorSource.SystemWallpaper -> {
                 val seed = liveWallpaperSeed
                 when {
@@ -324,6 +326,10 @@ fun HealthyCroppingTheme(
     }
     val reduceMotion = rememberReduceMotionEnabled()
 
+    val typography = remember(context, language) {
+        appTypography(context = context, language = language)
+    }
+
     CompositionLocalProvider(
         LocalUseDarkTheme provides useDark,
         LocalAppTextScale provides themePreference.textScale,
@@ -332,7 +338,7 @@ fun HealthyCroppingTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = typography,
             shapes = AppShapes,
             content = content
         )

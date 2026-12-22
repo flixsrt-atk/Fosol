@@ -66,12 +66,12 @@ class Phase2ResultScreenTest {
             preventionTips = listOf("Avoid excessive urea top-dressing"),
             recommendedProducts = listOf(
                 RecommendedProduct(
-                    id = "TODO_TRICYCLAZOLE",
-                    title = "TODO Approved Fungicide",
-                    activeIngredient = "TODO Active",
-                    doseGuide = "TODO Dose",
+                    id = "verified_tricyclazole",
+                    title = "Rice Blast Fungicide Guide",
+                    activeIngredient = "Tricyclazole 75% WP",
+                    doseGuide = "0.6 g/L water",
                     waitingPeriod = "14 days",
-                    verificationRequired = true
+                    verificationRequired = false
                 ).toWireString()
             )
         )

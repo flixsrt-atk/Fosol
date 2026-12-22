@@ -40,7 +40,8 @@ data class RemoteConfigSnapshot(
     val qualityBrightShareMax: Double = RemoteConfigRepository.DEFAULT_QUALITY_BRIGHT_SHARE_MAX,
     val qualityPlantMin: Double = RemoteConfigRepository.DEFAULT_QUALITY_PLANT_MIN,
     val qualityNotPlantMax: Double = RemoteConfigRepository.DEFAULT_QUALITY_NOT_PLANT_MAX,
-    val newUiEnabled: Boolean = RemoteConfigRepository.DEFAULT_NEW_UI_ENABLED
+    val newUiEnabled: Boolean = RemoteConfigRepository.DEFAULT_NEW_UI_ENABLED,
+    val aiImagePreviewEnabled: Boolean = RemoteConfigRepository.DEFAULT_AI_IMAGE_PREVIEW_ENABLED
 ) {
     fun toImageQualityConfig(): com.example.data.offline.ImageQualityConfig =
         com.example.data.offline.ImageQualityConfig(
@@ -129,7 +130,8 @@ private class FirebaseRemoteConfigSource : RemoteConfigSource {
         RemoteConfigRepository.KEY_QUALITY_BRIGHT_SHARE_MAX to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_BRIGHT_SHARE_MAX),
         RemoteConfigRepository.KEY_QUALITY_PLANT_MIN to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_PLANT_MIN),
         RemoteConfigRepository.KEY_QUALITY_NOT_PLANT_MAX to rc.getDouble(RemoteConfigRepository.KEY_QUALITY_NOT_PLANT_MAX),
-        RemoteConfigRepository.KEY_NEW_UI_ENABLED to rc.getBoolean(RemoteConfigRepository.KEY_NEW_UI_ENABLED)
+        RemoteConfigRepository.KEY_NEW_UI_ENABLED to rc.getBoolean(RemoteConfigRepository.KEY_NEW_UI_ENABLED),
+        RemoteConfigRepository.KEY_AI_IMAGE_PREVIEW_ENABLED to rc.getBoolean(RemoteConfigRepository.KEY_AI_IMAGE_PREVIEW_ENABLED)
     )
 
     companion object {
@@ -207,6 +209,7 @@ class RemoteConfigRepository(
         const val KEY_QUALITY_PLANT_MIN = "quality_plant_min"
         const val KEY_QUALITY_NOT_PLANT_MAX = "quality_not_plant_max"
         const val KEY_NEW_UI_ENABLED = "new_ui_enabled"
+        const val KEY_AI_IMAGE_PREVIEW_ENABLED = "ai_image_preview_enabled"
 
         const val DEFAULT_AI_USE_TEMPLATES = false
         const val DEFAULT_TEMPLATE_DIAGNOSIS = "crop_diagnosis_v2"
@@ -230,6 +233,7 @@ class RemoteConfigRepository(
         )
         const val DEFAULT_WEATHER_ALERTS_ENABLED = true
         const val DEFAULT_NEW_UI_ENABLED = true
+        const val DEFAULT_AI_IMAGE_PREVIEW_ENABLED = false
         const val DEFAULT_QUALITY_LAPLACIAN_MIN = 120.0
         const val DEFAULT_QUALITY_MEAN_LUMA_MIN = 42.0
         const val DEFAULT_QUALITY_MEAN_LUMA_MAX = 218.0
@@ -270,7 +274,8 @@ class RemoteConfigRepository(
             KEY_QUALITY_BRIGHT_SHARE_MAX to DEFAULT_QUALITY_BRIGHT_SHARE_MAX,
             KEY_QUALITY_PLANT_MIN to DEFAULT_QUALITY_PLANT_MIN,
             KEY_QUALITY_NOT_PLANT_MAX to DEFAULT_QUALITY_NOT_PLANT_MAX,
-            KEY_NEW_UI_ENABLED to DEFAULT_NEW_UI_ENABLED
+            KEY_NEW_UI_ENABLED to DEFAULT_NEW_UI_ENABLED,
+            KEY_AI_IMAGE_PREVIEW_ENABLED to DEFAULT_AI_IMAGE_PREVIEW_ENABLED
         )
 
         internal fun parseSnapshot(values: Map<String, Any>?): RemoteConfigSnapshot {
@@ -348,6 +353,10 @@ class RemoteConfigRepository(
                 newUiEnabled = values.booleanOrDefault(
                     KEY_NEW_UI_ENABLED,
                     DEFAULT_NEW_UI_ENABLED
+                ),
+                aiImagePreviewEnabled = values.booleanOrDefault(
+                    KEY_AI_IMAGE_PREVIEW_ENABLED,
+                    DEFAULT_AI_IMAGE_PREVIEW_ENABLED
                 )
             )
         }

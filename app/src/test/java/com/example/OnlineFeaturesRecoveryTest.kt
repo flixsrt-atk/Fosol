@@ -83,34 +83,95 @@ class OnlineFeaturesRecoveryTest {
     }
 
     @Test
-    fun `weather repository parses open-meteo response computes spray risk and round-trips cache`() = runBlocking {
+    fun `weather repository parses met norway response enforces headers caches and avoids double counting`() = runBlocking {
+        // 2026-12-12T17:00:00Z = 2026-12-12 23:00 Asia/Dhaka (UTC+6)
+        // 2026-12-12T19:00:00Z = 2026-12-13 01:00 Asia/Dhaka (next day!)
+        // Entry 1 has BOTH next_1_hours (2.4 mm) and next_6_hours (9.0 mm) -> must use ONLY 2.4 mm.
+        // Entry 3 has ONLY next_6_hours (1.5 mm) -> must use 1.5 mm.
         val sampleJson = """
             {
-              "current": {
-                "temperature_2m": 30.4,
-                "apparent_temperature": 33.8,
-                "relative_humidity_2m": 88,
-                "precipitation": 2.4,
-                "rain": 2.4,
-                "weather_code": 61,
-                "wind_speed_10m": 11.2
-              },
-              "daily": {
-                "time": ["2026-12-12", "2026-12-13", "2026-12-14"],
-                "weather_code": [61, 2, 0],
-                "temperature_2m_max": [31.0, 29.5, 28.0],
-                "temperature_2m_min": [22.0, 21.0, 19.5],
-                "precipitation_probability_max": [75, 25, 10],
-                "precipitation_sum": [6.2, 0.5, 0.0]
+              "properties": {
+                "timeseries": [
+                  {
+                    "time": "2026-12-12T17:00:00Z",
+                    "data": {
+                      "instant": {
+                        "details": {
+                          "air_temperature": 30.4,
+                          "relative_humidity": 88.0,
+                          "wind_speed": 3.1
+                        }
+                      },
+                      "next_1_hours": {
+                        "summary": { "symbol_code": "rain_night" },
+                        "details": { "precipitation_amount": 2.4 }
+                      },
+                      "next_6_hours": {
+                        "summary": { "symbol_code": "heavyrain_night" },
+                        "details": { "precipitation_amount": 9.0 }
+                      }
+                    }
+                  },
+                  {
+                    "time": "2026-12-12T19:00:00Z",
+                    "data": {
+                      "instant": {
+                        "details": {
+                          "air_temperature": 24.0,
+                          "relative_humidity": 76.0,
+                          "wind_speed": 2.0
+                        }
+                      },
+                      "next_1_hours": {
+                        "summary": { "symbol_code": "partlycloudy_night" },
+                        "details": { "precipitation_amount": 0.5 }
+                      }
+                    }
+                  },
+                  {
+                    "time": "2026-12-13T06:00:00Z",
+                    "data": {
+                      "instant": {
+                        "details": {
+                          "air_temperature": 29.0,
+                          "relative_humidity": 72.0,
+                          "wind_speed": 4.8
+                        }
+                      },
+                      "next_6_hours": {
+                        "summary": { "symbol_code": "lightrain_day" },
+                        "details": { "precipitation_amount": 1.5 }
+                      }
+                    }
+                  },
+                  {
+                    "time": "2026-12-14T06:00:00Z",
+                    "data": {
+                      "instant": {
+                        "details": {
+                          "air_temperature": 27.5,
+                          "relative_humidity": 60.0,
+                          "wind_speed": 1.5
+                        }
+                      },
+                      "next_6_hours": {
+                        "summary": { "symbol_code": "clearsky_day" },
+                        "details": { "precipitation_amount": 0.0 }
+                      }
+                    }
+                  }
+                ]
               }
             }
         """.trimIndent()
 
         var requestedUrl = ""
+        var requestedUserAgent = ""
         val fakeClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
                 requestedUrl = req.url.toString()
+                requestedUserAgent = req.header("User-Agent").orEmpty()
                 Response.Builder()
                     .request(req)
                     .protocol(Protocol.HTTP_1_1)
@@ -122,20 +183,33 @@ class OnlineFeaturesRecoveryTest {
             .build()
 
         val repo = WeatherRepository(httpClient = fakeClient, clockMs = { 1765500000000L })
-        val result = repo.fetchLiveWeather(24.8465, 89.3776, "Bogura")
+        val result = repo.fetchLiveWeather(24.8465123, 89.3776987, "Bogura")
         assertTrue(result.isSuccess)
-        assertTrue(requestedUrl.startsWith("https://api.open-meteo.com/v1/forecast"))
-        assertTrue(requestedUrl.contains("latitude=24.8465"))
-        assertTrue(requestedUrl.contains("longitude=89.3776"))
+        assertTrue(requestedUrl.startsWith("https://api.met.no/weatherapi/locationforecast/2.0/compact"))
+        assertTrue(requestedUrl.contains("lat=24.8465"))
+        assertTrue(requestedUrl.contains("lon=89.3777"))
+        assertTrue(
+            "Expected HealthyCropping/1.1 User-Agent, got: $requestedUserAgent",
+            requestedUserAgent.startsWith("HealthyCropping/1.1 ") && requestedUserAgent.length > 20
+        )
 
         val report = result.getOrThrow()
         assertEquals("Bogura", report.locationLabel)
         assertEquals(30, WeatherRepository.formatRoundedTemp(report.temperatureC))
         assertEquals(88, report.humidityPercent)
+        assertEquals(2.4, report.precipitationMm, 0.001)
+        assertEquals("rain_night", report.symbolCode)
         assertEquals(WeatherRiskLevel.HIGH, report.riskLevel)
         assertFalse(report.spraySuitable)
         assertFalse(report.fromCache)
+        // Asia/Dhaka grouping produces 2026-12-12, 2026-12-13, 2026-12-14
         assertEquals(3, report.dailyForecast.size)
+        assertEquals("2026-12-12", report.dailyForecast[0].dateIso)
+        assertEquals(2.4, report.dailyForecast[0].precipitationMm, 0.001) // did NOT add next_6_hours 9.0
+        assertEquals("2026-12-13", report.dailyForecast[1].dateIso)
+        assertEquals(2.0, report.dailyForecast[1].precipitationMm, 0.001) // 0.5 (1h) + 1.5 (6h fallback)
+        assertEquals(4.8, report.dailyForecast[1].windSpeedMaxMs, 0.001)
+        assertEquals("2026-12-14", report.dailyForecast[2].dateIso)
 
         val encoded = WeatherRepository.encodeReportJson(report)
         val decoded = WeatherRepository.decodeReportJson(encoded, asCache = true)
@@ -143,23 +217,39 @@ class OnlineFeaturesRecoveryTest {
         assertEquals(report.locationLabel, decoded?.locationLabel)
         assertEquals(report.riskLevel, decoded?.riskLevel)
         assertEquals(report.spraySuitable, decoded?.spraySuitable)
+        assertEquals(report.windSpeedMs, decoded?.windSpeedMs ?: -1.0, 0.001)
+        assertEquals(report.symbolCode, decoded?.symbolCode)
         assertEquals(3, decoded?.dailyForecast?.size)
         assertTrue(decoded?.fromCache == true)
 
         val (lowRisk, sprayOk) = WeatherRepository.computeCropWeatherRisk(
             humidityPercent = 60,
             precipitationMm = 0.0,
-            rainProbPercent = 10,
-            windSpeedKmh = 8.0
+            windSpeedMs = 2.2
         )
         assertEquals(WeatherRiskLevel.LOW, lowRisk)
         assertTrue(sprayOk)
 
+        val (windyModRisk, windySpray) = WeatherRepository.computeCropWeatherRisk(
+            humidityPercent = 55,
+            precipitationMm = 0.0,
+            windSpeedMs = 5.0
+        )
+        assertEquals(WeatherRiskLevel.MODERATE, windyModRisk)
+        assertFalse(windySpray)
+
+        val (highWindRisk, highWindSpray) = WeatherRepository.computeCropWeatherRisk(
+            humidityPercent = 55,
+            precipitationMm = 0.0,
+            windSpeedMs = 8.0
+        )
+        assertEquals(WeatherRiskLevel.HIGH, highWindRisk)
+        assertFalse(highWindSpray)
+
         val (modRisk, modSpray) = WeatherRepository.computeCropWeatherRisk(
             humidityPercent = 76,
             precipitationMm = 0.0,
-            rainProbPercent = 30,
-            windSpeedKmh = 10.0
+            windSpeedMs = 2.8
         )
         assertEquals(WeatherRiskLevel.MODERATE, modRisk)
         assertTrue(modSpray)
@@ -175,20 +265,18 @@ class OnlineFeaturesRecoveryTest {
             latitude = 24.8465,
             longitude = 89.3776,
             temperatureC = 29.2,
-            apparentTemperatureC = 32.0,
             humidityPercent = 65,
-            windSpeedKmh = 9.0,
+            windSpeedMs = 2.5,
             precipitationMm = 0.0,
-            rainProbPercent = 15,
-            weatherCode = 0,
+            symbolCode = "clearsky_day",
             riskLevel = WeatherRiskLevel.LOW,
             spraySuitable = true,
             fetchedAtEpochMs = 1765500000000L,
             fromCache = false,
             dailyForecast = listOf(
-                DailyWeatherDay("2026-12-12", 0, 20.0, 29.2, 15, 0.0),
-                DailyWeatherDay("2026-12-13", 2, 19.5, 28.4, 25, 0.2),
-                DailyWeatherDay("2026-12-14", 61, 18.8, 26.5, 70, 4.5)
+                DailyWeatherDay("2026-12-12", "clearsky_day", 20.0, 29.2, 0.0),
+                DailyWeatherDay("2026-12-13", "partlycloudy_day", 19.5, 28.4, 0.2),
+                DailyWeatherDay("2026-12-14", "rain", 18.8, 26.5, 4.5)
             )
         )
 
@@ -227,7 +315,8 @@ class OnlineFeaturesRecoveryTest {
         }
         composeRule.waitForIdle()
 
-        val expectedChipBn = localizeDigits("29°C • ${bnStrings.weatherRiskLevelLow}", AppLanguage.BANGLA)
+        val expectedBaseBn = localizeDigits("29°C • ${bnStrings.weatherRiskLevelLow}", AppLanguage.BANGLA)
+        val expectedChipBn = "$expectedBaseBn (${bnStrings.weatherRiskEarlyEstimateLabel})"
         composeRule.onNodeWithTag("home_weather_risk_chip").assertIsDisplayed()
         composeRule.onNodeWithText(expectedChipBn).assertIsDisplayed()
 

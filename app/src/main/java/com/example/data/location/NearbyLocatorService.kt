@@ -264,7 +264,7 @@ class NearbyLocatorService(
                 longitude = cachedLatest?.longitude,
                 isApproximateLocation = true,
                 fromOfflineCache = true,
-                usingFallbackOffices = offlineFallback.isNotEmpty()
+                usingFallbackOffices = true
             )
         }
 
@@ -394,11 +394,11 @@ class NearbyLocatorService(
                 longitude = lon,
                 isApproximateLocation = approxLocation,
                 fromOfflineCache = false,
-                usingFallbackOffices = regionalFallback.isNotEmpty()
+                usingFallbackOffices = true
             )
         }
 
-        // Offline / Overpass failure fallback to cached Room places, then bundled directories
+        // Offline / Overpass failure fallback to cached Room places, then dae.gov.bd fallback state
         val cachedPlaces = candidateCache?.richPlacesList()
             ?.filter { it.distanceMeters <= radiusMeters && it.type in safeCats }
             .orEmpty()
@@ -428,7 +428,7 @@ class NearbyLocatorService(
             longitude = lon,
             isApproximateLocation = approxLocation,
             fromOfflineCache = true,
-            usingFallbackOffices = fallbackOffices.isNotEmpty()
+            usingFallbackOffices = true
         )
     }
 
@@ -1173,20 +1173,28 @@ class NearbyLocatorService(
                         val obj = arr.optJSONObject(i) ?: continue
                         val lat = obj.optDouble("lat", Double.NaN)
                         val lon = obj.optDouble("lon", Double.NaN)
+                        val id = obj.optString("id", "").ifBlank { "place_$i" }
                         val name = obj.optString("name", "").trim()
                         if (lat.isNaN() || lon.isNaN() || name.isBlank()) continue
+                        val address = obj.optString("addr", "").takeIf { it.isNotBlank() }
+                        val phone = obj.optString("phone", "").takeIf { it.isNotBlank() }
+                        val isFallback = obj.optBoolean("fallbackRef", false)
+                        val sourceLabel = obj.optString("source", "").takeIf { it.isNotBlank() }
+                        val hasPlaceholder = listOfNotNull(id, name, address, phone, sourceLabel)
+                            .any { com.example.data.model.RecommendedProduct.containsPlaceholderMarker(it) }
+                        if (hasPlaceholder || (isFallback && phone.isNullOrBlank())) continue
                         add(
                             NearbyPlace(
-                                id = obj.optString("id", "").ifBlank { "place_$i" },
+                                id = id,
                                 name = name,
                                 type = PlaceType.fromWire(obj.optString("type", "")),
                                 latitude = lat,
                                 longitude = lon,
                                 distanceMeters = obj.optInt("distM", 0).coerceAtLeast(0),
-                                address = obj.optString("addr", "").takeIf { it.isNotBlank() },
-                                phone = obj.optString("phone", "").takeIf { it.isNotBlank() },
-                                isFallbackReference = obj.optBoolean("fallbackRef", false),
-                                sourceLabel = obj.optString("source", "").takeIf { it.isNotBlank() }
+                                address = address,
+                                phone = phone,
+                                isFallbackReference = isFallback,
+                                sourceLabel = sourceLabel
                             )
                         )
                     }

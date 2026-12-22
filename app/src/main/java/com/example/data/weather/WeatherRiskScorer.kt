@@ -15,7 +15,7 @@ data class WeatherRiskRule(
     val maxTempC: Double?,
     val minHumidityPct: Int?,
     val minRainMm: Double?,
-    val minRainProbPct: Int?,
+    val minWindSpeedMs: Double? = null,
     val weight: Int,
     val noteBn: String = "",
     val noteEn: String = ""
@@ -46,7 +46,6 @@ object WeatherRiskScorer {
             maxTempC = 30.0,
             minHumidityPct = 78,
             minRainMm = 0.5,
-            minRainProbPct = 45,
             weight = 26,
             noteBn = "ধানের ব্লাস্ট অনুকূল আর্দ্র ও মাঝারি তাপমাত্রা",
             noteEn = "Conducive temperature & humidity window for rice blast"
@@ -59,7 +58,6 @@ object WeatherRiskScorer {
             maxTempC = 25.0,
             minHumidityPct = 80,
             minRainMm = 0.5,
-            minRainProbPct = 40,
             weight = 28,
             noteBn = "ঠান্ডা ও আর্দ্র আবহাওয়ায় ধসা রোগের ঝুঁকি",
             noteEn = "Cool humid window favors blight"
@@ -72,7 +70,6 @@ object WeatherRiskScorer {
             maxTempC = 29.0,
             minHumidityPct = 75,
             minRainMm = 1.0,
-            minRainProbPct = 45,
             weight = 25
         ),
         WeatherRiskRule(
@@ -83,8 +80,18 @@ object WeatherRiskScorer {
             maxTempC = 36.0,
             minHumidityPct = 82,
             minRainMm = 2.0,
-            minRainProbPct = 55,
             weight = 20
+        ),
+        WeatherRiskRule(
+            id = "general_strong_wind_spray_caution",
+            crops = listOf("*"),
+            diseases = emptyList(),
+            minTempC = null,
+            maxTempC = null,
+            minHumidityPct = null,
+            minRainMm = null,
+            minWindSpeedMs = WeatherRepository.MODERATE_RISK_WIND_MS,
+            weight = 14
         ),
         WeatherRiskRule(
             id = "general_moderate_moisture",
@@ -94,7 +101,6 @@ object WeatherRiskScorer {
             maxTempC = 38.0,
             minHumidityPct = 72,
             minRainMm = 0.5,
-            minRainProbPct = 35,
             weight = 12
         )
     )
@@ -153,12 +159,16 @@ object WeatherRiskScorer {
                             obj.optInt("minHumidityPct", -1).takeIf { it in 0..100 }
                         } else null,
                         minRainMm = obj.optDouble("minRainMm", Double.NaN).takeIf { !it.isNaN() },
-                        minRainProbPct = if (obj.has("minRainProbPct") && !obj.isNull("minRainProbPct")) {
-                            obj.optInt("minRainProbPct", -1).takeIf { it in 0..100 }
-                        } else null,
+                        minWindSpeedMs = obj.optDouble("minWindSpeedMs", Double.NaN).takeIf { !it.isNaN() },
                         weight = obj.optInt("weight", 15).coerceIn(1, 50),
-                        noteBn = obj.optString("noteBn").trim(),
-                        noteEn = obj.optString("noteEn").trim()
+                        noteBn = obj.optString("noteBn").trim().takeUnless {
+                            com.example.data.model.RecommendedProduct.containsPlaceholderMarker(it) ||
+                                it.contains("_disclaimer", ignoreCase = true)
+                        }.orEmpty(),
+                        noteEn = obj.optString("noteEn").trim().takeUnless {
+                            com.example.data.model.RecommendedProduct.containsPlaceholderMarker(it) ||
+                                it.contains("_disclaimer", ignoreCase = true)
+                        }.orEmpty()
                     )
                 )
             }
@@ -166,7 +176,7 @@ object WeatherRiskScorer {
     }
 
     /**
-     * Backward-compatible scoring helper used across UI, workers, and Phase 4 tests.
+     * Backward-compatible scoring helper used across UI, workers, and tests.
      */
     fun scoreFarmRisk(
         report: WeatherReport,
@@ -201,9 +211,8 @@ object WeatherRiskScorer {
     )
 
     /**
-     * Pure rule-driven scorer operating over the [today-2, today+3] weather window (falling back
-     * to [WeatherReport.dailyForecast] and current conditions when window days are empty).
-     * Normalized to 0..100: LOW < 40, MODERATE 40..69, HIGH >= 70.
+     * Pure rule-driven scorer operating over MET Norway metrics: rain (mm), humidity (%),
+     * temperature (C), and wind speed (m/s). Normalized to 0..100: LOW < 40, MODERATE 40..69, HIGH >= 70.
      */
     fun scoreFarmRiskWithRules(
         report: WeatherReport,
@@ -216,8 +225,7 @@ object WeatherRiskScorer {
         val (_, spraySuitable) = WeatherRepository.computeCropWeatherRisk(
             humidityPercent = report.humidityPercent,
             precipitationMm = report.precipitationMm,
-            rainProbPercent = report.rainProbPercent,
-            windSpeedKmh = report.windSpeedKmh
+            windSpeedMs = report.windSpeedMs
         )
 
         val windowDays = report.weatherWindow.ifEmpty { report.dailyForecast }
@@ -230,9 +238,9 @@ object WeatherRiskScorer {
             report.precipitationMm,
             windowDays.maxOfOrNull { it.precipitationMm } ?: 0.0
         )
-        val peakRainProb = maxOf(
-            report.rainProbPercent,
-            windowDays.maxOfOrNull { it.rainProbPercent } ?: 0
+        val peakWindMs = maxOf(
+            report.windSpeedMs,
+            windowDays.maxOfOrNull { it.windSpeedMaxMs } ?: 0.0
         )
 
         // 1) Baseline atmospheric exposure across the window (0..45 pts)
@@ -244,14 +252,14 @@ object WeatherRiskScorer {
             else -> 0.0
         }
         rawPoints += when {
-            peakDailyRainMm >= 5.0 || totalWindowRainMm >= 12.0 -> 15.0
-            peakDailyRainMm >= 1.5 || totalWindowRainMm >= 4.0 -> 9.0
-            peakDailyRainMm >= 0.4 -> 4.0
+            peakDailyRainMm >= 5.0 || totalWindowRainMm >= 12.0 -> 18.0
+            peakDailyRainMm >= 1.5 || totalWindowRainMm >= 4.0 -> 11.0
+            peakDailyRainMm >= 0.4 -> 5.0
             else -> 0.0
         }
         rawPoints += when {
-            peakRainProb >= 70 -> 10.0
-            peakRainProb >= 45 -> 6.0
+            peakWindMs >= WeatherRepository.HIGH_RISK_WIND_MS -> 7.0
+            peakWindMs >= WeatherRepository.MODERATE_RISK_WIND_MS -> 4.0
             else -> 0.0
         }
 
@@ -270,7 +278,7 @@ object WeatherRiskScorer {
                 maxTempC = report.temperatureC,
                 humidityPct = report.humidityPercent,
                 rainMm = report.precipitationMm,
-                rainProbPct = report.rainProbPercent
+                windSpeedMs = report.windSpeedMs
             )
             val matchesWindow = windowDays.any { day ->
                 matchesDayMetrics(
@@ -279,7 +287,7 @@ object WeatherRiskScorer {
                     maxTempC = day.tempMaxC,
                     humidityPct = day.humidityMeanPercent ?: report.humidityPercent,
                     rainMm = day.precipitationMm,
-                    rainProbPct = day.rainProbPercent
+                    windSpeedMs = day.windSpeedMaxMs
                 )
             }
             if (matchesCurrent || matchesWindow) {
@@ -299,11 +307,11 @@ object WeatherRiskScorer {
         // 3) Farm stage & recent severity amplifiers (0..15 pts)
         val stage = farm?.growthStageEnum() ?: GrowthStage.UNKNOWN
         if ((stage == GrowthStage.FLOWERING || stage == GrowthStage.FRUITING || stage == GrowthStage.SEEDLING) &&
-            (peakHumidity >= 75 || peakRainProb >= 45 || peakDailyRainMm >= 1.5)
+            (peakHumidity >= 75 || peakDailyRainMm >= 1.5 || peakWindMs >= WeatherRepository.MODERATE_RISK_WIND_MS)
         ) {
             rawPoints += 6.0
         }
-        if (recentSevereCount > 0 && (peakHumidity >= 70 || peakRainProb >= 35 || peakDailyRainMm >= 1.0)) {
+        if (recentSevereCount > 0 && (peakHumidity >= 70 || peakDailyRainMm >= 1.0)) {
             rawPoints += 5.0
         }
         if (openPlansCount > 0 && peakDailyRainMm >= 1.5) {
@@ -333,16 +341,15 @@ object WeatherRiskScorer {
         maxTempC: Double,
         humidityPct: Int,
         rainMm: Double,
-        rainProbPct: Int
+        windSpeedMs: Double
     ): Boolean {
         val tempOverlaps = (rule.minTempC == null || maxTempC >= rule.minTempC) &&
             (rule.maxTempC == null || minTempC <= rule.maxTempC)
         if (!tempOverlaps) return false
 
         val humOk = rule.minHumidityPct == null || humidityPct >= rule.minHumidityPct
-        val rainOk = (rule.minRainMm == null || rainMm >= rule.minRainMm) ||
-            (rule.minRainProbPct != null && rainProbPct >= rule.minRainProbPct)
-        return humOk && rainOk
+        val rainOk = rule.minRainMm == null || rainMm >= rule.minRainMm
+        val windOk = rule.minWindSpeedMs == null || windSpeedMs >= rule.minWindSpeedMs
+        return humOk && rainOk && windOk
     }
 }
-

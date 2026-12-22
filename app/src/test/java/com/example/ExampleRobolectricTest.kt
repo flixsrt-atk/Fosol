@@ -553,19 +553,21 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `login screen forces botanical light brightness regardless of saved theme`() {
+    fun `login screen preserves saved user theme preference without forcing botanical light`() {
         val customBlue = Color.rgb(66, 126, 180)
         val savedDarkCustom = com.example.data.repository.AppThemePreference(
             colorSource = com.example.data.repository.ColorSource.Photo(customBlue),
-            brightnessMode = com.example.data.repository.ThemeBrightnessMode.DARK
+            brightnessMode = com.example.data.repository.ThemeBrightnessMode.DARK,
+            followSystem = false
         )
 
         val onLogin = com.example.ui.theme.resolveEffectiveThemePreference(
             saved = savedDarkCustom,
             isLoginScreen = true
         )
-        assertEquals(com.example.data.repository.ThemeBrightnessMode.LIGHT, onLogin.brightnessMode)
-        assertEquals(com.example.data.repository.ColorSource.Botanical, onLogin.colorSource)
+        assertEquals(com.example.data.repository.ThemeBrightnessMode.DARK, onLogin.brightnessMode)
+        assertEquals(com.example.data.repository.ColorSource.Photo(customBlue), onLogin.colorSource)
+        assertEquals(false, onLogin.followSystem)
 
         val afterLogin = com.example.ui.theme.resolveEffectiveThemePreference(
             saved = savedDarkCustom,

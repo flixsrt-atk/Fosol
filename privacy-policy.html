@@ -1,15 +1,16 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="bn">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>সুস্থ ফসল (Shustho Foshool) — Privacy Policy</title>
+  <title>সুস্থ ফসল (HealthyCropping) — Privacy Policy / গোপনীয়তা নীতি</title>
   <style>
     :root {
       --bg: #f6f8f5;
       --surface: #ffffff;
       --surface-alt: #eef3ec;
       --primary: #1f6b3b;
+      --primary-soft: #dff1e4;
       --text: #1b241d;
       --muted: #526055;
       --border: #d7e1d5;
@@ -21,6 +22,7 @@
         --surface: #18211a;
         --surface-alt: #202c22;
         --primary: #6dd58c;
+        --primary-soft: #1b3b25;
         --text: #e6efe7;
         --muted: #b0beb2;
         --border: #2e3b30;
@@ -32,56 +34,268 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Bengali", Roboto, Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.65;
+      line-height: 1.68;
+      font-size: 16px;
     }
-    .container { max-width: 920px; margin: 0 auto; padding: 28px 18px 64px; }
+    .container { max-width: 900px; margin: 0 auto; padding: 24px 16px 60px; }
     header, .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 22px 24px;
-      margin-bottom: 18px;
+      padding: 20px;
+      margin-bottom: 16px;
     }
-    h1, h2 { color: var(--primary); margin-top: 0; }
-    ul { padding-left: 20px; }
+    .top-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    h1 { margin: 0; font-size: 1.4rem; color: var(--primary); }
+    h2 { margin: 0 0 10px; font-size: 1.2rem; color: var(--primary); }
+    h3 { margin: 16px 0 6px; font-size: 1.03rem; }
+    ul { padding-left: 20px; margin: 8px 0; }
+    li { margin-bottom: 6px; }
     a { color: var(--primary); }
-    footer { text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: 24px; }
+    nav { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; font-size: 0.94rem; }
+    .meta-box {
+      background: var(--surface-alt);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 0.92rem;
+      margin-top: 10px;
+    }
+    .lang-tabs {
+      display: inline-flex;
+      gap: 6px;
+      background: var(--surface-alt);
+      padding: 4px;
+      border-radius: 999px;
+    }
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 14px;
+      min-height: 40px;
+      border-radius: 999px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .lang-btn[aria-pressed="true"] {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    @media (prefers-color-scheme: dark) {
+      .lang-btn[aria-pressed="true"] { color: #092612; }
+    }
+    .hidden { display: none; }
+    footer { text-align: center; color: var(--muted); font-size: 0.88rem; margin-top: 22px; }
   </style>
 </head>
 <body>
   <main class="container">
     <header>
-      <h1>সুস্থ ফসল &middot; Privacy Policy (গোপনীয়তা নীতি)</h1>
-      <p>Effective Date: 2026-12-15 &middot; Contact: <a href="mailto:dev@healthycropping.app">dev@healthycropping.app</a></p>
-      <p><a href="./account-deletion.html">Account &amp; Data Deletion Instructions (অ্যাকাউন্ট মুছে ফেলার নির্দেশিকা)</a></p>
+      <div class="top-row">
+        <h1>সুস্থ ফসল &middot; Privacy Policy (গোপনীয়তা নীতি)</h1>
+        <div class="lang-tabs" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn" data-lang="both" aria-pressed="true" onclick="setLang('both')">বাংলা + English</button>
+          <button type="button" class="lang-btn" data-lang="bn" aria-pressed="false" onclick="setLang('bn')">বাংলা</button>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false" onclick="setLang('en')">English</button>
+        </div>
+      </div>
+      <div class="meta-box">
+        <strong>Legal Entity / আইনি সত্তা:</strong> HealthyCropping student project (draft)<br />
+        <strong>Effective Date / কার্যকর তারিখ:</strong> Draft<br />
+        <strong>Contact Email / যোগাযোগ ইমেইল:</strong> To be provided before public release
+      </div>
+      <nav aria-label="Legal navigation">
+        <a href="./index.html">Home / মূল পাতা</a>
+        <a href="./terms.html">Terms of Use / ব্যবহারের শর্তাবলি</a>
+        <a href="./account-deletion.html">Account Deletion / অ্যাকাউন্ট মুছুন</a>
+      </nav>
     </header>
 
-    <section class="card" lang="bn">
+    <!-- BANGLA PRIVACY POLICY -->
+    <section id="section-bn" class="card" lang="bn">
       <h2>গোপনীয়তা নীতি (বাংলা)</h2>
+      <p>
+        <strong>সুস্থ ফসল (HealthyCropping)</strong> পরিচালনা করছে <strong>HealthyCropping student project (draft)</strong>। আমরা কৃষক ও ব্যবহারকারীদের ব্যক্তিগত তথ্য সহজভাবে ও ন্যূনতম পরিসরে সুরক্ষিত রাখার চেষ্টা করি।
+      </p>
+
+      <h3>১. আমরা কোন কোন তথ্য সংগ্রহ করি</h3>
       <ul>
-        <li><strong>অ্যাকাউন্ট তথ্য:</strong> শুধুমাত্র Google Sign-In দিয়ে ব্যক্তিগত অ্যাকাউন্ট যাচাই এবং আপনার স্ক্যান, খামার, রিমাইন্ডার ও চিকিৎসা পরিকল্পনা নিরাপদে সিঙ্ক করতে নাম, ইমেইল ও ইউজার আইডি ব্যবহৃত হয়।</li>
-        <li><strong>ফসলের ছবি ও ক্যামেরা:</strong> ছবি তোলা বা গ্যালারি থেকে বাছাই (Android Photo Picker — কোনো বিস্তৃত স্টোরেজ পারমিশন ছাড়া) করা ফসলের ছবি অনলাইন রোগ শনাক্তকরণের জন্য Firebase AI Logic (Google Gemini)-এ পাঠানো হয় এবং আপনার ব্যক্তিগত অ্যাকাউন্টের অধীনে এনক্রিপ্টেড ট্রানজিটে সংরক্ষিত থাকে।</li>
-        <li><strong>অবস্থান (Location):</strong> নিকটস্থ কৃষি অফিস/উপকরণ দোকান খুঁজতে (OpenStreetMap) এবং আবহাওয়া ঝুঁকির সতর্কবার্তা পেতে (Open-Meteo.com) স্থূল অবস্থান ব্যবহৃত হয়।</li>
-        <li><strong>নিরাপত্তা ও বিজ্ঞাপন-মুক্ত সেবা:</strong> সুস্থ ফসল কোনো তৃতীয় পক্ষের কাছে ব্যক্তিগত ডেটা বিক্রি বা বিজ্ঞাপনের জন্য শেয়ার করে না।</li>
-        <li><strong>ডেটা অপসারণ:</strong> অ্যাপের &ldquo;অ্যাকাউন্ট ও ডেটা&rdquo; মেনু বা <a href="./account-deletion.html">অ্যাকাউন্ট ডিলিশন পেজ</a> থেকে যেকোনো সময় সব ক্লাউড ও ডিভাইস ডেটা স্থায়ীভাবে মুছে ফেলা যায়।</li>
+        <li><strong>Google অ্যাকাউন্টের তথ্য:</strong> নাম, ইমেইল ঠিকানা ও ইউজার আইডি (Firebase UID) — আপনার ব্যক্তিগত অ্যাকাউন্ট যাচাই ও সুরক্ষিত রাখার জন্য।</li>
+        <li><strong>ফসলের ছবি ও নোট:</strong> ক্যামেরা বা Android Photo Picker (বিস্তৃত স্টোরেজ পারমিশন ছাড়াই) থেকে দেওয়া ফসলের ছবি, থাম্বনেইল, জাতের তথ্য এবং আপনার লেখা/বলা নোট।</li>
+        <li><strong>খামার ও পরিচর্যার তথ্য:</strong> আপনার তৈরি খামার/জমির বিবরণ, চিকিৎসা পরিকল্পনা এবং পরিচর্যার রিমাইন্ডার বা অ্যালার্ম।</li>
+        <li><strong>অবস্থান (Location):</strong>
+          <ul>
+            <li><em>নির্ভুল অবস্থান (Precise Location):</em> শুধুমাত্র আপনি <strong>নিকটস্থ (Nearby)</strong> পর্দায় অনুমতি দিলে আপনার আশেপাশের কৃষি অফিস ও দোকান দেখানোর জন্য ডিভাইসে ব্যবহৃত হয়।</li>
+            <li><em>স্থূল অবস্থান (Coarse Location):</em> জেলা/উপজেলা বা আনুমানিক গ্রিড স্থানাঙ্ক AI পরামর্শের প্রাসঙ্গিকতা ও আবহাওয়া ঝুঁকির পূর্বাভাস জানার জন্য ব্যবহৃত হয়।</li>
+          </ul>
+        </li>
+        <li><strong>ফিডব্যাক:</strong> স্ক্যান সহায়ক হয়েছে কি না, কারণ এবং কেবল আপনি আলাদাভাবে সম্মতি (checkbox) দিলে সংশ্লিষ্ট ছবি।</li>
+        <li><strong>ক্র্যাশ ও ব্যবহার-সংক্রান্ত অ্যানালিটিক্স (শুধু সম্মতি দিলে):</strong> আপনি যদি অ্যাপের ভেতর <strong>অপ্ট-ইন (Opt-in)</strong> করেন, তবেই ত্রুটি-বিচ্যুতি ঠিক করতে PII-মুক্ত কারিগরি লগ (Firebase Crashlytics ও Firebase Analytics) সংগৃহীত হবে। অপ্ট-ইন না করলে এগুলো বন্ধ থাকবে।</li>
       </ul>
+
+      <h3>২. তথ্য ব্যবহারের উদ্দেশ্য</h3>
+      <ul>
+        <li>অনলাইন AI ও অফলাইন টুল দিয়ে ফসলের রোগের প্রাথমিক ধারণা ও করণীয় দেখানো।</li>
+        <li>আপনার স্ক্যান ইতিহাস, খামার, রিমাইন্ডার ও চিকিৎসা পরিকল্পনা নিরাপদে সংরক্ষণ ও সিঙ্ক করা।</li>
+        <li>স্থানীয় আবহাওয়া ঝুঁকির প্রাথমিক অনুমান ও নিকটস্থ কৃষি সহায়তা কেন্দ্র খুঁজে দেওয়া।</li>
+        <li>অ্যাপের নিরাপত্তা রক্ষা (Firebase App Check) এবং কেবল আপনার সম্মতিতে অ্যাপের মান উন্নয়ন।</li>
+      </ul>
+
+      <h3>৩. কারা তথ্য প্রক্রিয়াকরণ করে (Processors &amp; Recipients)</h3>
+      <ul>
+        <li><strong>Google Firebase / Google Cloud:</strong> অ্যাকাউন্ট লগইন (Firebase Auth), ডেটাবেস সংরক্ষণ (Cloud Firestore), রিমোট কনফিগ, নিরাপত্তা যাচাই (App Check) এবং অপ্ট-ইন করলে Crashlytics/Analytics।</li>
+        <li><strong>Gemini (Firebase AI Logic-এর মাধ্যমে):</strong> অনলাইন রোগ শনাক্তকরণ, ফলো-আপ প্রশ্নোত্তর ও অনুবাদের জন্য আপনার পাঠানো ফসলের ছবি, নোট ও স্থূল এলাকা প্রক্রিয়াকরণ করে।</li>
+        <li><strong>MET Norway (api.met.no, CC BY 4.0):</strong> স্থানীয় আবহাওয়া ও স্প্রে উপযোগিতা জানার জন্য শুধু স্থূল স্থানাঙ্ক (সর্বোচ্চ ৪ দশমিক স্থান) ও অ্যাপের User-Agent পায় (আপনার নাম, ইমেইল বা ছবি যায় না)।</li>
+        <li><strong>OpenStreetMap / Overpass API / Nominatim:</strong> মানচিত্র টাইল দেখানো, ঠিকানা খোঁজা (geocoding) ও নিকটস্থ কৃষি দোকান/অফিস খুঁজতে মানচিত্রের অবস্থান ও অ্যাপের User-Agent পায় (আপনার Google অ্যাকাউন্ট বা ছবি যায় না)।</li>
+      </ul>
+      <p>আমরা কোনো ব্যক্তিগত তথ্য বিক্রি করি না এবং বিজ্ঞাপন বা অ্যাড ট্র্যাকিং (Advertising ID) ব্যবহার করি না।</p>
+
+      <h3>৪. ডেটা কোথায় সংরক্ষিত হয় (আন্তর্জাতিক স্থানান্তর)</h3>
+      <p>
+        আপনার ক্লাউড তথ্য Google Firebase / Google Cloud সার্ভারে সংরক্ষিত থাকে, যা বাংলাদেশের বাইরের ডেটা সেন্টারে অবস্থিত হতে পারে।
+      </p>
+
+      <h3>৫. কতদিন তথ্য রাখা হয় (Retention)</h3>
+      <p>
+        আপনি নিজে কোনো স্ক্যান, খামার, রিমাইন্ডার বা পুরো অ্যাকাউন্ট মুছে না ফেলা পর্যন্ত আপনার তথ্য সংরক্ষিত থাকে। অফলাইন ক্যাশ আপনার ডিভাইসে থাকে এবং ডেটা বা অ্যাকাউন্ট মুছলে সেটিও অপসারিত হয়।
+      </p>
+
+      <h3>৬. অ্যাপের ভেতর থেকে ডেটা ও অ্যাকাউন্ট মুছবেন কীভাবে</h3>
+      <p>
+        ইন্টারনেট সংযোগ থাকা অবস্থায় অ্যাপের উপরের ডানদিকের <strong>তিন-ডট (&#8942;) মেনু &rarr; &ldquo;অ্যাকাউন্ট ও ডেটা&rdquo;</strong>-তে যান, নিশ্চিতকরণ বক্সে টিক দিন এবং <strong>&ldquo;স্থায়ীভাবে অ্যাকাউন্ট মুছুন&rdquo;</strong> চাপুন। Google পুনরায় যাচাইয়ের পর Firestore-এর সব তথ্য (<code>/farms</code>, <code>/scans</code>, <code>/media</code>, <code>/reminders</code>, <code>/plans</code>, <code>/feedback</code>), ডিভাইস ক্যাশ ও Firebase Auth অ্যাকাউন্ট স্থায়ীভাবে মুছে যাবে। বিকল্প ওয়েব/ইমেইল পদ্ধতির জন্য <a href="./account-deletion.html">অ্যাকাউন্ট মুছে ফেলার নির্দেশিকা</a> দেখুন।
+      </p>
+
+      <h3>৭. নিরাপত্তা</h3>
+      <p>
+        সব নেটওয়ার্ক যোগাযোগ HTTPS/TLS-এ এনক্রিপ্টেড, Firestore-এ শুধু অ্যাকাউন্ট-মালিকের প্রবেশাধিকার (owner-only security rules) কার্যকর আছে এবং AI কলসমূহ Firebase App Check দিয়ে সুরক্ষিত। তবে কোনো ডিজিটাল ব্যবস্থাই শতভাগ ঝুঁকিমুক্ত নয়।
+      </p>
+
+      <h3>৮. শিশুদের গোপনীয়তা</h3>
+      <p>
+        এই অ্যাপ ১৩ বছরের কম বয়সী শিশুদের জন্য তৈরি নয়। কোনো শিশু ব্যক্তিগত তথ্য দিয়েছে বলে মনে করলে অভিভাবকরা আমাদের যোগাযোগ মাধ্যমে (To be provided before public release) জানালে আমরা তা মুছে ফেলব।
+      </p>
+
+      <h3>৯. নীতিমালায় পরিবর্তন</h3>
+      <p>
+        এই গোপনীয়তা নীতিতে পরিবর্তন এলে উপরে কার্যকর তারিখ হালনাগাদ করা হবে এবং গুরুত্বপূর্ণ পরিবর্তনের ক্ষেত্রে অ্যাপের ভেতরে আপনাকে জানানো হবে।
+      </p>
+
+      <h3>১০. যোগাযোগ</h3>
+      <p>
+        <strong>HealthyCropping student project (draft)</strong><br />
+        ইমেইল: To be provided before public release<br />
+        ঠিকানা: To be provided before public release
+      </p>
     </section>
 
-    <section class="card" lang="en">
+    <!-- ENGLISH PRIVACY POLICY -->
+    <section id="section-en" class="card" lang="en">
       <h2>Privacy Policy (English)</h2>
+      <p>
+        <strong>HealthyCropping (সুস্থ ফসল)</strong> is operated by <strong>HealthyCropping student project (draft)</strong>. This notice explains in plain language what information we collect, how it is used, who processes it, and how you control and delete your data.
+      </p>
+
+      <h3>1. Data We Collect</h3>
       <ul>
-        <li><strong>Account &amp; Sync:</strong> Google Sign-In (name, email, Firebase UID) authenticates your session and isolates your private scans, farms, treatment plans, and care reminders in Cloud Firestore under strict owner-only security rules.</li>
-        <li><strong>Photos &amp; Camera:</strong> Camera access and zero-permission Android Photo Picker uploads are used strictly to diagnose crop health (on-device LiteRT offline triage and online Firebase AI Logic Gemini analysis with App Check protection).</li>
-        <li><strong>Coarse Location:</strong> Used only when permitted to show nearby agricultural offices/dealers (OpenStreetMap Overpass &amp; tile servers) and farm weather spray risk (Open-Meteo.com). Coordinates are coarsened before saving.</li>
-        <li><strong>Analytics &amp; Stability:</strong> Firebase Crashlytics and PII-free Firebase Analytics telemetry are used strictly for crash recovery and diagnostic reliability. No personal data is sold or used for advertising.</li>
-        <li><strong>Permissions Rationale:</strong> Camera (crop leaf photos), Fine/Coarse Location (nearby DAE offices &amp; local weather), Notifications &amp; Exact Alarms (timely spray/follow-up reminders).</li>
-        <li><strong>User Rights &amp; Deletion:</strong> Delete your account and all cloud + local data anytime in-app (&ldquo;Account &amp; data&rdquo;) or via <a href="./account-deletion.html">our Account Deletion page</a>.</li>
+        <li><strong>Google Account Information:</strong> Your display name, email address, and Firebase User ID (UID) from Google Sign-In to authenticate you and keep your data private.</li>
+        <li><strong>Crop Photos &amp; Notes:</strong> Photos captured in the app or chosen through the Android Photo Picker (without broad storage permissions), along with thumbnails, crop variety, and written or voice-transcribed notes.</li>
+        <li><strong>Farm Data &amp; Reminders:</strong> Farm/plot profiles, treatment plans, and care reminders or alarm schedules you create.</li>
+        <li><strong>Location Information:</strong>
+          <ul>
+            <li><em>Precise Location:</em> Used on-device only when you grant location permission on the Nearby screen to show your map position and search nearby agro dealers or agricultural offices.</li>
+            <li><em>Coarse Location:</em> District/upazila names or rounded grid coordinates used for AI geographic context, saved scan metadata, and MET Norway weather spray-risk lookups.</li>
+          </ul>
+        </li>
+        <li><strong>Scan Feedback:</strong> Optional helpfulness votes, feedback reasons, and (only if you check the explicit photo consent checkbox) the attached photo.</li>
+        <li><strong>Crash &amp; Usage Analytics (Opt-In Only):</strong> If you choose to opt in, anonymized crash diagnostics (Firebase Crashlytics) and PII-free usage events (Firebase Analytics—never containing photos, farmer notes, names, UIDs, or exact GPS) are collected solely to improve app reliability. If you do not opt in, analytics and crash reporting remain off.</li>
       </ul>
+
+      <h3>2. Why We Use Your Data</h3>
+      <ul>
+        <li>To provide crop disease screening (online AI and offline on-device checks) and care recommendations.</li>
+        <li>To store and sync your scan history, farms, reminders, and recovery comparisons across sessions.</li>
+        <li>To show coarse weather disease-risk estimates and nearby agricultural offices or agro shops.</li>
+        <li>To protect service integrity (Firebase App Check) and, only when opted in, fix crashes and bugs.</li>
+      </ul>
+
+      <h3>3. Service Providers (Processors &amp; Recipients)</h3>
+      <ul>
+        <li><strong>Google Firebase / Google Cloud:</strong> Authentication (Firebase Auth), database storage (Cloud Firestore), configuration (Remote Config), security verification (App Check), and opt-in Crashlytics/Analytics.</li>
+        <li><strong>Google Gemini via Firebase AI Logic:</strong> Processes crop photos, notes, and coarse location only when you request online diagnosis, follow-up Q&amp;A, before/after comparison, or translation.</li>
+        <li><strong>MET Norway (api.met.no, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>):</strong> Receives only coarse rounded coordinates (at most 4 decimal places) and the app&rsquo;s custom HTTP User-Agent header to return weather forecasts and spray-window estimates. No account info or crop photos are shared.</li>
+        <li><strong>OpenStreetMap / Overpass API / Nominatim:</strong> Receives map tile coordinates, place search areas, and the app&rsquo;s custom HTTP User-Agent header to display maps and locate agricultural places. No Google account info or crop photos are shared.</li>
+      </ul>
+      <p>We never sell your personal data and never share data with ad networks or use Advertising IDs.</p>
+
+      <h3>4. Storage Location (Outside Bangladesh)</h3>
+      <p>
+        Cloud records are stored on Google Cloud / Firebase servers, which may be located outside Bangladesh.
+      </p>
+
+      <h3>5. Retention</h3>
+      <p>
+        We keep your data until you delete individual scans, farms, or reminders, or delete your entire account. Local offline caches remain on your device until refreshed, cleared, or removed by account deletion.
+      </p>
+
+      <h3>6. How to Delete Your Data Inside the App</h3>
+      <p>
+        While online, open the <strong>three-dot (&#8942;) menu &rarr; &ldquo;Account &amp; data&rdquo;</strong>, check the confirmation box, tap <strong>&ldquo;Permanently delete account&rdquo;</strong>, and complete Google re-authentication. This deletes all cloud data (<code>/farms</code>, <code>/scans</code>, <code>/media</code>, <code>/reminders</code>, <code>/plans</code>, <code>/feedback</code>), clears local caches (keeping only your display language), and deletes your Firebase Authentication account. You can also see <a href="./account-deletion.html">Account Deletion Instructions</a> for email assistance.
+      </p>
+
+      <h3>7. Security</h3>
+      <p>
+        All network transfers use HTTPS/TLS, Cloud Firestore enforces strict owner-only rules tied to your UID, and AI endpoints require Firebase App Check tokens. No system can guarantee absolute security.
+      </p>
+
+      <h3>8. Children&rsquo;s Privacy</h3>
+      <p>
+        HealthyCropping is not intended for children under 13 (or the applicable age of digital consent in your jurisdiction). Contact email: To be provided before public release, if you believe a child has submitted personal data so we can remove it.
+      </p>
+
+      <h3>9. Changes to This Policy</h3>
+      <p>
+        When we update this Privacy Policy, we will revise the Effective Date above and notify you in the app for material changes.
+      </p>
+
+      <h3>10. Contact</h3>
+      <p>
+        <strong>HealthyCropping student project (draft)</strong><br />
+        Email: To be provided before public release<br />
+        Address: To be provided before public release
+      </p>
     </section>
 
     <footer>
-      সুস্থ ফসল &middot; HealthyCropping &middot; <a href="mailto:dev@healthycropping.app">dev@healthycropping.app</a>
+      সুস্থ ফসল (HealthyCropping) &middot; HealthyCropping student project (draft) &middot; To be provided before public release
     </footer>
   </main>
+
+  <script>
+    function setLang(mode) {
+      var bn = document.getElementById('section-bn');
+      var en = document.getElementById('section-en');
+      if (mode === 'bn') {
+        bn.classList.remove('hidden');
+        en.classList.add('hidden');
+      } else if (mode === 'en') {
+        bn.classList.add('hidden');
+        en.classList.remove('hidden');
+      } else {
+        bn.classList.remove('hidden');
+        en.classList.remove('hidden');
+      }
+      document.querySelectorAll('.lang-btn').forEach(function(btn) {
+        btn.setAttribute('aria-pressed', btn.getAttribute('data-lang') === mode ? 'true' : 'false');
+      });
+    }
+  </script>
 </body>
 </html>

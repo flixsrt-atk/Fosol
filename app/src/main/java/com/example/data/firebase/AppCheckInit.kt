@@ -243,79 +243,43 @@ fun isValidAppCheckJwt(token: String?): Boolean {
 }
 
 /**
- * Verifies that App Check currently produces a real JWT token. Serialized with a mutex so
- * concurrent callers do not trip Firebase's RetryManager backoff; preserves the true underlying
- * attestation error instead of overwriting it with "Too many attempts."
+ * Always requests a brand-new, uncached single-use App Check token when checking/recovering
+ * limited-use AI requests. Never reads or populates the standard cached App Check token store,
+ * and never caches or reuses a limited-use token.
  */
-suspend fun ensureValidAppCheckToken(
-    context: Context? = null,
-    forceRefresh: Boolean = false
+suspend fun verifyLimitedUseAppCheckToken(
+    context: Context? = null
 ): AppCheckTokenStatus = tokenMutex.withLock {
     return@withLock try {
         val appCheck = FirebaseAppCheck.getInstance()
         val tokenProvider: InteropAppCheckTokenProvider = appCheck
         installDeferredRecaptchaIfNeeded(context, appCheck)
 
-        val firstResult = withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
-            tokenProvider.getToken(forceRefresh).await()
+        val result = withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
+            tokenProvider.limitedUseToken.await()
         }
-        if (isValidAppCheckJwt(firstResult?.token)) {
+        if (isValidAppCheckJwt(result?.token)) {
             return@withLock AppCheckTokenStatus(
                 validJwt = true,
                 mode = currentAppCheckMode
             )
         }
 
-        val firstError = extractErrorDetails(firstResult)
-            ?: if (firstResult == null) "Timed out waiting for ${currentAppCheckMode.label} token" else null
-        if (firstError != null) {
-            Log.w(TAG, "Initial App Check token invalid (${currentAppCheckMode.label}): $firstError")
+        val errDetails = extractErrorDetails(result)
+            ?: if (result == null) "Timed out waiting for fresh limited-use ${currentAppCheckMode.label} token" else null
+        if (errDetails != null) {
+            Log.w(TAG, "Limited-use App Check token invalid (${currentAppCheckMode.label}): $errDetails")
         }
 
-        // If Firebase's RetryManager already recorded an API rejection or active backoff,
-        // do NOT immediately fire a second token exchange 450ms later (it only escalates backoff
-        // and masks the real error with "Too many attempts.").
-        if (isRetryManagerBackoffOrRejection(firstError)) {
-            return@withLock AppCheckTokenStatus(
-                validJwt = false,
-                mode = currentAppCheckMode,
-                failureReason = firstError
-            )
-        }
-
-        // Otherwise clear any stale cached dummy token and attempt one clean refresh.
-        if (context != null) {
-            val persistenceKey = runCatching { FirebaseApp.getInstance().persistenceKey }.getOrNull()
-            if (persistenceKey != null) {
-                clearTokenCacheSync(context, persistenceKey)
-            }
-        }
-
-        delay(450L)
-        val retryResult = withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
-            tokenProvider.getToken(true).await()
-        }
-        val valid = isValidAppCheckJwt(retryResult?.token)
-        val rawRetryError = if (valid) null else extractErrorDetails(retryResult)
-        val effectiveError = when {
-            valid -> null
-            rawRetryError != null && !rawRetryError.contains("too many attempts", ignoreCase = true) -> rawRetryError
-            firstError != null -> firstError
-            else -> rawRetryError
-        }
-        if (!valid && effectiveError != null) {
-            Log.w(TAG, "Retry App Check token still invalid (${currentAppCheckMode.label}): $effectiveError")
-        }
         AppCheckTokenStatus(
-            validJwt = valid,
+            validJwt = false,
             mode = currentAppCheckMode,
-            recoveredProvider = false,
-            failureReason = if (valid) null else (effectiveError ?: "Dummy or empty token (${currentAppCheckMode.label})")
+            failureReason = errDetails ?: "Invalid or empty limited-use token (${currentAppCheckMode.label})"
         )
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Exception) {
-        Log.w(TAG, "App Check token check/refresh failed: ${e.message}")
+        Log.w(TAG, "Limited-use App Check token request failed: ${e.message}")
         AppCheckTokenStatus(
             validJwt = false,
             mode = currentAppCheckMode,
@@ -324,20 +288,103 @@ suspend fun ensureValidAppCheckToken(
     }
 }
 
-suspend fun warmUpAppCheck(context: Context) {
-    if (currentAppCheckMode == AppCheckProviderMode.RECAPTCHA) {
-        if (hasValidatedInternet(context)) {
-            runCatching {
-                installDeferredRecaptchaIfNeeded(context, FirebaseAppCheck.getInstance())
-            }
-        }
-        return
+/**
+ * Verifies App Check token readiness. When [limitedUse] is true (default for Firebase AI calls),
+ * always mints a fresh single-use token via [verifyLimitedUseAppCheckToken] instead of reading
+ * cached standard tokens. Never caches or reuses a limited-use token.
+ */
+suspend fun ensureValidAppCheckToken(
+    context: Context? = null,
+    forceRefresh: Boolean = false,
+    limitedUse: Boolean = true
+): AppCheckTokenStatus {
+    if (limitedUse) {
+        return verifyLimitedUseAppCheckToken(context)
     }
-    ensureValidAppCheckToken(context = context, forceRefresh = false)
+    return tokenMutex.withLock {
+        try {
+            val appCheck = FirebaseAppCheck.getInstance()
+            val tokenProvider: InteropAppCheckTokenProvider = appCheck
+            installDeferredRecaptchaIfNeeded(context, appCheck)
+
+            val firstResult = withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
+                tokenProvider.getToken(forceRefresh).await()
+            }
+            if (isValidAppCheckJwt(firstResult?.token)) {
+                return@withLock AppCheckTokenStatus(
+                    validJwt = true,
+                    mode = currentAppCheckMode
+                )
+            }
+
+            val firstError = extractErrorDetails(firstResult)
+                ?: if (firstResult == null) "Timed out waiting for ${currentAppCheckMode.label} token" else null
+            if (firstError != null) {
+                Log.w(TAG, "Initial App Check token invalid (${currentAppCheckMode.label}): $firstError")
+            }
+
+            if (isRetryManagerBackoffOrRejection(firstError)) {
+                return@withLock AppCheckTokenStatus(
+                    validJwt = false,
+                    mode = currentAppCheckMode,
+                    failureReason = firstError
+                )
+            }
+
+            if (context != null) {
+                val persistenceKey = runCatching { FirebaseApp.getInstance().persistenceKey }.getOrNull()
+                if (persistenceKey != null) {
+                    clearTokenCacheSync(context, persistenceKey)
+                }
+            }
+
+            delay(450L)
+            val retryResult = withTimeoutOrNull(TOKEN_TIMEOUT_MS) {
+                tokenProvider.getToken(true).await()
+            }
+            val valid = isValidAppCheckJwt(retryResult?.token)
+            val rawRetryError = if (valid) null else extractErrorDetails(retryResult)
+            val effectiveError = when {
+                valid -> null
+                rawRetryError != null && !rawRetryError.contains("too many attempts", ignoreCase = true) -> rawRetryError
+                firstError != null -> firstError
+                else -> rawRetryError
+            }
+            if (!valid && effectiveError != null) {
+                Log.w(TAG, "Retry App Check token still invalid (${currentAppCheckMode.label}): $effectiveError")
+            }
+            AppCheckTokenStatus(
+                validJwt = valid,
+                mode = currentAppCheckMode,
+                recoveredProvider = false,
+                failureReason = if (valid) null else (effectiveError ?: "Dummy or empty token (${currentAppCheckMode.label})")
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "App Check token check/refresh failed: ${e.message}")
+            AppCheckTokenStatus(
+                validJwt = false,
+                mode = currentAppCheckMode,
+                failureReason = e.message
+            )
+        }
+    }
+}
+
+suspend fun warmUpAppCheck(context: Context) {
+    // Only install deferred reCAPTCHA provider once network is available.
+    // Never pre-fetch or cache limited-use App Check tokens here: Firebase AI fetches a fresh
+    // single-use limited-use token per request.
+    if (currentAppCheckMode == AppCheckProviderMode.RECAPTCHA && hasValidatedInternet(context)) {
+        runCatching {
+            installDeferredRecaptchaIfNeeded(context, FirebaseAppCheck.getInstance())
+        }
+    }
 }
 
 suspend fun forceRefreshAppCheckToken(context: Context? = null): Boolean {
-    return ensureValidAppCheckToken(context = context, forceRefresh = true).validJwt
+    return verifyLimitedUseAppCheckToken(context = context).validJwt
 }
 
 private fun isProbablyEmulator(): Boolean {

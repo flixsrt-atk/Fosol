@@ -33,7 +33,7 @@
 ## 3. Remote Config Safety Nets (Kill Switches)
 All production safety flags in `RemoteConfigRepository.kt` have safe in-app defaults and live realtime listeners:
 1. `ai_use_templates` (`Boolean`, default `false`): toggles template-backed Gemini prompts if prompt schema drift occurs.
-2. `weather_alerts_enabled` (`Boolean`, default `true`): remotely disables daily weather alerts & live weather fetching if Open-Meteo or scoring rules need emergency throttling.
+2. `weather_alerts_enabled` (`Boolean`, default `true`): remotely disables daily weather alerts & live weather fetching if MET Norway or scoring rules need emergency throttling.
 3. `new_ui_enabled` (`Boolean`, default `true`): remotely disables the enhanced Home `Today` card (`HomeTodayCard`) and falls back to the classic compact scan/history layout if a regression surfaces in production.
 4. `ai_primary_model` / `ai_fallback_model`: allow instant server-side Gemini model switching without shipping an APK update.
 

@@ -9,6 +9,10 @@ plugins {
   alias(libs.plugins.firebase.crashlytics)
 }
 
+val configuredLegalBaseUrl = "https://healthycropping.app"
+val configuredLegalDraft = true
+val configuredLegalWebLinkEnabled = false
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -21,6 +25,13 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    buildConfigField("String", "LEGAL_BASE_URL", "\"$configuredLegalBaseUrl\"")
+    buildConfigField("String", "PRIVACY_POLICY_URL", "\"$configuredLegalBaseUrl/privacy-policy.html\"")
+    buildConfigField("String", "TERMS_OF_USE_URL", "\"$configuredLegalBaseUrl/terms.html\"")
+    buildConfigField("String", "ACCOUNT_DELETION_URL", "\"$configuredLegalBaseUrl/account-deletion.html\"")
+    buildConfigField("boolean", "LEGAL_DRAFT", configuredLegalDraft.toString())
+    buildConfigField("boolean", "LEGAL_WEB_LINK_ENABLED", configuredLegalWebLinkEnabled.toString())
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -179,3 +190,58 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
+
+abstract class VerifyReleaseLegalReadinessTask : org.gradle.api.DefaultTask() {
+  @get:org.gradle.api.tasks.Input
+  abstract val legalDraft: org.gradle.api.provider.Property<Boolean>
+
+  @get:org.gradle.api.tasks.Input
+  abstract val legalBaseUrl: org.gradle.api.provider.Property<String>
+
+  @get:org.gradle.api.tasks.InputFiles
+  abstract val legalFiles: org.gradle.api.file.ConfigurableFileCollection
+
+  @org.gradle.api.tasks.TaskAction
+  fun verify() {
+    val issues = mutableListOf<String>()
+    if (legalDraft.get()) {
+      issues += "LEGAL_DRAFT is still true in app/build.gradle.kts."
+    }
+    val baseUrl = legalBaseUrl.get()
+    if (baseUrl.contains("healthycropping.app", ignoreCase = true) || !baseUrl.startsWith("https://")) {
+      issues += "legalBaseUrl is still a placeholder or non-HTTPS URL: '$baseUrl'."
+    }
+    legalFiles.files.sortedBy { it.path }.forEach { f ->
+      if (!f.exists()) {
+        issues += "Required legal file is missing: ${f.path}"
+      } else if (f.readText().contains("INSERT_", ignoreCase = true)) {
+        issues += "Unfilled 'INSERT_' token found in ${f.name}"
+      }
+    }
+    if (issues.isNotEmpty()) {
+      throw org.gradle.api.GradleException(
+        "Release build blocked — legal readiness check failed:\n - " + issues.joinToString("\n - ")
+      )
+    }
+  }
+}
+
+val verifyReleaseLegalReadiness = tasks.register<VerifyReleaseLegalReadinessTask>("verifyReleaseLegalReadiness") {
+  group = "verification"
+  description = "Fails release builds/bundles while LEGAL_DRAFT is true, INSERT_ tokens remain, or legalBaseUrl is healthycropping.app."
+  legalDraft.set(configuredLegalDraft)
+  legalBaseUrl.set(configuredLegalBaseUrl)
+  legalFiles.from(
+    file("src/main/assets/legal_privacy.json"),
+    file("src/main/assets/legal_terms.json"),
+    rootProject.file("index.html"),
+    rootProject.file("privacy-policy.html"),
+    rootProject.file("terms.html"),
+    rootProject.file("account-deletion.html")
+  )
+}
+
+tasks.matching { it.name == "preReleaseBuild" || it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+  dependsOn(verifyReleaseLegalReadiness)
+}
+

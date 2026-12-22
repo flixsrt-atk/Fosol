@@ -353,8 +353,14 @@ interface UiStrings {
     val themeCustomizeContentDesc: String
     val themeDialogTitle: String
     val themeDialogSubtitle: String
+    val themeBackDesc: String
+    val themeFollowSystemTitle: String
+    val themeFollowSystemDesc: String
     val themeBrightnessLabel: String
+    val themeBrightnessModeSubtitle: String
     val themeBrightnessSystem: String
+    val themeBrightnessAuto: String
+    val themeBrightnessAutoHint: String
     val themeBrightnessLight: String
     val themeBrightnessDark: String
     val themeColorPaletteLabel: String
@@ -364,6 +370,23 @@ interface UiStrings {
     val themePresetBerry: String
     val themePresetViolet: String
     val themePresetSlate: String
+    val themePresetRed: String
+    val themePresetGreen: String
+    val themePresetTeal: String
+    val themePresetIndigo: String
+    val themePresetPink: String
+    val themePresetYellow: String
+    val themeMoreColorsTitle: String
+    val themeMoreColorsDesc: String
+    val themeAdditionalColorsLabel: String
+    val themeCustomColorLabel: String
+    val themeCustomHueLabel: String
+    val themeCustomHexLabel: String
+    val themeCustomHexApplyBtn: String
+    val themeCustomHexError: String
+    val themePreviewTitle: String
+    val themePreviewSubtitle: String
+    val themeWallpaperApiUnavailable: String
     val themeModeSageTitle: String
     val themeModeSageDesc: String
     val themeModeSystemWallpaperTitle: String
@@ -578,16 +601,22 @@ interface UiStrings {
     val weatherHumidityShortFmt: String
     val weatherWindLabel: String
     val weatherRainChanceLabel: String
+    val weatherRainAmountLabel: String
+    val weatherRainMmFmt: String
+    val weatherWindMsFmt: String
     val weatherFeelsLikeFmt: String
     val weatherForecast3DayTitle: String
     val weatherRefreshBtn: String
     val weatherOfflineCacheHint: String
     val weatherFetchFailedHint: String
     val weatherCondClear: String
+    val weatherCondPartlyCloudy: String
     val weatherCondCloudy: String
     val weatherCondFog: String
     val weatherCondDrizzle: String
     val weatherCondRain: String
+    val weatherCondHeavyRain: String
+    val weatherCondSnow: String
     val weatherCondStorm: String
     val weatherAdviceHighRisk: String
     val weatherAdviceModerateRisk: String
@@ -701,6 +730,99 @@ interface UiStrings {
     val inAppUpdateDismissBtn: String
     val menuPrivacyPolicy: String
     val accountDeleteWebLinkBtn: String
+    // Part A: Localized AI error taxonomy, image load errors, post-AI save warnings & debug sheet
+    val aiErrorServerBusy: String
+    val aiErrorTimeout: String
+    val aiErrorQuotaExceeded: String
+    val aiErrorContentBlocked: String
+    val aiErrorResponseStopped: String
+    val aiErrorPermissionOrConfig: String
+    val aiErrorUnsupportedRegion: String
+    val aiErrorInvalidResponse: String
+    val aiErrorSessionReset: String
+    val aiErrorOnDeviceUnavailable: String
+    val aiErrorNetwork: String
+    val aiErrorUnexpectedTransient: String
+    val aiErrorOutOfMemory: String
+    val scanPhotoLoadError: String
+    val scanPhotoMemoryError: String
+    val scanSaveFailedTitle: String
+    val scanSavePermissionDeniedDesc: String
+    val scanSaveGenericDesc: String
+    val scanRetrySaveBtn: String
+    val scanSaveSuccessToast: String
+    val debugLastErrorMenuTitle: String
+    val debugLastErrorSheetTitle: String
+    val debugLastErrorEmpty: String
+    val debugLastErrorClearBtn: String
+    // Part B: Verified product fallback, DAE directory link & weather risk early estimate
+    val resultAskOfficerProduct: String
+    val nearbyDaeWebsiteBtn: String
+    val weatherRiskEarlyEstimateLabel: String
+    // Part C: Offline Privacy Policy & Terms of Use viewer
+    val menuTermsOfUse: String
+    val legalOfflineBadge: String
+    val legalDraftBadge: String
+    val legalOpenWebBtn: String
+    val legalEffectiveDateLabel: String
+    val legalVersionLabel: String
+    val legalEntityLabel: String
+    val legalCloseBtn: String
+    // Part D: Consent Gate & Terms & Privacy management
+    val consentTitle: String
+    val consentSubtitle: String
+    val consentSummaryHeading: String
+    val consentBulletCollect: String
+    val consentBulletAiPhotos: String
+    val consentBulletNotProfessional: String
+    val consentBulletDiagnostics: String
+    val consentBulletDeleteAnytime: String
+    val consentDocsHint: String
+    val consentAgreeCheckboxLabel: String
+    val consentAnalyticsToggleLabel: String
+    val consentAnalyticsToggleSub: String
+    val consentAcceptContinueBtn: String
+    val consentTermsLinkLabel: String
+    val consentPrivacyLinkLabel: String
+    val consentDeclineBtn: String
+    val consentDeclineDialogTitle: String
+    val consentDeclineDialogBody: String
+    val consentReviewAgainBtn: String
+    val consentExitAppBtn: String
+    val menuTermsAndPrivacy: String
+    val drawerOpenMenuDesc: String
+    val drawerLanguageTitle: String
+    val menuAbout: String
+    val syncNowDesc: String
+    val drawerDefaultUserName: String
+    val termsPrivacyTitle: String
+    val termsPrivacyAcceptedVersionFmt: String
+    val termsPrivacyAcceptedDateFmt: String
+    val termsPrivacyAnalyticsTitle: String
+    val termsPrivacyWithdrawTitle: String
+    val termsPrivacyWithdrawDesc: String
+    val termsPrivacyWithdrawBtn: String
+    val fontLicensesBtn: String
+    val fontLicensesDialogTitle: String
+    val fontLicensesKalpurushTitle: String
+    val fontLicensesGoogleSansFlexTitle: String
+    val aboutTitle: String
+    val aboutBackDesc: String
+    val aboutAccountSectionTitle: String
+    val aboutFarmsSectionTitle: String
+    val aboutTotalFarmsLabel: String
+    val aboutCropLabel: String
+    val aboutAreaLabel: String
+    val aboutStageLabel: String
+    val aboutAreaNotSet: String
+    val aboutAppInfoSectionTitle: String
+    val aboutVersionTitle: String
+    val aboutVersionValueFmt: String
+    val aboutFontLicensesTitle: String
+    val aboutFontLicensesSubtitle: String
+    val aboutWeatherCreditTitle: String
+    val aboutWeatherLicenseLink: String
+    val aboutWeatherLicenseDesc: String
 }
 
 fun stringsFor(language: AppLanguage): UiStrings = when (language) {
@@ -1033,27 +1155,50 @@ private object BanglaUiStrings : UiStrings {
     override val menuNearbyShops = "নিকটস্থ দোকান ও কৃষি অফিস"
     override val menuReminders = "রিমাইন্ডার"
     override val menuThemeAndColors = "থিম ও রঙ"
-    override val themeCustomizeContentDesc = "থিম ও ডার্ক মোড"
-    override val themeDialogTitle = "থিম, ডার্ক মোড ও রঙ"
-    override val themeDialogSubtitle = "লাইট, ডার্ক, প্যালেট বা ওয়ালপেপার অনুযায়ী রঙ বেছে নিন"
+    override val themeCustomizeContentDesc = "থিম ও রঙ"
+    override val themeDialogTitle = "থিম ও রঙ"
+    override val themeDialogSubtitle = "অ্যাপের আলো, লেখার আকার ও রঙের প্যালেট বেছে নিন"
+    override val themeBackDesc = "ফিরে যান"
+    override val themeFollowSystemTitle = "সিস্টেম অনুসরণ করুন"
+    override val themeFollowSystemDesc = "ফোনের লাইট বা ডার্ক মোড অনুযায়ী বদলাবে"
     override val themeBrightnessLabel = "থিম মোড"
+    override val themeBrightnessModeSubtitle = "লাইট, ডার্ক বা সময়ভিত্তিক অটো বেছে নিন"
     override val themeBrightnessSystem = "অটো"
+    override val themeBrightnessAuto = "অটো"
+    override val themeBrightnessAutoHint = "সন্ধ্যা ৬:০০টা থেকে সকাল ৬:০০টা পর্যন্ত ডার্ক, বাকি সময় লাইট"
     override val themeBrightnessLight = "লাইট"
     override val themeBrightnessDark = "ডার্ক"
     override val themeColorPaletteLabel = "রঙের প্যালেট"
-    override val themePresetBotanical = "বোটানিক্যাল সেজ"
-    override val themePresetOcean = "ওশান ব্লু"
-    override val themePresetAmber = "হার্ভেস্ট অ্যাম্বার"
-    override val themePresetBerry = "বেরি রোজ"
-    override val themePresetViolet = "রয়্যাল ভায়োলেট"
-    override val themePresetSlate = "স্লেট গ্রে"
-    override val themeModeSageTitle = "বোটানিক্যাল সেজ (ডিফল্ট)"
+    override val themePresetBotanical = "বোটানিক্যাল"
+    override val themePresetOcean = "ওশান"
+    override val themePresetAmber = "অ্যাম্বার"
+    override val themePresetBerry = "বেরি"
+    override val themePresetViolet = "ভায়োলেট"
+    override val themePresetSlate = "স্লেট"
+    override val themePresetRed = "লাল"
+    override val themePresetGreen = "সবুজ"
+    override val themePresetTeal = "টিল"
+    override val themePresetIndigo = "ইন্ডিগো"
+    override val themePresetPink = "গোলাপি"
+    override val themePresetYellow = "হলুদ"
+    override val themeMoreColorsTitle = "আরও রঙের অপশন"
+    override val themeMoreColorsDesc = "অতিরিক্ত রঙ, কাস্টম পিকার, ওয়ালপেপার ও ছবি"
+    override val themeAdditionalColorsLabel = "অতিরিক্ত রঙ"
+    override val themeCustomColorLabel = "কাস্টম রঙ"
+    override val themeCustomHueLabel = "রঙের মাত্রা"
+    override val themeCustomHexLabel = "হেক্স কোড"
+    override val themeCustomHexApplyBtn = "প্রয়োগ"
+    override val themeCustomHexError = "#1F6FB2 এর মতো ৬ সংখ্যার হেক্স কোড দিন"
+    override val themePreviewTitle = "লাইভ প্রিভিউ"
+    override val themePreviewSubtitle = "সুস্থ, হালকা ও মারাত্মক ব্যাজের রঙ স্থির থাকে"
+    override val themeWallpaperApiUnavailable = "ওয়ালপেপার রঙের জন্য অ্যান্ড্রয়েড ৮.১ বা নতুন সংস্করণ প্রয়োজন।"
+    override val themeModeSageTitle = "বোটানিক্যাল (ডিফল্ট)"
     override val themeModeSageDesc = "মূল ডিজাইনের হালকা বোটানিক্যাল সবুজ রঙ"
-    override val themeModeSystemWallpaperTitle = "ওয়ালপেপার রঙ (স্বয়ংক্রিয়)"
+    override val themeModeSystemWallpaperTitle = "ওয়ালপেপার থেকে"
     override val themeModeSystemWallpaperDesc = "ফোনের ওয়ালপেপার বদলালে অ্যাপের রঙও নিজে থেকে বদলে যায়।"
     override val themeModeSystemWallpaperEmpty = "এই ফোন অ্যাপকে ওয়ালপেপারের রঙ দেয় না। এর বদলে একটি ছবি বেছে নিন।"
     override val themePickWallpaperBtn = "ছবি থেকে রঙ নিন"
-    override val themePickPhotoTitle = "ছবি থেকে রঙ নিন"
+    override val themePickPhotoTitle = "ছবি থেকে"
     override val themePickPhotoDesc = "গ্যালারি থেকে যেকোনো ছবি বেছে নিন।"
     override val themeExtractedSwatchesLabel = "ছবি থেকে নেওয়া রঙ"
     override val themeDoneBtn = "সম্পন্ন"
@@ -1118,7 +1263,7 @@ private object BanglaUiStrings : UiStrings {
     override val nearbyResetFiltersBtn = "সব দেখুন (১৫ কিমি)"
     override val nearbyExpandedListTitle = "কাছের তালিকা"
     override val nearbyTilesUnavailableNotice = "ম্যাপ টাইলস লোড হচ্ছে না — ভেক্টর গ্রিড ও পিন চালু আছে"
-    override val nearbyFallbackDirectoryBanner = "আঞ্চলিক কৃষি অফিসের অফলাইন রেফারেন্স দেখানো হচ্ছে। সঠিক উপজেলা অফিস ও নম্বর স্থানীয় DAE অফিসে যাচাই করুন।"
+    override val nearbyFallbackDirectoryBanner = "dae.gov.bd-এ আপনার উপজেলা কৃষি অফিস খুঁজুন"
     override val nearbyFallbackBadge = "অফলাইন রেফারেন্স (DAE যাচাই প্রয়োজন)"
     override val trustLevelHighLabel = "নিশ্চিত ফলাফল"
     override val trustLevelMediumLabel = "সম্ভাব্য ফলাফল"
@@ -1253,16 +1398,22 @@ private object BanglaUiStrings : UiStrings {
     override val weatherHumidityShortFmt = "%d%% আর্দ্রতা"
     override val weatherWindLabel = "বাতাস"
     override val weatherRainChanceLabel = "বৃষ্টির সম্ভাবনা"
+    override val weatherRainAmountLabel = "বৃষ্টিপাত"
+    override val weatherRainMmFmt = "%.1f মিমি"
+    override val weatherWindMsFmt = "%.1f মি/সে"
     override val weatherFeelsLikeFmt = "অনুভূত %d°C"
     override val weatherForecast3DayTitle = "আগামী ৩ দিনের পূর্বাভাস"
     override val weatherRefreshBtn = "আপডেট করুন"
     override val weatherOfflineCacheHint = "সর্বশেষ সংরক্ষিত আবহাওয়া দেখানো হচ্ছে (অফলাইন)"
     override val weatherFetchFailedHint = "লাইভ আবহাওয়া আপডেট লোড করা যায়নি। ইন্টারনেট চালু রেখে 'আপডেট করুন' চাপুন।"
     override val weatherCondClear = "রোদ ও পরিষ্কার আকাশ"
-    override val weatherCondCloudy = "আংশিক মেঘলা"
+    override val weatherCondPartlyCloudy = "আংশিক মেঘলা"
+    override val weatherCondCloudy = "মেঘলা"
     override val weatherCondFog = "কুয়াশাচ্ছন্ন"
     override val weatherCondDrizzle = "গুঁড়ি গুঁড়ি বৃষ্টি"
     override val weatherCondRain = "বৃষ্টি"
+    override val weatherCondHeavyRain = "ভারী বৃষ্টি"
+    override val weatherCondSnow = "তুষারপাত / শিলাবৃষ্টি"
     override val weatherCondStorm = "বজ্রসহ বৃষ্টি"
     override val weatherAdviceHighRisk = "আর্দ্রতা বেশি বা বৃষ্টির সম্ভাবনা রয়েছে — ছত্রাক/ব্লাইট রোগের ঝুঁকি বেশি; বৃষ্টির মধ্যে স্প্রে করবেন না।"
     override val weatherAdviceModerateRisk = "আর্দ্রতা বা বাতাস মাঝারি — স্প্রে করলে সকাল বা পড়ন্ত বিকেলে বাতাস কম থাকলে করুন।"
@@ -1324,7 +1475,7 @@ private object BanglaUiStrings : UiStrings {
     override val weatherRiskHigh = "উচ্চ ঝুঁকি"
     override val weatherRiskModerate = "মাঝারি ঝুঁকি"
     override val weatherRiskLow = "কম ঝুঁকি"
-    override val weatherAttributionText = "Weather data by Open-Meteo.com"
+    override val weatherAttributionText = "আবহাওয়ার তথ্য: MET Norway"
     override val weatherAlertsMuteLabel = "দৈনিক সতর্কতা মিউট"
     override val weatherAlertsMutedBadge = "মিউট"
     override val weatherLastUpdatedFmt = "আপডেট: %s"
@@ -1372,6 +1523,95 @@ private object BanglaUiStrings : UiStrings {
     override val inAppUpdateDismissBtn = "পরে"
     override val menuPrivacyPolicy = "গোপনীয়তা নীতি"
     override val accountDeleteWebLinkBtn = "ওয়েবসাইটে অ্যাকাউন্ট মুছতে দেখুন"
+    override val aiErrorServerBusy = "AI সার্ভারে এখন সাময়িকভাবে অতিরিক্ত চাপ রয়েছে। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।"
+    override val aiErrorTimeout = "AI সার্ভার সাড়া দিতে সময় বেশি নিচ্ছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
+    override val aiErrorQuotaExceeded = "AI সেবার দৈনিক সীমা আপাতত পূর্ণ হয়েছে। পরে চেষ্টা করুন অথবা অফলাইন গাইড দেখুন।"
+    override val aiErrorContentBlocked = "নিরাপত্তা নীতিমালার কারণে এই ছবিটি বিশ্লেষণ করা যায়নি। অনুগ্রহ করে স্পষ্ট ফসলের পাতার ছবি তুলুন।"
+    override val aiErrorResponseStopped = "AI বিশ্লেষণ মাঝপথে বন্ধ হয়ে গেছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
+    override val aiErrorPermissionOrConfig = "অনলাইন AI সেবা এখন অনুমতি বা সেটিংস সমস্যার কারণে পাওয়া যাচ্ছে না। আপনি অফলাইনেও প্রাথমিক পরীক্ষা করতে পারেন।"
+    override val aiErrorUnsupportedRegion = "এই সার্ভার অঞ্চলে অনলাইন AI সেবা এখন চালু নেই।"
+    override val aiErrorInvalidResponse = "AI সার্ভার থেকে সঠিক ফলাফল পাওয়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"
+    override val aiErrorSessionReset = "AI সংযোগ বিচ্ছিন্ন হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
+    override val aiErrorOnDeviceUnavailable = "এই ডিভাইসে অনলাইন-ছাড়া AI মডেল প্রস্তুত নয়। ইন্টারনেটে সংযুক্ত হয়ে চেষ্টা করুন।"
+    override val aiErrorNetwork = "ইন্টারনেট সংযোগ দুর্বল বা বিচ্ছিন্ন। সংযোগ ঠিক করে আবার চেষ্টা করুন।"
+    override val aiErrorUnexpectedTransient = "AI সেবায় সাময়িক ত্রুটি হয়েছে। আপনার ছবি রাখা আছে—আবার চেষ্টা করুন।"
+    override val aiErrorOutOfMemory = "ছবিটি অনেক বড় হওয়ায় ফোনের মেমোরিতে সমস্যা হয়েছে। অনুগ্রহ করে আবার বাছাই করুন।"
+    override val scanPhotoLoadError = "ছবিটি খোলা যায়নি। অনুগ্রহ করে অন্য ছবি বাছাই করুন বা নতুন ছবি তুলুন।"
+    override val scanPhotoMemoryError = "ছবিটি প্রক্রিয়াকরণে ফোনের মেমোরি কম পড়েছে। ছোট বা স্পষ্ট ছবি ব্যবহার করুন।"
+    override val scanSaveFailedTitle = "ফলাফল পাওয়া গেছে, কিন্তু ইতিহাসে সংরক্ষণ হয়নি"
+    override val scanSavePermissionDeniedDesc = "ক্লাউড সার্ভারে সংরক্ষণের অনুমতি পাওয়া যায়নি (সার্ভার নিয়ম বা অ্যাকাউন্ট যাচাই প্রয়োজন)। আপনার রোগ নির্ণয় উপরে দেখানো হয়েছে।"
+    override val scanSaveGenericDesc = "সার্ভারে পরীক্ষাটি সংরক্ষণ করা যায়নি, তবে ফলাফল নিচে রয়েছে। আবার সংরক্ষণের চেষ্টা করুন।"
+    override val scanRetrySaveBtn = "আবার সংরক্ষণ করুন"
+    override val scanSaveSuccessToast = "ইতিহাসে সংরক্ষিত হয়েছে।"
+    override val debugLastErrorMenuTitle = "সর্বশেষ ত্রুটি (ডিবাগ)"
+    override val debugLastErrorSheetTitle = "সর্বশেষ স্ক্যান ত্রুটি (ডিবাগ)"
+    override val debugLastErrorEmpty = "এই সেশনে কোনো স্ক্যান ত্রুটি রেকর্ড হয়নি।"
+    override val debugLastErrorClearBtn = "মুছুন"
+    override val resultAskOfficerProduct = "কোন বালাইনাশক বা উপকরণ ব্যবহার করবেন তা আপনার নিকটস্থ কৃষি কর্মকর্তাকে জিজ্ঞাসা করুন"
+    override val nearbyDaeWebsiteBtn = "dae.gov.bd খুলুন"
+    override val weatherRiskEarlyEstimateLabel = "প্রাথমিক অনুমান"
+    override val menuTermsOfUse = "ব্যবহারের শর্তাবলি"
+    override val legalOfflineBadge = "অফলাইনেও পড়া যায়"
+    override val legalDraftBadge = "খসড়া"
+    override val legalOpenWebBtn = "ওয়েব পেজ খুলুন"
+    override val legalEffectiveDateLabel = "কার্যকর তারিখ"
+    override val legalVersionLabel = "সংস্করণ"
+    override val legalEntityLabel = "পরিচালনাকারী"
+    override val legalCloseBtn = "বন্ধ করুন"
+    override val consentTitle = "স্বাগতম"
+    override val consentSubtitle = "চালিয়ে যাওয়ার আগে ব্যবহারের শর্তাবলি ও গোপনীয়তা নীতিতে সম্মতি দিন। ফসলের ছবি AI দিয়ে বিশ্লেষণ করা হয়। ফলাফল শুধু দিকনির্দেশনা, পেশাদার পরামর্শ নয়।"
+    override val consentSummaryHeading = "সহজ সারসংক্ষেপ"
+    override val consentBulletCollect = "Google সাইন-ইন তথ্য (নাম, ইমেইল, ID), ফসলের ছবি, নোট, খামার ও রিমাইন্ডার এবং অনুমতি সাপেক্ষে সাধারণ এলাকা সংগ্রহ করা হয়।"
+    override val consentBulletAiPhotos = "অনলাইন রোগ নির্ণয়ের জন্য ফসলের ছবি ও নোট Firebase AI Logic / Gemini-তে পাঠানো হয়; আবহাওয়া ও মানচিত্রে MET Norway ও OpenStreetMap ব্যবহৃত হয়।"
+    override val consentBulletNotProfessional = "AI বা অফলাইন পরামর্শ পেশাদার কৃষি পরামর্শ নয় এবং ভুল হতে পারে — গুরুতর ক্ষেত্রে কৃষি কর্মকর্তা বা ১৬১২৩-এ যোগাযোগ করুন ও পণ্যের লেবেল মানুন।"
+    override val consentBulletDiagnostics = "ক্র্যাশ রিপোর্ট ও ব্যবহারিক তথ্য ডিফল্টভাবে বন্ধ থাকে — কেবল নিচের ঐচ্ছিক অপশন চালু করলে তা পাঠানো হবে।"
+    override val consentBulletDeleteAnytime = "যেকোনো সময় অ্যাপের \"অ্যাকাউন্ট ও ডেটা\" মেনু থেকে সব ক্লাউড ও ডিভাইসের তথ্য স্থায়ীভাবে মুছে ফেলতে পারবেন।"
+    override val consentDocsHint = "সম্পূর্ণ বিবরণ পড়ুন (অফলাইনেও খোলা যায়):"
+    override val consentAgreeCheckboxLabel = "আমি ব্যবহারের শর্তাবলি এবং গোপনীয়তা নীতি পড়েছি ও সম্মত আছি"
+    override val consentAnalyticsToggleLabel = "অ্যাপ উন্নত করতে পরিচয়হীন ক্র্যাশ রিপোর্ট ও ব্যবহার তথ্য শেয়ার করুন"
+    override val consentAnalyticsToggleSub = "ঐচ্ছিক — ছবি, নোট বা ব্যক্তিগত পরিচয় ছাড়াই ত্রুটি সমাধানে সাহায্য করে।"
+    override val consentAcceptContinueBtn = "সম্মত হয়ে এগিয়ে যান"
+    override val consentTermsLinkLabel = "ব্যবহারের শর্তাবলি"
+    override val consentPrivacyLinkLabel = "গোপনীয়তা নীতি"
+    override val consentDeclineBtn = "প্রত্যাখ্যান করুন"
+    override val consentDeclineDialogTitle = "অ্যাপ ব্যবহার করতে সম্মতি প্রয়োজন"
+    override val consentDeclineDialogBody = "ব্যবহারের শর্তাবলি ও গোপনীয়তা নীতিতে সম্মতি না দিলে সুস্থ ফসল ব্যবহার বা সাইন-ইন করা যাবে না।"
+    override val consentReviewAgainBtn = "আবার দেখুন"
+    override val consentExitAppBtn = "অ্যাপ বন্ধ করুন"
+    override val menuTermsAndPrivacy = "শর্ত ও গোপনীয়তা"
+    override val drawerOpenMenuDesc = "মেনু খুলুন"
+    override val drawerLanguageTitle = "ভাষা"
+    override val menuAbout = "অ্যাপ সম্পর্কে"
+    override val syncNowDesc = "ডেটা সিঙ্ক করুন"
+    override val drawerDefaultUserName = "কৃষক"
+    override val termsPrivacyTitle = "শর্ত ও গোপনীয়তা সেটিংস"
+    override val termsPrivacyAcceptedVersionFmt = "সম্মত সংস্করণ: v%d"
+    override val termsPrivacyAcceptedDateFmt = "সম্মতির সময়: %s"
+    override val termsPrivacyAnalyticsTitle = "ঐচ্ছিক ত্রুটি ও ব্যবহার বিশ্লেষণ"
+    override val termsPrivacyWithdrawTitle = "সম্মতি প্রত্যাহার করবেন?"
+    override val termsPrivacyWithdrawDesc = "সম্মতি প্রত্যাহার করলে \"অ্যাকাউন্ট ও সব ডেটা মুছুন\" প্রক্রিয়া চালু হবে এবং আপনার সব ক্লাউড ও ডিভাইসের ডেটা মুছে যাবে।"
+    override val termsPrivacyWithdrawBtn = "সম্মতি প্রত্যাহার ও ডেটা মুছুন"
+    override val fontLicensesBtn = "ফন্টের লাইসেন্স"
+    override val fontLicensesDialogTitle = "ওপেন-সোর্স ফন্ট লাইসেন্স (SIL OFL 1.1)"
+    override val fontLicensesKalpurushTitle = "Kalpurush (বাংলা)"
+    override val fontLicensesGoogleSansFlexTitle = "Google Sans Flex (English)"
+    override val aboutTitle = "অ্যাপ সম্পর্কে"
+    override val aboutBackDesc = "ফিরে যান"
+    override val aboutAccountSectionTitle = "অ্যাকাউন্ট"
+    override val aboutFarmsSectionTitle = "আমার খামার"
+    override val aboutTotalFarmsLabel = "মোট খামার"
+    override val aboutCropLabel = "ফসল"
+    override val aboutAreaLabel = "আয়তন"
+    override val aboutStageLabel = "বৃদ্ধির ধাপ"
+    override val aboutAreaNotSet = "উল্লেখ নেই"
+    override val aboutAppInfoSectionTitle = "অ্যাপ ও লাইসেন্স"
+    override val aboutVersionTitle = "অ্যাপ সংস্করণ"
+    override val aboutVersionValueFmt = "সংস্করণ %s (%d)"
+    override val aboutFontLicensesTitle = "ফন্টের লাইসেন্স"
+    override val aboutFontLicensesSubtitle = "Kalpurush ও Google Sans Flex — SIL OFL 1.1"
+    override val aboutWeatherCreditTitle = "আবহাওয়ার তথ্য: MET Norway"
+    override val aboutWeatherLicenseLink = "CC BY 4.0 লাইসেন্স দেখুন"
+    override val aboutWeatherLicenseDesc = "CC BY 4.0 লাইসেন্স ব্রাউজারে খুলুন"
 }
 
 private object EnglishUiStrings : UiStrings {
@@ -1698,28 +1938,51 @@ private object EnglishUiStrings : UiStrings {
     override val topBarMoreOptionsDesc = "More options"
     override val menuNearbyShops = "Nearby shops & Krishi offices"
     override val menuReminders = "Reminders"
-    override val menuThemeAndColors = "Theme & colors"
-    override val themeCustomizeContentDesc = "Theme & dark mode"
-    override val themeDialogTitle = "Theme, dark mode & colors"
-    override val themeDialogSubtitle = "Choose Light, Dark, a palette, or wallpaper colors"
+    override val menuThemeAndColors = "Theme & colour"
+    override val themeCustomizeContentDesc = "Theme & colour"
+    override val themeDialogTitle = "Theme & colour"
+    override val themeDialogSubtitle = "Choose light or dark mode, text size, and colours"
+    override val themeBackDesc = "Back"
+    override val themeFollowSystemTitle = "Follow system"
+    override val themeFollowSystemDesc = "Match your phone's light or dark mode"
     override val themeBrightnessLabel = "Theme mode"
+    override val themeBrightnessModeSubtitle = "Choose Light, Dark, or time-based Auto"
     override val themeBrightnessSystem = "Auto"
+    override val themeBrightnessAuto = "Auto"
+    override val themeBrightnessAutoHint = "Dark from 6:00 PM to 6:00 AM, light otherwise"
     override val themeBrightnessLight = "Light"
     override val themeBrightnessDark = "Dark"
-    override val themeColorPaletteLabel = "Color palette"
-    override val themePresetBotanical = "Botanical Sage"
-    override val themePresetOcean = "Ocean Blue"
-    override val themePresetAmber = "Harvest Amber"
-    override val themePresetBerry = "Berry Rose"
-    override val themePresetViolet = "Royal Violet"
-    override val themePresetSlate = "Slate Grey"
-    override val themeModeSageTitle = "Botanical Sage (Default)"
+    override val themeColorPaletteLabel = "Colour palette"
+    override val themePresetBotanical = "Botanical"
+    override val themePresetOcean = "Ocean"
+    override val themePresetAmber = "Amber"
+    override val themePresetBerry = "Berry"
+    override val themePresetViolet = "Violet"
+    override val themePresetSlate = "Slate"
+    override val themePresetRed = "Red"
+    override val themePresetGreen = "Green"
+    override val themePresetTeal = "Teal"
+    override val themePresetIndigo = "Indigo"
+    override val themePresetPink = "Pink"
+    override val themePresetYellow = "Yellow"
+    override val themeMoreColorsTitle = "More colour options"
+    override val themeMoreColorsDesc = "Extra colours, custom picker, wallpaper & photo"
+    override val themeAdditionalColorsLabel = "More seed colours"
+    override val themeCustomColorLabel = "Custom colour"
+    override val themeCustomHueLabel = "Hue"
+    override val themeCustomHexLabel = "Hex colour"
+    override val themeCustomHexApplyBtn = "Apply"
+    override val themeCustomHexError = "Enter a 6-digit hex code like #1F6FB2"
+    override val themePreviewTitle = "Live preview"
+    override val themePreviewSubtitle = "Healthy, mild & severe badge colours stay fixed"
+    override val themeWallpaperApiUnavailable = "Wallpaper colours require Android 8.1 or newer."
+    override val themeModeSageTitle = "Botanical (Default)"
     override val themeModeSageDesc = "Original light botanical sage palette"
-    override val themeModeSystemWallpaperTitle = "Wallpaper colors (auto)"
+    override val themeModeSystemWallpaperTitle = "From wallpaper"
     override val themeModeSystemWallpaperDesc = "Follows your phone's wallpaper and updates when you change it."
     override val themeModeSystemWallpaperEmpty = "This phone doesn't share wallpaper colors with apps. Pick a photo instead."
-    override val themePickWallpaperBtn = "Take colors from a photo"
-    override val themePickPhotoTitle = "Take colors from a photo"
+    override val themePickWallpaperBtn = "From a photo"
+    override val themePickPhotoTitle = "From a photo"
     override val themePickPhotoDesc = "Choose any picture from your gallery."
     override val themeExtractedSwatchesLabel = "Extracted photo color"
     override val themeDoneBtn = "Done"
@@ -1784,7 +2047,7 @@ private object EnglishUiStrings : UiStrings {
     override val nearbyResetFiltersBtn = "Show All (15 km)"
     override val nearbyExpandedListTitle = "Nearby Places"
     override val nearbyTilesUnavailableNotice = "Map tiles unavailable — offline vector grid & pins active"
-    override val nearbyFallbackDirectoryBanner = "Showing offline regional DAE references. Verify exact local Upazila office address & phone."
+    override val nearbyFallbackDirectoryBanner = "Find your upazila agriculture office at dae.gov.bd"
     override val nearbyFallbackBadge = "Offline Reference (Verify DAE)"
     override val trustLevelHighLabel = "High confidence"
     override val trustLevelMediumLabel = "Possible match"
@@ -1919,16 +2182,22 @@ private object EnglishUiStrings : UiStrings {
     override val weatherHumidityShortFmt = "%d%% RH"
     override val weatherWindLabel = "Wind"
     override val weatherRainChanceLabel = "Rain chance"
+    override val weatherRainAmountLabel = "Rainfall"
+    override val weatherRainMmFmt = "%.1f mm"
+    override val weatherWindMsFmt = "%.1f m/s"
     override val weatherFeelsLikeFmt = "Feels like %d°C"
     override val weatherForecast3DayTitle = "3-Day Forecast"
     override val weatherRefreshBtn = "Refresh"
     override val weatherOfflineCacheHint = "Showing last saved forecast (offline)"
     override val weatherFetchFailedHint = "Couldn't load live weather right now. Check internet and tap Refresh."
     override val weatherCondClear = "Clear sky"
-    override val weatherCondCloudy = "Partly cloudy"
+    override val weatherCondPartlyCloudy = "Partly cloudy"
+    override val weatherCondCloudy = "Cloudy"
     override val weatherCondFog = "Foggy"
     override val weatherCondDrizzle = "Light drizzle"
     override val weatherCondRain = "Rainy"
+    override val weatherCondHeavyRain = "Heavy rain"
+    override val weatherCondSnow = "Snow / sleet"
     override val weatherCondStorm = "Thunderstorm"
     override val weatherAdviceHighRisk = "High humidity or rain risk — elevated blight & fungal spread; avoid spraying before rain."
     override val weatherAdviceModerateRisk = "Moderate humidity or breeze — apply any foliar spray in calm morning or late afternoon hours."
@@ -1990,7 +2259,7 @@ private object EnglishUiStrings : UiStrings {
     override val weatherRiskHigh = "High Risk"
     override val weatherRiskModerate = "Moderate Risk"
     override val weatherRiskLow = "Low Risk"
-    override val weatherAttributionText = "Weather data by Open-Meteo.com"
+    override val weatherAttributionText = "Weather data from MET Norway"
     override val weatherAlertsMuteLabel = "Mute daily alerts"
     override val weatherAlertsMutedBadge = "Muted"
     override val weatherLastUpdatedFmt = "Updated: %s"
@@ -2038,4 +2307,93 @@ private object EnglishUiStrings : UiStrings {
     override val inAppUpdateDismissBtn = "Later"
     override val menuPrivacyPolicy = "Privacy policy"
     override val accountDeleteWebLinkBtn = "Web deletion & privacy guide"
+    override val aiErrorServerBusy = "The AI server is experiencing temporary high demand. Please wait a few seconds and tap Retry."
+    override val aiErrorTimeout = "AI analysis timed out. Please check your connection and tap Retry."
+    override val aiErrorQuotaExceeded = "The AI service quota has been reached for now. Please try again later or use offline triage."
+    override val aiErrorContentBlocked = "The AI could not process this photo under safety guidelines. Please capture a clear photo of the crop leaf only."
+    override val aiErrorResponseStopped = "The AI response stopped unexpectedly. Your photo is kept — please tap Retry."
+    override val aiErrorPermissionOrConfig = "Online AI is currently unavailable due to a service configuration or permission restriction. Offline checks remain available."
+    override val aiErrorUnsupportedRegion = "Online AI analysis is not available in this server region right now."
+    override val aiErrorInvalidResponse = "Received an unreadable response from the AI service. Please tap Retry."
+    override val aiErrorSessionReset = "The AI connection state reset unexpectedly. Please tap Retry."
+    override val aiErrorOnDeviceUnavailable = "On-device AI model is not available on this phone. Please connect to the internet and retry."
+    override val aiErrorNetwork = "Network connection was interrupted. Check your internet connection and tap Retry."
+    override val aiErrorUnexpectedTransient = "An unexpected temporary AI error occurred. Your photo is still selected — please tap Retry."
+    override val aiErrorOutOfMemory = "This photo was too large for available device memory. Please retake or pick a smaller photo."
+    override val scanPhotoLoadError = "Couldn't read that photo. Please try picking another photo or taking a new picture."
+    override val scanPhotoMemoryError = "Low device memory while loading this photo. Please try again."
+    override val scanSaveFailedTitle = "Diagnosis ready, but saving to History failed"
+    override val scanSavePermissionDeniedDesc = "Cloud save was rejected by server rules or permissions. Your diagnosis above stays visible."
+    override val scanSaveGenericDesc = "Could not save this scan to cloud history right now. Your diagnosis stays visible — tap Retry Save."
+    override val scanRetrySaveBtn = "Retry Save"
+    override val scanSaveSuccessToast = "Saved to History."
+    override val debugLastErrorMenuTitle = "Last Error (Debug)"
+    override val debugLastErrorSheetTitle = "Last Scan Error (Debug)"
+    override val debugLastErrorEmpty = "No scan errors recorded in this session."
+    override val debugLastErrorClearBtn = "Clear"
+    override val resultAskOfficerProduct = "Ask your nearest Krishi officer which product to use"
+    override val nearbyDaeWebsiteBtn = "Open dae.gov.bd"
+    override val weatherRiskEarlyEstimateLabel = "Early estimate"
+    override val menuTermsOfUse = "Terms of Use"
+    override val legalOfflineBadge = "Available offline"
+    override val legalDraftBadge = "Draft"
+    override val legalOpenWebBtn = "Open web page"
+    override val legalEffectiveDateLabel = "Effective date"
+    override val legalVersionLabel = "Version"
+    override val legalEntityLabel = "Operated by"
+    override val legalCloseBtn = "Close"
+    override val consentTitle = "Welcome"
+    override val consentSubtitle = "Before you continue, please agree to the Terms of Use and Privacy Policy. Crop photos are analysed by AI. Results are guidance, not professional advice."
+    override val consentSummaryHeading = "Plain-language summary"
+    override val consentBulletCollect = "We store your Google sign-in details (name, email, ID), crop photos, notes, farm & reminder records, and permitted coarse or nearby location."
+    override val consentBulletAiPhotos = "Online crop scans send photos and notes to Gemini via Firebase AI Logic; weather and map lookups use MET Norway and OpenStreetMap."
+    override val consentBulletNotProfessional = "AI and offline screening are not professional advice and can be wrong — consult a Krishi officer (or 16123) and always follow product labels."
+    override val consentBulletDiagnostics = "Crash reports and analytics stay OFF by default unless you enable the optional toggle below."
+    override val consentBulletDeleteAnytime = "You can delete your account along with all cloud and local data anytime inside the app."
+    override val consentDocsHint = "Read the full policies (available offline):"
+    override val consentAgreeCheckboxLabel = "I have read and agree to the Terms of Use and Privacy Policy"
+    override val consentAnalyticsToggleLabel = "Share anonymous crash reports and usage to improve the app."
+    override val consentAnalyticsToggleSub = "Optional — excludes photos, notes, names, and exact GPS."
+    override val consentAcceptContinueBtn = "Agree and continue"
+    override val consentTermsLinkLabel = "Terms of Use"
+    override val consentPrivacyLinkLabel = "Privacy Policy"
+    override val consentDeclineBtn = "Decline"
+    override val consentDeclineDialogTitle = "You need to accept to use the app"
+    override val consentDeclineDialogBody = "Without accepting the Terms of Use and Privacy Policy, HealthyCropping cannot proceed to sign in or run crop tools."
+    override val consentReviewAgainBtn = "Review again"
+    override val consentExitAppBtn = "Exit app"
+    override val menuTermsAndPrivacy = "Terms & privacy"
+    override val drawerOpenMenuDesc = "Open navigation menu"
+    override val drawerLanguageTitle = "Language"
+    override val menuAbout = "About"
+    override val syncNowDesc = "Sync data"
+    override val drawerDefaultUserName = "Farmer"
+    override val termsPrivacyTitle = "Terms & Privacy"
+    override val termsPrivacyAcceptedVersionFmt = "Accepted terms version: v%d"
+    override val termsPrivacyAcceptedDateFmt = "Accepted on: %s"
+    override val termsPrivacyAnalyticsTitle = "Optional diagnostics"
+    override val termsPrivacyWithdrawTitle = "Withdraw consent?"
+    override val termsPrivacyWithdrawDesc = "Withdrawing consent starts account deletion so all your cloud and local data are permanently removed."
+    override val termsPrivacyWithdrawBtn = "Withdraw consent & delete data"
+    override val fontLicensesBtn = "Font licenses"
+    override val fontLicensesDialogTitle = "Open-Source Font Licenses (SIL OFL 1.1)"
+    override val fontLicensesKalpurushTitle = "Kalpurush (Bangla)"
+    override val fontLicensesGoogleSansFlexTitle = "Google Sans Flex (English)"
+    override val aboutTitle = "About"
+    override val aboutBackDesc = "Back"
+    override val aboutAccountSectionTitle = "Account"
+    override val aboutFarmsSectionTitle = "My farms"
+    override val aboutTotalFarmsLabel = "Total farms"
+    override val aboutCropLabel = "Crop"
+    override val aboutAreaLabel = "Area"
+    override val aboutStageLabel = "Growth stage"
+    override val aboutAreaNotSet = "Not set"
+    override val aboutAppInfoSectionTitle = "App & licences"
+    override val aboutVersionTitle = "App version"
+    override val aboutVersionValueFmt = "Version %s (%d)"
+    override val aboutFontLicensesTitle = "Font licences"
+    override val aboutFontLicensesSubtitle = "Kalpurush & Google Sans Flex — SIL OFL 1.1"
+    override val aboutWeatherCreditTitle = "Weather data from MET Norway"
+    override val aboutWeatherLicenseLink = "CC BY 4.0 licence"
+    override val aboutWeatherLicenseDesc = "Open CC BY 4.0 licence in browser"
 }

@@ -39,6 +39,7 @@ import com.example.data.repository.AppThemePreference
 import com.example.data.repository.ColorSource
 import com.example.data.repository.ThemeBrightnessMode
 import com.example.data.repository.ThemePreset
+import com.example.ui.components.AppNavigationDrawerSheet
 import com.example.ui.components.DiagnosisDetailContent
 import com.example.ui.components.ReminderBar
 import com.example.ui.components.ReminderHubSheet
@@ -556,7 +557,7 @@ class FeatureUpgradeRobolectricTest {
     }
 
     @Test
-    fun `top bar overflow menu shows 3 actions reminder badges and invokes callbacks`() {
+    fun `top bar actions show reminder badge and drawer invokes navigation callbacks`() {
         val strings = stringsFor(AppLanguage.ENGLISH)
         var openedNearby = false
         var openedReminders = false
@@ -564,50 +565,59 @@ class FeatureUpgradeRobolectricTest {
 
         composeRule.setContent {
             HealthyCroppingTheme {
-                MainTopBarActions(
-                    isOnline = true,
-                    pendingCount = 0,
-                    isSyncingPending = false,
-                    upcomingReminderCount = 4,
-                    currentLanguage = AppLanguage.ENGLISH,
-                    strings = strings,
-                    compactStatus = false,
-                    onSyncClick = {},
-                    onSelectLanguage = {},
-                    onOpenNearby = { openedNearby = true },
-                    onOpenReminderHub = { openedReminders = true },
-                    onOpenThemePicker = { openedTheme = true },
-                    onSignOutClick = {}
-                )
+                Column {
+                    MainTopBarActions(
+                        isOnline = true,
+                        pendingCount = 0,
+                        isSyncingPending = false,
+                        upcomingReminderCount = 4,
+                        strings = strings,
+                        compactStatus = false,
+                        onSyncClick = {},
+                        onOpenReminderHub = { openedReminders = true }
+                    )
+                    AppNavigationDrawerSheet(
+                        userName = "Farmer",
+                        userEmail = "farmer@example.com",
+                        userPhotoUrl = null,
+                        upcomingReminderCount = 4,
+                        currentLanguage = AppLanguage.ENGLISH,
+                        strings = strings,
+                        onSelectLanguage = {},
+                        onOpenNearby = { openedNearby = true },
+                        onOpenReminderHub = { openedReminders = true },
+                        onOpenThemeAndColour = { openedTheme = true },
+                        onOpenLocalUnits = {},
+                        onOpenTermsAndPrivacy = {},
+                        onOpenPrivacyPolicy = {},
+                        onOpenTermsOfUse = {},
+                        onOpenAccountDeletion = {},
+                        onOpenAbout = {},
+                        onSignOutClick = {}
+                    )
+                }
             }
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("top_bar_more_button").assertDoesNotExist()
         composeRule.onNodeWithTag("top_bar_nearby_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("top_bar_reminder_hub_button").assertDoesNotExist()
         composeRule.onNodeWithTag("theme_picker_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("top_bar_more_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("top_bar_more_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("top_bar_reminders_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_bar_reminders_badge", useUnmergedTree = true).assertIsDisplayed()
 
-        composeRule.onNodeWithTag("top_bar_more_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("menu_item_nearby").assertIsDisplayed()
-        composeRule.onNodeWithTag("menu_item_reminders").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_item_nearby").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_item_reminders").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("menu_reminders_badge", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("menu_item_theme").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_item_theme").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("menu_item_nearby").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_item_nearby").performScrollTo().performClick()
         assertTrue(openedNearby)
 
-        composeRule.onNodeWithTag("top_bar_more_button").performClick()
-        composeRule.onNodeWithTag("menu_item_reminders").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_item_reminders").performScrollTo().performClick()
         assertTrue(openedReminders)
 
-        composeRule.onNodeWithTag("top_bar_more_button").performClick()
-        composeRule.onNodeWithTag("menu_item_theme").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_item_theme").performScrollTo().performClick()
         assertTrue(openedTheme)
     }
 
@@ -750,20 +760,26 @@ class FeatureUpgradeRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("theme_swatch_botanical").assertIsDisplayed()
-        composeRule.onNodeWithTag("theme_swatch_ocean").assertIsDisplayed()
-        composeRule.onNodeWithTag("theme_swatch_amber").assertIsDisplayed()
-        composeRule.onNodeWithTag("theme_swatch_berry").assertIsDisplayed()
-        composeRule.onNodeWithTag("theme_swatch_violet").assertIsDisplayed()
-        composeRule.onNodeWithTag("theme_swatch_slate").assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_botanical").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_ocean").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_amber").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_berry").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_violet").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_swatch_slate").performScrollTo().assertIsDisplayed()
+
+        // More colour options starts OFF by default
+        composeRule.onNodeWithTag("theme_mode_system_wallpaper").assertDoesNotExist()
+        composeRule.onNodeWithTag("theme_swatch_ocean").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(ColorSource.Preset(ThemePreset.OCEAN), pref.colorSource)
+
+        // Toggle More colour options ON to reveal extra colours, custom picker, wallpaper, and photo
+        composeRule.onNodeWithTag("theme_more_colors_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("theme_mode_system_wallpaper").performScrollTo().assertIsNotEnabled()
         composeRule.onNodeWithText(strings.themeModeSystemWallpaperEmpty).assertIsDisplayed()
         composeRule.onNodeWithTag("theme_mode_system_wallpaper_color_dot").assertDoesNotExist()
-
-        composeRule.onNodeWithTag("theme_swatch_ocean").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        assertEquals(ColorSource.Preset(ThemePreset.OCEAN), pref.colorSource)
 
         fakeWallpaperSeed = 0xFF1F6FB2.toInt()
         composeRule.waitForIdle()

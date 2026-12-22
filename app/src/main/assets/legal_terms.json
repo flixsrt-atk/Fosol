@@ -1,0 +1,54 @@
+{
+  "docId": "terms_of_use",
+  "version": "1.0",
+  "effectiveDate": "Draft",
+  "legalEntity": "HealthyCropping student project (draft)",
+  "contactEmail": "To be provided before public release",
+  "governingLaw": "To be confirmed before public release",
+  "titleBn": "ব্যবহারের শর্তাবলি",
+  "titleEn": "Terms of Use",
+  "sections": [
+    {
+      "id": "what_app_is",
+      "headingBn": "১. সুস্থ ফসল কী",
+      "bodyBn": "সুস্থ ফসল (HealthyCropping) একটি কৃষি তথ্য ও সহায়তা অ্যাপ, যা অফলাইন ফসল গাইড, পরিচর্যা রিমাইন্ডার, প্রাথমিক আবহাওয়া ঝুঁকি অনুমান, নিকটস্থ কৃষি কেন্দ্র খোঁজা এবং AI-সহায়তাপ্রাপ্ত ফসলের ছবি পর্যবেক্ষণ সুবিধা দেয়।",
+      "headingEn": "1. What the App Is",
+      "bodyEn": "HealthyCropping is an informational crop-care companion providing offline crop guides, care reminders, coarse weather risk estimates, nearby agricultural locator tools, and AI-assisted crop photo screening."
+    },
+    {
+      "id": "ai_disclaimer",
+      "headingBn": "২. AI পরামর্শ পেশাদার পরামর্শ নয়",
+      "bodyBn": "অ্যাপের AI ফলাফল ও অফলাইন বিশ্লেষণ শুধু প্রাথমিক ধারণা দেয় — এটি পেশাদার কৃষি বা রাসায়নিক পরামর্শ নয় এবং ভুল বা অসম্পূর্ণ হতে পারে। গুরুতর বা দ্রুত ছড়ানো সমস্যায় অবশ্যই নিকটস্থ কৃষি কর্মকর্তার (বা ১৬১২৩ হেল্পলাইনে) সাথে নিশ্চিত হোন এবং যেকোনো পণ্য ব্যবহারের আগে অফিশিয়াল লেবেল, মাত্রা, সুরক্ষা-সরঞ্জাম ও ফসল কাটার আগের বিরতি মেনে চলুন।",
+      "headingEn": "2. AI Advice Is Not Professional Advice",
+      "bodyEn": "AI diagnoses and offline checks are informational aids only, not professional agronomic advice, and can be wrong or incomplete. Confirm severe or uncertain cases with a qualified Krishi officer (or call 16123 in Bangladesh) and always follow official product labels, doses, protective gear, and pre-harvest waiting intervals."
+    },
+    {
+      "id": "content_license",
+      "headingBn": "৩. আপনার কনটেন্ট ও সীমিত লাইসেন্স",
+      "bodyBn": "আপনার আপলোড করা ফসলের ছবি, নোট ও খামারের তথ্যের মালিকানা আপনারই থাকে। অ্যাপের সেবা চালানো, সংরক্ষণ, অনুবাদ ও বিশ্লেষণের জন্য আপনি HealthyCropping student project (draft) এবং অনুমোদিত সেবাদাতাদের (যেমন Google Firebase/Cloud ও Firebase AI Logic-এর মাধ্যমে Google Gemini) কেবল এই সেবা পরিচালনার উদ্দেশ্যে আপনার কনটেন্ট প্রক্রিয়াকরণের একটি সীমিত, অ-একচেটিয়া ও বাতিলযোগ্য লাইসেন্স দিচ্ছেন।",
+      "headingEn": "3. Your Content & Limited License",
+      "bodyEn": "You retain ownership of the photos, notes, and farm records you enter. To run and deliver the service, you grant HealthyCropping student project (draft) and its technical providers (including Google Firebase/Cloud and Google Gemini via Firebase AI Logic) a limited, non-exclusive, revocable license to store, transmit, translate, and process your content solely to operate the service (plus feedback photos only if explicitly opted in)."
+    },
+    {
+      "id": "acceptable_use_third_party",
+      "headingBn": "৪. গ্রহণযোগ্য ব্যবহার ও তৃতীয় পক্ষের সেবা",
+      "bodyBn": "অবৈধ বা ক্ষতিকর কনটেন্ট আপলোড করবেন না, App Check বা নিরাপত্তা নিয়ম ভাঙার চেষ্টা করবেন না এবং API বা AI সীমা অপব্যবহার করবেন না। অ্যাপটি Google Firebase, Google Gemini, MET Norway (api.met.no, CC BY 4.0) ও OpenStreetMap/Overpass/Nominatim-এর ওপর নির্ভরশীল, যাদের নিরবচ্ছিন্ন প্রাপ্যতার নিশ্চয়তা আমরা দিতে পারি না।",
+      "headingEn": "4. Acceptable Use & Third-Party Services",
+      "bodyEn": "Do not upload unlawful or harmful content, attempt to bypass security controls or App Check, or abuse API/AI endpoints. External features depend on third-party providers (Google Firebase, Google Gemini, MET Norway / api.met.no under CC BY 4.0, OpenStreetMap/Overpass/Nominatim), whose continuous availability we cannot guarantee."
+    },
+    {
+      "id": "no_warranty_changes",
+      "headingBn": "৫. বিনামূল্যে সেবা, কোনো ওয়ারেন্টি নেই ও অ্যাকাউন্ট মুছুন",
+      "bodyBn": "অ্যাপটি বিনামূল্যে \"যেমন আছে\" (as is) অবস্থায় দেওয়া হয়, ফসলের ফলন বা নির্ভুলতার কোনো ওয়ারেন্টি ছাড়া। ফিচার বা সেবা যেকোনো সময় পরিবর্তিত বা বন্ধ হতে পারে। আপনি যেকোনো সময় অ্যাপের \"অ্যাকাউন্ট ও ডেটা\" মেনু থেকে আপনার অ্যাকাউন্ট ও সব ডেটা মুছে ফেলতে পারেন।",
+      "headingEn": "5. Free Service, No Warranty & Account Deletion",
+      "bodyEn": "Provided free of charge on an \"as is\" and \"as available\" basis without warranties of accuracy or agricultural outcomes, and features may change over time. You can permanently delete your account and cloud + local data at any time from \"Account & data\"."
+    },
+    {
+      "id": "updates_law_contact",
+      "headingBn": "৬. শর্তে পরিবর্তন, প্রযোজ্য আইন ও যোগাযোগ",
+      "bodyBn": "শর্তাবলিতে গুরুত্বপূর্ণ পরিবর্তন হলে অ্যাপে জানানো হবে এবং ব্যবহার চালিয়ে যেতে পুনরায় সম্মতি (re-acceptance) প্রয়োজন হতে পারে।\nপ্রযোজ্য আইন: To be confirmed before public release\nআইনি সত্তা: HealthyCropping student project (draft)\nকার্যকর তারিখ: Draft\nযোগাযোগ: To be provided before public release",
+      "headingEn": "6. Updates, Re-Acceptance, Governing Law & Contact",
+      "bodyEn": "Material updates to these Terms will be shown in-app and may require re-acceptance before continuing online features.\nGoverning Law: To be confirmed before public release\nLegal Entity: HealthyCropping student project (draft)\nEffective Date: Draft\nContact: To be provided before public release"
+    }
+  ]
+}

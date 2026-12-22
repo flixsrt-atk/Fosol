@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.data.model.CropType
 import com.example.data.model.HealthStatus
@@ -18,6 +19,7 @@ import com.example.data.model.ScanRecord
 import com.example.data.offline.OfflinePreliminaryReport
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
+import com.example.ui.theme.AppIcons
 import java.io.File
 import java.io.FileOutputStream
 
@@ -51,7 +53,7 @@ fun buildShareDiagnosisText(
             appendLine("${localizeDigits((idx + 1).toString(), language)}. $step")
         }
     }
-    val products = scan.parsedRecommendedProducts()
+    val products = scan.parsedVerifiedRecommendedProducts()
     if (products.isNotEmpty()) {
         appendLine()
         appendLine("${strings.shareReportProductsLabel}:")
@@ -119,7 +121,8 @@ object ShareReportBuilder {
     fun renderReportCardBitmap(
         scan: ScanRecord,
         strings: UiStrings,
-        language: AppLanguage
+        language: AppLanguage,
+        context: Context? = null
     ): Bitmap {
         val width = 1080
         val padding = 64
@@ -199,18 +202,21 @@ object ShareReportBuilder {
         canvas.drawText(scan.cropDisplayName, padding.toFloat(), y, cropPaint)
         y += 28f
 
-        val (pillBg, pillTextColor, severityIconText) = when (scan.statusEnum()) {
-            HealthStatus.HEALTHY -> Triple(Color.parseColor("#DCFCE7"), Color.parseColor("#166534"), "✓")
-            HealthStatus.MILD -> Triple(Color.parseColor("#FEF3C7"), Color.parseColor("#92400E"), "!")
-            HealthStatus.SEVERE -> Triple(Color.parseColor("#FEE2E2"), Color.parseColor("#991B1B"), "▲")
+        val (pillBg, pillTextColor, severityIconRes) = when (scan.statusEnum()) {
+            HealthStatus.HEALTHY -> Triple(Color.parseColor("#DCFCE7"), Color.parseColor("#166534"), AppIcons.CheckCircleRes)
+            HealthStatus.MILD -> Triple(Color.parseColor("#FEF3C7"), Color.parseColor("#92400E"), AppIcons.AlertTriangleRes)
+            HealthStatus.SEVERE -> Triple(Color.parseColor("#FEE2E2"), Color.parseColor("#991B1B"), AppIcons.AlertCircleRes)
         }
-        val severityLabel = "$severityIconText  ${scan.statusEnum().label(strings)}"
+        val severityLabel = scan.statusEnum().label(strings)
         val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pillTextColor
             textSize = 28f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val badgeWidth = badgeTextPaint.measureText(severityLabel) + 48f
+        val drawable = context?.let { ctx -> ContextCompat.getDrawable(ctx, severityIconRes)?.mutate() }
+        val iconSize = if (drawable != null) 30 else 0
+        val iconGap = if (drawable != null) 10f else 0f
+        val badgeWidth = badgeTextPaint.measureText(severityLabel) + 48f + iconSize + iconGap
         val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillBg }
         canvas.drawRoundRect(
             RectF(padding.toFloat(), y, padding.toFloat() + badgeWidth, y + 54f),
@@ -218,7 +224,15 @@ object ShareReportBuilder {
             27f,
             pillPaint
         )
-        canvas.drawText(severityLabel, padding + 24f, y + 37f, badgeTextPaint)
+        if (drawable != null) {
+            drawable.setTint(pillTextColor)
+            val iconLeft = padding + 20
+            val iconTop = (y + (54f - iconSize) / 2f).toInt()
+            drawable.setBounds(iconLeft, iconTop, iconLeft + iconSize, iconTop + iconSize)
+            drawable.draw(canvas)
+        }
+        val textStartX = if (drawable != null) padding + 20f + iconSize + iconGap else padding + 24f
+        canvas.drawText(severityLabel, textStartX, y + 37f, badgeTextPaint)
         y += 86f
 
         canvas.save()
@@ -263,7 +277,7 @@ object ShareReportBuilder {
         strings: UiStrings,
         language: AppLanguage
     ): Uri? = runCatching {
-        val bitmap = renderReportCardBitmap(scan, strings, language)
+        val bitmap = renderReportCardBitmap(scan, strings, language, context = context)
         val dir = File(context.cacheDir, "shared").apply { mkdirs() }
         val file = File(dir, "crop_diagnosis_card.png")
         FileOutputStream(file).use { out ->

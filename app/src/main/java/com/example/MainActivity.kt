@@ -32,12 +32,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.core.content.ContextCompat
 import androidx.compose.material3.AlertDialog
@@ -46,6 +48,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +56,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -61,6 +67,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +92,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
@@ -103,8 +113,15 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.analytics.AnalyticsEvents
+import com.example.data.firebase.ScanDiagnosticsTracker
 import com.example.data.firebase.configureAppCheck
 import com.example.data.firebase.warmUpAppCheck
+import com.example.data.legal.ConsentGateDecision
+import com.example.data.legal.ConsentState
+import com.example.data.legal.ConsentStateMachine
+import com.example.data.legal.ConsentTelemetryController
+import com.example.data.legal.ConsentVersions
+import com.example.data.legal.LegalDocType
 import com.example.data.local.HealthyCroppingDatabase
 import com.example.data.location.NearbyLocatorService
 import com.example.data.model.CareReminder
@@ -127,18 +144,23 @@ import com.example.data.repository.RemoteConfigRepository
 import com.example.data.repository.TreatmentPlanRepository
 import com.example.data.units.LocalUnitSettings
 import com.example.data.weather.WeatherAlertWorker
+import com.example.debug.PlaceholderUiAudit
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.i18n.stringsFor
 import com.example.notifications.ScanNotificationHelper
 import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.ConsentGateScreen
 import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.findHostActivity
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.AppBottomNavigationBar
+import com.example.ui.components.AppNavigationDrawerSheet
 import com.example.ui.components.AppNavigationRail
 import com.example.ui.components.ConnectivityStatusStrip
 import com.example.ui.components.LanguageTogglePill
+import com.example.ui.components.LegalDocumentDialog
 import com.example.ui.components.LocalUnitsSettingsDialog
 import com.example.ui.components.NAV_ROUTE_FARMS_GUIDE
 import com.example.ui.components.NAV_ROUTE_FARMS_GUIDE_PATTERN
@@ -150,8 +172,11 @@ import com.example.ui.components.NetworkStatusPill
 import com.example.ui.components.QuickReminderScanPickerDialog
 import com.example.ui.components.ReminderHubSheet
 import com.example.ui.components.SetCareReminderDialog
-import com.example.ui.components.ThemePickerDialog
+import com.example.ui.components.TermsAndPrivacyDialog
+import com.example.ui.components.ThemeAndColourScreen
 import com.example.ui.components.buildAppNavTabs
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.FarmsAndGuideScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
@@ -185,6 +210,8 @@ private const val ROUTE_HISTORY = NAV_ROUTE_HISTORY
 private const val ROUTE_FARMS_GUIDE = NAV_ROUTE_FARMS_GUIDE
 private const val ROUTE_FARMS_GUIDE_PATTERN = NAV_ROUTE_FARMS_GUIDE_PATTERN
 private const val ROUTE_NEARBY = NAV_ROUTE_NEARBY
+private const val ROUTE_THEME = "theme_and_colour"
+private const val ROUTE_ABOUT = "about"
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -202,21 +229,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        PlaceholderUiAudit.assertNoPlaceholdersInDebug(applicationContext)
 
         // STEP 1: Configure App Check with launch intent before any UI or Firebase operations
         configureAppCheck(this, intent)
         consumeNotificationExtras(intent)
 
         setContent {
-            val appCtx = applicationContext
-            LaunchedEffect(Unit) {
-                withContext(Dispatchers.IO) {
-                    warmUpAppCheck(appCtx)
-                    val remoteConfig = RemoteConfigRepository.shared()
-                    remoteConfig.fetchAndActivateNonBlocking()
-                    remoteConfig.startRealtimeUpdates()
-                }
-            }
             HealthyCroppingRoot(
                 pendingOpenHistory = openHistoryFlag,
                 pendingOpenScanId = openScanId,
@@ -260,7 +279,17 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HealthyCroppingRoot(
-    auth: FirebaseAuth = Firebase.auth,
+    authProvider: () -> FirebaseAuth = { Firebase.auth },
+    requiredTermsVersion: Int = ConsentVersions.CURRENT_TERMS_VERSION,
+    consentFlowOverride: Flow<ConsentState>? = null,
+    onPostConsentBootstrap: suspend (Context) -> Unit = { appCtx ->
+        withContext(Dispatchers.IO) {
+            warmUpAppCheck(appCtx)
+            val remoteConfig = RemoteConfigRepository.shared()
+            remoteConfig.fetchAndActivateNonBlocking()
+            remoteConfig.startRealtimeUpdates()
+        }
+    },
     pendingOpenHistory: Boolean = false,
     pendingOpenScanId: String? = null,
     pendingFollowUpScanId: String? = null,
@@ -274,13 +303,142 @@ fun HealthyCroppingRoot(
     val themePreference by languageRepo.themePreferenceFlow.collectAsStateWithLifecycle(
         initialValue = AppThemePreference()
     )
+    val consentState by (consentFlowOverride ?: languageRepo.consentStateFlow)
+        .collectAsStateWithLifecycle(initialValue = null)
+    val consentDecision = ConsentStateMachine.evaluate(
+        loadedState = consentState,
+        requiredVersion = requiredTermsVersion
+    )
     val strings = remember(language) { stringsFor(language) }
     var showThemePicker by remember { mutableStateOf(false) }
 
+    LaunchedEffect(consentDecision) {
+        when (consentDecision) {
+            is ConsentGateDecision.Accepted -> {
+                ConsentTelemetryController.sync(
+                    context = context.applicationContext,
+                    state = consentDecision.state,
+                    requiredVersion = requiredTermsVersion
+                )
+            }
+            is ConsentGateDecision.RequireConsent -> {
+                showThemePicker = false
+                ConsentTelemetryController.sync(
+                    context = context.applicationContext,
+                    state = consentDecision.previousState,
+                    requiredVersion = requiredTermsVersion
+                )
+            }
+            ConsentGateDecision.Loading -> Unit
+        }
+    }
+
+    val effectiveThemePref = resolveEffectiveThemePreference(
+        saved = themePreference,
+        isLoginScreen = consentDecision !is ConsentGateDecision.Accepted
+    )
+
+    HealthyCroppingTheme(
+        themePreference = effectiveThemePref,
+        language = language
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { testTagsAsResourceId = true }
+        ) {
+            when (consentDecision) {
+                ConsentGateDecision.Loading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                }
+
+                is ConsentGateDecision.RequireConsent -> {
+                    ConsentGateScreen(
+                        language = language,
+                        strings = strings,
+                        onLanguageChange = { newLang ->
+                            scope.launch { languageRepo.setLanguage(newLang) }
+                        },
+                        onAccept = { analyticsOptIn ->
+                            val nowMs = System.currentTimeMillis()
+                            val acceptedState = ConsentState(
+                                termsVersion = requiredTermsVersion,
+                                acceptedAtEpochMs = nowMs,
+                                analyticsEnabled = analyticsOptIn
+                            )
+                            ConsentTelemetryController.sync(
+                                context = context.applicationContext,
+                                state = acceptedState,
+                                requiredVersion = requiredTermsVersion
+                            )
+                            scope.launch {
+                                languageRepo.saveConsentAcceptance(
+                                    termsVersion = requiredTermsVersion,
+                                    acceptedAtEpochMs = nowMs,
+                                    analyticsEnabled = analyticsOptIn
+                                )
+                            }
+                        },
+                        onExitApp = {
+                            context.findHostActivity()?.finishAffinity()
+                        }
+                    )
+                }
+
+                is ConsentGateDecision.Accepted -> {
+                    PostConsentAppContent(
+                        authProvider = authProvider,
+                        language = language,
+                        strings = strings,
+                        themePreference = themePreference,
+                        languageRepo = languageRepo,
+                        showThemePicker = showThemePicker,
+                        onShowThemePickerChange = { showThemePicker = it },
+                        onPostConsentBootstrap = onPostConsentBootstrap,
+                        pendingOpenHistory = pendingOpenHistory,
+                        pendingOpenScanId = pendingOpenScanId,
+                        pendingFollowUpScanId = pendingFollowUpScanId,
+                        onConsumeNotificationOpen = onConsumeNotificationOpen,
+                        onConsumeFollowUpOpen = onConsumeFollowUpOpen,
+                        onLanguageChange = { newLang ->
+                            scope.launch { languageRepo.setLanguage(newLang) }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PostConsentAppContent(
+    authProvider: () -> FirebaseAuth,
+    language: AppLanguage,
+    strings: UiStrings,
+    themePreference: AppThemePreference,
+    languageRepo: LanguageRepository,
+    showThemePicker: Boolean,
+    onShowThemePickerChange: (Boolean) -> Unit,
+    onPostConsentBootstrap: suspend (Context) -> Unit,
+    pendingOpenHistory: Boolean,
+    pendingOpenScanId: String?,
+    pendingFollowUpScanId: String?,
+    onConsumeNotificationOpen: () -> Unit,
+    onConsumeFollowUpOpen: () -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auth = remember { authProvider() }
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
 
     LaunchedEffect(Unit) {
+        onPostConsentBootstrap(context.applicationContext)
         if (auth.currentUser == null) {
             kotlinx.coroutines.delay(250L)
             if (auth.currentUser == null) {
@@ -296,67 +454,44 @@ fun HealthyCroppingRoot(
     }
 
     val user = currentUser
-    val isLoginScreen = user == null
-    LaunchedEffect(isLoginScreen) {
-        if (isLoginScreen) {
-            showThemePicker = false
+    LaunchedEffect(user == null) {
+        if (user == null) {
+            onShowThemePickerChange(false)
         }
     }
-    val effectiveThemePref = resolveEffectiveThemePreference(
-        saved = themePreference,
-        isLoginScreen = isLoginScreen
-    )
 
-    HealthyCroppingTheme(themePreference = effectiveThemePref) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .semantics { testTagsAsResourceId = true }
-        ) {
-            if (user == null) {
-                AuthScreen(
-                    language = language,
-                    strings = strings,
-                    onLanguageChange = { newLang ->
-                        scope.launch { languageRepo.setLanguage(newLang) }
-                    },
-                    onAuthSuccess = {}
-                )
-            } else {
-                val uid = user.uid
-                key(uid) {
-                    AuthenticatedShell(
-                        userId = uid,
-                        userName = user.displayName,
-                        language = language,
-                        strings = strings,
-                        languageRepo = languageRepo,
-                        pendingOpenHistory = pendingOpenHistory,
-                        pendingOpenScanId = pendingOpenScanId,
-                        pendingFollowUpScanId = pendingFollowUpScanId,
-                        onConsumeNotificationOpen = onConsumeNotificationOpen,
-                        onConsumeFollowUpOpen = onConsumeFollowUpOpen,
-                        onLanguageChange = { newLang ->
-                            scope.launch { languageRepo.setLanguage(newLang) }
-                        },
-                        onOpenThemePicker = { showThemePicker = true },
-                        onSignOut = {
-                            signOutUser(credentialManager = credentialManager, scope = scope)
-                        }
-                    )
+    if (user == null) {
+        AuthScreen(
+            language = language,
+            strings = strings,
+            onLanguageChange = onLanguageChange,
+            onAuthSuccess = {}
+        )
+    } else {
+        val uid = user.uid
+        key(uid) {
+            AuthenticatedShell(
+                userId = uid,
+                userName = user.displayName,
+                userEmail = user.email,
+                userPhotoUrl = user.photoUrl?.toString(),
+                language = language,
+                strings = strings,
+                themePreference = themePreference,
+                languageRepo = languageRepo,
+                pendingOpenHistory = pendingOpenHistory,
+                pendingOpenScanId = pendingOpenScanId,
+                pendingFollowUpScanId = pendingFollowUpScanId,
+                onConsumeNotificationOpen = onConsumeNotificationOpen,
+                onConsumeFollowUpOpen = onConsumeFollowUpOpen,
+                onLanguageChange = onLanguageChange,
+                onSelectThemePreference = { newPref ->
+                    scope.launch { languageRepo.setThemePreference(newPref) }
+                },
+                onSignOut = {
+                    signOutUser(credentialManager = credentialManager, scope = scope)
                 }
-
-                if (showThemePicker) {
-                    ThemePickerDialog(
-                        currentPreference = themePreference,
-                        strings = strings,
-                        onSelectPreference = { newPref ->
-                            scope.launch { languageRepo.setThemePreference(newPref) }
-                        },
-                        onDismiss = { showThemePicker = false }
-                    )
-                }
-            }
+            )
         }
     }
 }
@@ -366,8 +501,11 @@ fun HealthyCroppingRoot(
 private fun AuthenticatedShell(
     userId: String,
     userName: String?,
+    userEmail: String?,
+    userPhotoUrl: String?,
     language: AppLanguage,
     strings: UiStrings,
+    themePreference: AppThemePreference,
     languageRepo: LanguageRepository,
     pendingOpenHistory: Boolean,
     pendingOpenScanId: String?,
@@ -375,7 +513,7 @@ private fun AuthenticatedShell(
     onConsumeNotificationOpen: () -> Unit,
     onConsumeFollowUpOpen: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
-    onOpenThemePicker: () -> Unit,
+    onSelectThemePreference: (AppThemePreference) -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -427,6 +565,7 @@ private fun AuthenticatedShell(
                     diseaseGuideDao = roomDb.diseaseGuideDao(),
                     appContext = app,
                     languageRepository = languageRepo,
+                    weatherRepository = com.example.data.weather.WeatherRepository.create(app),
                     treatmentPlanRepository = planRepo,
                     farmWeatherCacheDao = roomDb.farmWeatherCacheDao()
                 )
@@ -624,8 +763,18 @@ private fun AuthenticatedShell(
     var homeReminderTargetScan by remember { mutableStateOf<ScanRecord?>(null) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
     var showLocalUnitsDialog by remember { mutableStateOf(false) }
+    var showTermsAndPrivacyDialog by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
+    val userConsentState by viewModel.consentState.collectAsStateWithLifecycle()
+    LaunchedEffect(isOnline, language, userConsentState?.termsVersion) {
+        if (isOnline && userConsentState?.isAcceptedForVersion() == true) {
+            viewModel.syncUserConsentRecord(language)
+        }
+    }
     var debugEvalReport by remember { mutableStateOf<ClassifierEvalReport?>(null) }
     var isRunningDebugEval by remember { mutableStateOf(false) }
+    var showDebugLastErrorSheet by remember { mutableStateOf(false) }
+    val lastDiagnosticError by ScanDiagnosticsTracker.lastError.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val triggerInPlaceReauth: () -> Unit = {
@@ -711,7 +860,92 @@ private fun AuthenticatedShell(
     }
 
     val haptic = LocalHapticFeedback.current
-    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    val privacyPolicyUrl = BuildConfig.PRIVACY_POLICY_URL
+    val termsOfUseUrl = BuildConfig.TERMS_OF_USE_URL
+    val isThemeFullScreen = currentRoute == ROUTE_THEME || currentRoute == ROUTE_ABOUT
+    var pendingOpenAddFarm by rememberSaveable { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = !isThemeFullScreen,
+        drawerContent = {
+            AppNavigationDrawerSheet(
+                userName = userName,
+                userEmail = userEmail,
+                userPhotoUrl = userPhotoUrl,
+                upcomingReminderCount = upcomingReminders.size,
+                currentLanguage = language,
+                strings = strings,
+                onSelectLanguage = onLanguageChange,
+                onOpenNearby = {
+                    scope.launch { drawerState.close() }
+                    openNearbyScreen()
+                },
+                onOpenReminderHub = {
+                    scope.launch { drawerState.close() }
+                    showReminderHub = true
+                },
+                onOpenThemeAndColour = {
+                    scope.launch { drawerState.close() }
+                    if (currentRoute != ROUTE_THEME) {
+                        navController.navigate(ROUTE_THEME) {
+                            launchSingleTop = true
+                        }
+                    }
+                },
+                onOpenLocalUnits = {
+                    scope.launch { drawerState.close() }
+                    showLocalUnitsDialog = true
+                },
+                onOpenTermsAndPrivacy = {
+                    scope.launch { drawerState.close() }
+                    showTermsAndPrivacyDialog = true
+                },
+                onOpenPrivacyPolicy = {
+                    scope.launch { drawerState.close() }
+                    activeLegalDoc = LegalDocType.PRIVACY_POLICY
+                },
+                onOpenTermsOfUse = {
+                    scope.launch { drawerState.close() }
+                    activeLegalDoc = LegalDocType.TERMS_OF_USE
+                },
+                onOpenAccountDeletion = {
+                    scope.launch { drawerState.close() }
+                    viewModel.openAccountDeletionDialog()
+                },
+                onOpenAbout = {
+                    scope.launch { drawerState.close() }
+                    if (currentRoute != ROUTE_ABOUT) {
+                        navController.navigate(ROUTE_ABOUT) {
+                            launchSingleTop = true
+                        }
+                    }
+                },
+                onSignOutClick = {
+                    scope.launch { drawerState.close() }
+                    showSignOutConfirm = true
+                },
+                onOpenDebugLastError = if (BuildConfig.DEBUG) {
+                    {
+                        scope.launch { drawerState.close() }
+                        showDebugLastErrorSheet = true
+                    }
+                } else null,
+                onOpenDebugClassifierEval = if (BuildConfig.DEBUG) {
+                    {
+                        scope.launch { drawerState.close() }
+                        if (!isRunningDebugEval) {
+                            isRunningDebugEval = true
+                            scope.launch {
+                                debugEvalReport = OfflineClassifierEvalHarness.runEvaluation(context)
+                                isRunningDebugEval = false
+                            }
+                        }
+                    }
+                } else null
+            )
+        }
+    ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         val isCompactTopBar = maxWidth < 430.dp
@@ -721,72 +955,59 @@ private fun AuthenticatedShell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
-                Column {
-                    TopAppBar(
-                        title = {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
+                if (!isThemeFullScreen) {
+                    Column {
+                        TopAppBar(
+                            navigationIcon = {
+                                IconButton(
+                                    onClick = { scope.launch { drawerState.open() } },
+                                    modifier = Modifier
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("top_bar_menu_button")
+                                ) {
                                     Icon(
-                                        imageVector = AppIcons.Sprout,
-                                        contentDescription = strings.appTitle,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(21.dp)
+                                        imageVector = AppIcons.Menu,
+                                        contentDescription = strings.drawerOpenMenuDesc,
+                                        tint = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                            }
-                        },
-                        actions = {
-                            MainTopBarActions(
-                                isOnline = isOnline,
-                                pendingCount = pendingScans.size,
-                                isSyncingPending = isSyncingPending,
-                                upcomingReminderCount = upcomingReminders.size,
-                                currentLanguage = language,
-                                strings = strings,
-                                compactStatus = isCompactTopBar,
-                                onSyncClick = { viewModel.refreshNetworkAndSync(language) },
-                                onSelectLanguage = onLanguageChange,
-                                onOpenNearby = { openNearbyScreen() },
-                                onOpenReminderHub = { showReminderHub = true },
-                                onOpenThemePicker = onOpenThemePicker,
-                                onOpenAccountDeletion = { viewModel.openAccountDeletionDialog() },
-                                onOpenLocalUnits = { showLocalUnitsDialog = true },
-                                onOpenPrivacyPolicy = {
-                                    openExternalWebUrl(
-                                        context = context,
-                                        url = privacyPolicyUrl
-                                    )
-                                },
-                                onOpenDebugClassifierEval = if (BuildConfig.DEBUG) {
-                                    {
-                                        if (!isRunningDebugEval) {
-                                            isRunningDebugEval = true
-                                            scope.launch {
-                                                debugEvalReport = OfflineClassifierEvalHarness.runEvaluation(context)
-                                                isRunningDebugEval = false
-                                            }
-                                        }
-                                    }
-                                } else null,
-                                onSignOutClick = { showSignOutConfirm = true }
+                            },
+                            title = {
+                                Text(
+                                    text = strings.appTitle,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("top_bar_app_title")
+                                )
+                            },
+                            actions = {
+                                MainTopBarActions(
+                                    isOnline = isOnline,
+                                    pendingCount = pendingScans.size,
+                                    isSyncingPending = isSyncingPending,
+                                    upcomingReminderCount = upcomingReminders.size,
+                                    strings = strings,
+                                    compactStatus = isCompactTopBar,
+                                    onSyncClick = { viewModel.refreshNetworkAndSync(language) },
+                                    onOpenReminderHub = { showReminderHub = true }
+                                )
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background
                             )
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
                         )
-                    )
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.16f)
+                        )
+                    }
                 }
             },
             bottomBar = {
-                if (!useRail && currentRoute != ROUTE_NEARBY) {
+                if (!useRail && currentRoute != ROUTE_NEARBY && !isThemeFullScreen) {
                     AppBottomNavigationBar(
                         tabs = tabs,
                         currentRoute = currentRoute,
@@ -802,28 +1023,30 @@ private fun AuthenticatedShell(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                ConnectivityStatusStrip(
-                    isOnline = isOnline,
-                    pendingCount = pendingScans.size,
-                    isSyncing = isSyncingPending,
-                    strings = strings,
-                    onSyncNow = { viewModel.refreshNetworkAndSync(language) }
-                )
-                InAppUpdateBanner(
-                    snapshot = inAppUpdateSnapshot,
-                    strings = strings,
-                    onUpdateNow = { inAppUpdateCoordinator.startUpdateFlow(inAppUpdateLauncher) },
-                    onRestartToApply = {
-                        scope.launch { inAppUpdateCoordinator.completeDownloadedUpdate() }
-                    },
-                    onDismiss = { inAppUpdateCoordinator.dismissPrompt() }
-                )
+                if (!isThemeFullScreen) {
+                    ConnectivityStatusStrip(
+                        isOnline = isOnline,
+                        pendingCount = pendingScans.size,
+                        isSyncing = isSyncingPending,
+                        strings = strings,
+                        onSyncNow = { viewModel.refreshNetworkAndSync(language) }
+                    )
+                    InAppUpdateBanner(
+                        snapshot = inAppUpdateSnapshot,
+                        strings = strings,
+                        onUpdateNow = { inAppUpdateCoordinator.startUpdateFlow(inAppUpdateLauncher) },
+                        onRestartToApply = {
+                            scope.launch { inAppUpdateCoordinator.completeDownloadedUpdate() }
+                        },
+                        onDismiss = { inAppUpdateCoordinator.dismissPrompt() }
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
                 ) {
-                    if (useRail) {
+                    if (useRail && !isThemeFullScreen) {
                         AppNavigationRail(
                             tabs = tabs,
                             currentRoute = currentRoute,
@@ -1049,10 +1272,23 @@ private fun AuthenticatedShell(
                                         farmerNotes = prompt.farmerNotes,
                                         selectedFarm = prompt.selectedFarm,
                                         language = language,
-                                        bypassDuplicateCheck = true
+                                        bypassDuplicateCheck = true,
+                                        imageSource = prompt.imageSource
                                     )
                                 },
-                                onDismissDuplicatePrompt = viewModel::dismissDuplicateScanPrompt
+                                onDismissDuplicatePrompt = viewModel::dismissDuplicateScanPrompt,
+                                onAnalyzePhotoWithSource = { bmp, crop, variety, notes, farm, source ->
+                                    viewModel.analyzeCropPhoto(
+                                        bitmap = bmp,
+                                        cropType = crop,
+                                        cropVariety = variety,
+                                        farmerNotes = notes,
+                                        selectedFarm = farm,
+                                        language = language,
+                                        imageSource = source
+                                    )
+                                },
+                                onRetrySaveDiagnosis = { viewModel.retrySaveDiagnosis(language) }
                             )
                         }
                         composable(ROUTE_HISTORY) {
@@ -1250,12 +1486,15 @@ private fun AuthenticatedShell(
                                         areaValue = areaValue,
                                         areaUnit = areaUnit,
                                         plantingDateEpochMs = plantingDateEpochMs,
-                                        expectedHarvestDateEpochMs = expectedHarvestDateEpochMs,
-                                        onComplete = onComplete
-                                    )
-                                }
-                            )
-                        }
+                                            expectedHarvestDateEpochMs = expectedHarvestDateEpochMs,
+                                            onComplete = onComplete
+                                        )
+                                    },
+                                    aiImagePreviewEnabled = remoteConfigSnapshot.aiImagePreviewEnabled,
+                                    openAddFarmTrigger = pendingOpenAddFarm,
+                                    onConsumeOpenAddFarm = { pendingOpenAddFarm = false }
+                                )
+                            }
                         composable(ROUTE_NEARBY) {
                             NearbyScreen(
                                 uiState = nearbyUiState,
@@ -1272,11 +1511,36 @@ private fun AuthenticatedShell(
                                 onClose = { navController.popBackStack() }
                             )
                         }
+                        composable(ROUTE_THEME) {
+                            ThemeAndColourScreen(
+                                currentPreference = themePreference,
+                                strings = strings,
+                                onSelectPreference = onSelectThemePreference,
+                                onDismiss = { navController.popBackStack() }
+                            )
+                        }
+                        composable(ROUTE_ABOUT) {
+                            AboutScreen(
+                                userName = userName,
+                                userEmail = userEmail,
+                                userPhotoUrl = userPhotoUrl,
+                                farmsState = farmsState,
+                                localUnitSettings = localUnitSettings,
+                                strings = strings,
+                                language = language,
+                                onBack = { navController.popBackStack() },
+                                onAddFarm = {
+                                    pendingOpenAddFarm = true
+                                    navigateTab(ROUTE_FARMS_GUIDE)
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
         }
+    }
     }
 
     if (showReminderHub) {
@@ -1455,6 +1719,41 @@ private fun AuthenticatedShell(
         )
     }
 
+    if (showTermsAndPrivacyDialog) {
+        TermsAndPrivacyDialog(
+            consentState = userConsentState ?: ConsentState(),
+            language = language,
+            strings = strings,
+            onToggleAnalytics = { enabled ->
+                viewModel.setAnalyticsConsentEnabled(enabled)
+            },
+            onOpenTermsOfUse = {
+                showTermsAndPrivacyDialog = false
+                activeLegalDoc = LegalDocType.TERMS_OF_USE
+            },
+            onOpenPrivacyPolicy = {
+                showTermsAndPrivacyDialog = false
+                activeLegalDoc = LegalDocType.PRIVACY_POLICY
+            },
+            onWithdrawConsent = {
+                showTermsAndPrivacyDialog = false
+                viewModel.openAccountDeletionDialog()
+            },
+            onDismiss = { showTermsAndPrivacyDialog = false }
+        )
+    }
+
+    activeLegalDoc?.let { docType ->
+        LegalDocumentDialog(
+            docType = docType,
+            initialLanguage = language,
+            strings = strings,
+            webUrl = if (docType == LegalDocType.PRIVACY_POLICY) privacyPolicyUrl else termsOfUseUrl,
+            onOpenWebUrl = { url -> openExternalWebUrl(context, url) },
+            onDismiss = { activeLegalDoc = null }
+        )
+    }
+
     if (showSignOutConfirm) {
         AlertDialog(
             onDismissRequest = { showSignOutConfirm = false },
@@ -1550,6 +1849,70 @@ private fun AuthenticatedShell(
             }
         )
     }
+    if (BuildConfig.DEBUG && showDebugLastErrorSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showDebugLastErrorSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .testTag("debug_last_error_sheet"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = strings.debugLastErrorSheetTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = lastDiagnosticError?.formatReport() ?: strings.debugLastErrorEmpty,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (lastDiagnosticError != null) {
+                        OutlinedButton(
+                            onClick = { ScanDiagnosticsTracker.clear() },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("debug_last_error_clear_button")
+                        ) {
+                            Text(strings.debugLastErrorClearBtn)
+                        }
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    TextButton(
+                        onClick = { showDebugLastErrorSheet = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(strings.close)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1558,22 +1921,11 @@ internal fun MainTopBarActions(
     pendingCount: Int,
     isSyncingPending: Boolean,
     upcomingReminderCount: Int,
-    currentLanguage: AppLanguage,
     strings: UiStrings,
     compactStatus: Boolean,
     onSyncClick: () -> Unit,
-    onSelectLanguage: (AppLanguage) -> Unit,
-    onOpenNearby: () -> Unit,
-    onOpenReminderHub: () -> Unit,
-    onOpenThemePicker: () -> Unit,
-    onSignOutClick: () -> Unit,
-    onOpenAccountDeletion: () -> Unit = {},
-    onOpenLocalUnits: () -> Unit = {},
-    onOpenPrivacyPolicy: () -> Unit = {},
-    onOpenDebugClassifierEval: (() -> Unit)? = null
+    onOpenReminderHub: () -> Unit
 ) {
-    var showOverflowMenu by remember { mutableStateOf(false) }
-
     Row(verticalAlignment = Alignment.CenterVertically) {
         NetworkStatusPill(
             isOnline = isOnline,
@@ -1583,228 +1935,57 @@ internal fun MainTopBarActions(
             compact = compactStatus,
             onClick = onSyncClick
         )
-        Spacer(modifier = Modifier.width(4.dp))
-        LanguageTogglePill(
-            currentLanguage = currentLanguage,
-            strings = strings,
-            onSelectLanguage = onSelectLanguage
-        )
-        Box {
-            IconButton(
-                onClick = { showOverflowMenu = true },
-                modifier = Modifier
-                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("top_bar_more_button")
+        IconButton(
+            onClick = onSyncClick,
+            enabled = !isSyncingPending,
+            modifier = Modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .testTag("top_bar_sync_button")
+        ) {
+            if (isSyncingPending) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Icon(
+                    imageVector = AppIcons.Refresh,
+                    contentDescription = strings.syncNowDesc,
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+        IconButton(
+            onClick = onOpenReminderHub,
+            modifier = Modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .testTag("top_bar_reminders_button")
+        ) {
+            Box(
+                modifier = Modifier.size(28.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier.size(28.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = AppIcons.MoreVert,
-                        contentDescription = strings.topBarMoreOptionsDesc,
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (upcomingReminderCount > 0) {
-                        Badge(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(9.dp)
-                                .testTag("top_bar_more_badge")
+                Icon(
+                    imageVector = AppIcons.Bell,
+                    contentDescription = strings.reminderHubIconDesc,
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+                if (upcomingReminderCount > 0) {
+                    Badge(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .testTag("top_bar_reminders_badge")
+                    ) {
+                        Text(
+                            text = if (upcomingReminderCount > 99) "99+" else "$upcomingReminderCount",
+                            style = MaterialTheme.typography.labelSmall
                         )
                     }
                 }
             }
-            DropdownMenu(
-                expanded = showOverflowMenu,
-                onDismissRequest = { showOverflowMenu = false },
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = strings.menuNearbyShops,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = AppIcons.MapPin,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    onClick = {
-                        showOverflowMenu = false
-                        onOpenNearby()
-                    },
-                    modifier = Modifier.testTag("menu_item_nearby")
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = strings.menuReminders,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = AppIcons.Bell,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingIcon = if (upcomingReminderCount > 0) {
-                        {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.testTag("menu_reminders_badge")
-                            ) {
-                                Text(
-                                    text = if (upcomingReminderCount > 99) "99+" else "$upcomingReminderCount",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        }
-                    } else null,
-                    onClick = {
-                        showOverflowMenu = false
-                        onOpenReminderHub()
-                    },
-                    modifier = Modifier.testTag("menu_item_reminders")
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = strings.menuThemeAndColors,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = AppIcons.Palette,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    onClick = {
-                        showOverflowMenu = false
-                        onOpenThemePicker()
-                    },
-                    modifier = Modifier.testTag("menu_item_theme")
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = strings.menuLocalUnits,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = AppIcons.Flask,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    onClick = {
-                        showOverflowMenu = false
-                        onOpenLocalUnits()
-                    },
-                    modifier = Modifier.testTag("menu_item_local_units")
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = strings.menuPrivacyPolicy,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = AppIcons.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    onClick = {
-                        showOverflowMenu = false
-                        onOpenPrivacyPolicy()
-                    },
-                    modifier = Modifier.testTag("menu_item_privacy_policy")
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = strings.menuAccountAndData,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = AppIcons.ShieldCheck,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    },
-                    onClick = {
-                        showOverflowMenu = false
-                        onOpenAccountDeletion()
-                    },
-                    modifier = Modifier.testTag("menu_item_account_data")
-                )
-                if (BuildConfig.DEBUG && onOpenDebugClassifierEval != null) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "ML Eval Harness (Debug)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = AppIcons.Flask,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        },
-                        onClick = {
-                            showOverflowMenu = false
-                            onOpenDebugClassifierEval()
-                        },
-                        modifier = Modifier.testTag("menu_item_debug_ml_eval")
-                    )
-                }
-            }
-        }
-        IconButton(
-            onClick = onSignOutClick,
-            modifier = Modifier
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .testTag("sign_out_button")
-        ) {
-            Icon(
-                imageVector = AppIcons.LogOut,
-                contentDescription = strings.signOut,
-                tint = MaterialTheme.colorScheme.onSurface
-            )
         }
     }
 }
@@ -1818,7 +1999,7 @@ internal fun AccountDeletionDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val accountDeletionUrl = stringResource(R.string.account_deletion_url)
+    val accountDeletionUrl = BuildConfig.ACCOUNT_DELETION_URL
     var acknowledged by remember(state) { mutableStateOf(false) }
     val isInProgress = state is AccountDeletionUiState.InProgress
 
@@ -1957,7 +2138,7 @@ internal fun AccountDeletionDialog(
                         )
                     }
                 }
-                if (state !is AccountDeletionUiState.InProgress) {
+                if (state !is AccountDeletionUiState.InProgress && BuildConfig.LEGAL_WEB_LINK_ENABLED) {
                     TextButton(
                         onClick = {
                             openExternalWebUrl(

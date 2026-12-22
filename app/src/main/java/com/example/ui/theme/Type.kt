@@ -1,99 +1,186 @@
 package com.example.ui.theme
 
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.fonts.Font as PlatformFont
+import android.graphics.fonts.FontFamily as PlatformFontFamily
+import android.graphics.fonts.FontStyle as PlatformFontStyle
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.i18n.AppLanguage
 
-val HindSiliguriFontFamily = FontFamily(
-    Font(R.font.hind_siliguri, FontWeight.Normal),
-    Font(R.font.hind_siliguri, FontWeight.Medium),
-    Font(R.font.hind_siliguri, FontWeight.SemiBold),
-    Font(R.font.hind_siliguri, FontWeight.Bold)
+// Static Google Sans Flex instances (works natively on API 24+; no variable-font API 26 requirement)
+val GoogleSansFlexFontFamily = FontFamily(
+    Font(R.font.google_sans_flex_regular, FontWeight.Normal),
+    Font(R.font.google_sans_flex_medium, FontWeight.Medium),
+    Font(R.font.google_sans_flex_semibold, FontWeight.SemiBold),
+    Font(R.font.google_sans_flex_bold, FontWeight.Bold)
 )
 
-val PlusJakartaFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+// Kalpurush only ships a Regular weight. Declaring it across Normal..Bold prevents
+// Minikin/Compose from synthesizing smeared fake bold strokes on Bangla headings.
+val KalpurushFontFamily = FontFamily(
+    Font(R.font.kalpurush, FontWeight.Normal),
+    Font(R.font.kalpurush, FontWeight.Medium),
+    Font(R.font.kalpurush, FontWeight.SemiBold),
+    Font(R.font.kalpurush, FontWeight.Bold)
 )
 
-// Generous lineHeight prevents Bangla vowel diacritics (কার / ফলা) from clipping
-// Larger, comfortable type scale for senior & urban accessibility
-val Typography = Typography(
-    displaySmall = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 36.sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 21.sp,
-        lineHeight = 29.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 28.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 24.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 20.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 18.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = HindSiliguriFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp
+data class AppFontFamilies(
+    val regular: FontFamily,
+    val medium: FontFamily,
+    val semiBold: FontFamily,
+    val bold: FontFamily
+)
+
+@Volatile
+private var cachedApi29FallbackFamilies: AppFontFamilies? = null
+
+@RequiresApi(Build.VERSION_CODES.Q)
+private fun buildApi29FallbackFamilies(context: Context): AppFontFamilies {
+    cachedApi29FallbackFamilies?.let { return it }
+    synchronized(AppFontFamilies::class.java) {
+        cachedApi29FallbackFamilies?.let { return it }
+        val res = context.applicationContext.resources
+        // Google Sans Flex FIRST (no Bengali glyphs), Kalpurush SECOND (fallback for Bengali).
+        val googleSansFlexPlatform = PlatformFontFamily.Builder(
+            PlatformFont.Builder(res, R.font.google_sans_flex_regular)
+                .setWeight(PlatformFontStyle.FONT_WEIGHT_NORMAL)
+                .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
+                .build()
+        )
+            .addFont(
+                PlatformFont.Builder(res, R.font.google_sans_flex_medium)
+                    .setWeight(PlatformFontStyle.FONT_WEIGHT_MEDIUM)
+                    .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
+                    .build()
+            )
+            .addFont(
+                PlatformFont.Builder(res, R.font.google_sans_flex_semibold)
+                    .setWeight(PlatformFontStyle.FONT_WEIGHT_SEMI_BOLD)
+                    .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
+                    .build()
+            )
+            .addFont(
+                PlatformFont.Builder(res, R.font.google_sans_flex_bold)
+                    .setWeight(PlatformFontStyle.FONT_WEIGHT_BOLD)
+                    .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
+                    .build()
+            )
+            .build()
+
+        // Register Kalpurush at each target weight so Bangla glyphs render cleanly without fake bold.
+        val kalpurushPlatform = PlatformFontFamily.Builder(
+            PlatformFont.Builder(res, R.font.kalpurush)
+                .setWeight(PlatformFontStyle.FONT_WEIGHT_NORMAL)
+                .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
+                .build()
+        )
+            .addFont(
+                PlatformFont.Builder(res, R.font.kalpurush)
+                    .setWeight(PlatformFontStyle.FONT_WEIGHT_MEDIUM)
+                    .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
+                    .build()
+            )
+            .addFont(
+                PlatformFont.Builder(res, R.font.kalpurush)
+                    .setWeight(PlatformFontStyle.FONT_WEIGHT_SEMI_BOLD)
+                    .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
+                    .build()
+            )
+            .addFont(
+                PlatformFont.Builder(res, R.font.kalpurush)
+                    .setWeight(PlatformFontStyle.FONT_WEIGHT_BOLD)
+                    .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
+                    .build()
+            )
+            .build()
+
+        fun buildWeight(weight: Int): FontFamily = FontFamily(
+            Typeface.CustomFallbackBuilder(googleSansFlexPlatform)
+                .addCustomFallback(kalpurushPlatform)
+                .setStyle(PlatformFontStyle(weight, PlatformFontStyle.FONT_SLANT_UPRIGHT))
+                .build()
+        )
+
+        return AppFontFamilies(
+            regular = buildWeight(PlatformFontStyle.FONT_WEIGHT_NORMAL),
+            medium = buildWeight(PlatformFontStyle.FONT_WEIGHT_MEDIUM),
+            semiBold = buildWeight(PlatformFontStyle.FONT_WEIGHT_SEMI_BOLD),
+            bold = buildWeight(PlatformFontStyle.FONT_WEIGHT_BOLD)
+        ).also { cachedApi29FallbackFamilies = it }
+    }
+}
+
+fun appFontFamilies(context: Context?, language: AppLanguage): AppFontFamilies {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && context != null) {
+        runCatching { buildApi29FallbackFamilies(context) }
+            .getOrNull()
+            ?.let { return it }
+    }
+    // API 24–28 (and fallback): choose font family by active app language.
+    val family = if (language == AppLanguage.BANGLA) {
+        KalpurushFontFamily
+    } else {
+        GoogleSansFlexFontFamily
+    }
+    return AppFontFamilies(
+        regular = family,
+        medium = family,
+        semiBold = family,
+        bold = family
     )
+}
+
+private val BanglaSafePlatformStyle = PlatformTextStyle(includeFontPadding = true)
+
+private fun appTextStyle(
+    fontFamily: FontFamily,
+    fontWeight: FontWeight,
+    fontSizeSp: Float,
+    lineHeightSp: Float,
+    letterSpacingSp: Float = 0f
+): TextStyle = TextStyle(
+    fontFamily = fontFamily,
+    fontWeight = fontWeight,
+    fontSize = fontSizeSp.sp,
+    lineHeight = lineHeightSp.sp,
+    letterSpacing = letterSpacingSp.sp,
+    // Prevents fake bold smearing on Kalpurush while preserving real static Google Sans Flex weights.
+    fontSynthesis = FontSynthesis.None,
+    platformStyle = BanglaSafePlatformStyle
 )
+
+// Generous lineHeight matches Kalpurush metrics (hhea 1000/-400/175 on 1000 upm = 1.575x)
+// so Bangla vowel signs and conjuncts (কার / ফলা) never clip.
+fun appTypography(context: Context?, language: AppLanguage): Typography {
+    val families = appFontFamilies(context, language)
+    return Typography(
+        displayLarge = appTextStyle(families.bold, FontWeight.Bold, 44f, 64f, -0.25f),
+        displayMedium = appTextStyle(families.bold, FontWeight.Bold, 36f, 54f),
+        displaySmall = appTextStyle(families.bold, FontWeight.Bold, 28f, 44f),
+        headlineLarge = appTextStyle(families.bold, FontWeight.Bold, 26f, 40f),
+        headlineMedium = appTextStyle(families.bold, FontWeight.Bold, 24f, 38f),
+        headlineSmall = appTextStyle(families.bold, FontWeight.Bold, 21f, 34f),
+        titleLarge = appTextStyle(families.bold, FontWeight.Bold, 20f, 32f),
+        titleMedium = appTextStyle(families.semiBold, FontWeight.SemiBold, 17f, 28f),
+        titleSmall = appTextStyle(families.bold, FontWeight.Bold, 15f, 25f),
+        bodyLarge = appTextStyle(families.regular, FontWeight.Normal, 16f, 26f),
+        bodyMedium = appTextStyle(families.regular, FontWeight.Normal, 15f, 24f),
+        bodySmall = appTextStyle(families.regular, FontWeight.Normal, 13.5f, 22f),
+        labelLarge = appTextStyle(families.semiBold, FontWeight.SemiBold, 14f, 22f),
+        labelMedium = appTextStyle(families.medium, FontWeight.Medium, 13f, 21f),
+        labelSmall = appTextStyle(families.medium, FontWeight.Medium, 12f, 19f)
+    )
+}
+
+val Typography: Typography = appTypography(context = null, language = AppLanguage.BANGLA)

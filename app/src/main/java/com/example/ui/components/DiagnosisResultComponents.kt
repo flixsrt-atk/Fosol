@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -96,7 +98,6 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.LocalReduceMotion
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.actionCardBorder
 import com.example.ui.theme.appAssistChipColors
 import com.example.ui.theme.appCardBorder
@@ -147,7 +148,10 @@ fun DiagnosisDetailContent(
     onUpdatePlanCheckpoints: ((List<Int>) -> Unit)? = null,
     onTakeFollowUpPhoto: (() -> Unit)? = null,
     onOpenInGuide: ((String) -> Unit)? = null,
-    onSubmitStructuredFeedback: ((verdict: String, correctCropId: String?, correctDiseaseId: String?, photoConsent: Boolean, reason: FeedbackReason?) -> Unit)? = null
+    onSubmitStructuredFeedback: ((verdict: String, correctCropId: String?, correctDiseaseId: String?, photoConsent: Boolean, reason: FeedbackReason?) -> Unit)? = null,
+    saveErrorMessage: String? = null,
+    isRetryingSave: Boolean = false,
+    onRetrySaveClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
@@ -283,6 +287,62 @@ fun DiagnosisDetailContent(
                     )
                 }
             }
+        } else if (!saveErrorMessage.isNullOrBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnosis_save_error_banner")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.AlertTriangle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = strings.scanSaveFailedTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                    Text(
+                        text = saveErrorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    if (onRetrySaveClick != null) {
+                        Button(
+                            onClick = onRetrySaveClick,
+                            enabled = !isRetryingSave,
+                            colors = appPrimaryButtonColors(),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("diagnosis_retry_save_button")
+                        ) {
+                            if (isRetryingSave) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(strings.scanRetrySaveBtn)
+                        }
+                    }
+                }
+            }
         }
 
         val photo = savedPhotoBitmap
@@ -362,7 +422,7 @@ fun DiagnosisDetailContent(
                         if (scan.confidencePercent > 0) {
                             Text(
                                 text = "${strings.resultConfidence}: ${scan.confidencePercent}%",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlusJakartaFontFamily),
+                                style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -416,7 +476,7 @@ fun DiagnosisDetailContent(
                                 ) {
                                     Text(
                                         text = "${strings.resultConfidence}: ${scan.confidencePercent}%",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = PlusJakartaFontFamily),
+                                        style = MaterialTheme.typography.labelLarge,
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -449,7 +509,7 @@ fun DiagnosisDetailContent(
                                 if (scan.scientificName.isNotBlank()) {
                                     Text(
                                         text = scan.scientificName,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                        style = MaterialTheme.typography.bodyMedium,
                                         fontStyle = FontStyle.Italic,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -617,8 +677,8 @@ fun DiagnosisDetailContent(
             )
         }
 
-        // 4. Verified Allowlist Products + Safety Line (or Severe Consultation Callout)
-        val products = scan.parsedRecommendedProducts()
+        // 4. Verified Allowlist Products + Safety Line (or Cultural/IPM + Krishi Officer 16123 Consultation Callout)
+        val products = scan.parsedVerifiedRecommendedProducts()
         if (products.isNotEmpty()) {
             RecommendedProductsCard(
                 products = products,
@@ -626,32 +686,72 @@ fun DiagnosisDetailContent(
                 localUnitSettings = localUnitSettings,
                 language = language
             )
-        } else if (status == HealthStatus.SEVERE) {
+        } else if (status != HealthStatus.HEALTHY) {
+            val isSevere = status == HealthStatus.SEVERE
             val severeColors = statusSevereColors()
+            val cardColor = if (isSevere) severeColors.container else standardTonalSurfaceColor()
+            val textColor = if (isSevere) severeColors.content else MaterialTheme.colorScheme.onSurface
+            val iconColor = if (isSevere) severeColors.content else MaterialTheme.colorScheme.primary
+            val calloutMessage = if (isSevere) {
+                "${strings.resultSevereConsultOfficer} ${strings.resultAskOfficerProduct}"
+            } else {
+                strings.resultAskOfficerProduct
+            }
             Surface(
-                color = severeColors.container,
+                color = cardColor,
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("diagnosis_consult_officer_callout")
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = AppIcons.AgroOffice,
-                        contentDescription = null,
-                        tint = severeColors.content,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = strings.resultSevereConsultOfficer,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = severeColors.content
-                    )
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.AgroOffice,
+                            contentDescription = null,
+                            tint = iconColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = calloutMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textColor
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:16123")).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { context.startActivity(dialIntent) }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = appOutlinedButtonColors(),
+                        border = appOutlinedButtonBorder(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("result_call_krishi_16123_btn")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Phone,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.escalateCallKrishiCenterBtn,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
@@ -1803,7 +1903,7 @@ fun CandidateDiseasesCard(
                                         ) {
                                             Text(
                                                 text = localizeDigits("${candidate.confidencePercent}%", language),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = PlusJakartaFontFamily),
+                                                style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = mildColors.content,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -1814,7 +1914,7 @@ fun CandidateDiseasesCard(
                                 if (candidate.scientificName.isNotBlank()) {
                                     Text(
                                         text = candidate.scientificName,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = PlusJakartaFontFamily),
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontStyle = FontStyle.Italic,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1843,6 +1943,8 @@ fun RecommendedProductsCard(
     localUnitSettings: LocalUnitSettings = LocalUnitSettings(),
     language: AppLanguage = AppLanguage.ENGLISH
 ) {
+    val safeProducts = remember(products) { products.filter { it.isVerifiedDisplaySafe() } }
+    if (safeProducts.isEmpty()) return
     val mildColors = statusMildColors()
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -1872,7 +1974,7 @@ fun RecommendedProductsCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            products.forEach { product ->
+            safeProducts.forEach { product ->
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,

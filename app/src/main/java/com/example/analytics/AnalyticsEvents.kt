@@ -33,6 +33,7 @@ private object FirebaseAnalyticsSink : AnalyticsSink {
     )
 
     override fun logEvent(name: String, params: Map<String, Any>) {
+        if (!AnalyticsEvents.isCollectionEnabled) return
         runCatching {
             val bundle = Bundle()
             for ((key, value) in params) {
@@ -50,12 +51,14 @@ private object FirebaseAnalyticsSink : AnalyticsSink {
     }
 
     override fun setCustomKey(key: String, value: String) {
+        if (!AnalyticsEvents.isCollectionEnabled) return
         runCatching {
             Firebase.crashlytics.setCustomKey(key.take(40), value.take(64))
         }
     }
 
     override fun recordNonFatal(category: String, throwable: Throwable) {
+        if (!AnalyticsEvents.isCollectionEnabled) return
         runCatching {
             val crashlytics = Firebase.crashlytics
             crashlytics.setCustomKey("failure_category", category.take(40))
@@ -99,6 +102,14 @@ object AnalyticsEvents {
 
     @Volatile
     private var sink: AnalyticsSink = FirebaseAnalyticsSink
+
+    @Volatile
+    var isCollectionEnabled: Boolean = false
+        private set
+
+    fun setCollectionEnabled(enabled: Boolean) {
+        isCollectionEnabled = enabled
+    }
 
     internal fun setSinkForTesting(testSink: AnalyticsSink?) {
         sink = testSink ?: FirebaseAnalyticsSink

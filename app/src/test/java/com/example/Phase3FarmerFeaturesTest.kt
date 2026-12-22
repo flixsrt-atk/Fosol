@@ -97,10 +97,10 @@ class Phase3FarmerFeaturesTest {
                 RecommendedProduct(
                     id = "prod_1",
                     title = "ব্লাস্ট রোগ ব্যবস্থাপনা নির্দেশিকা",
-                    activeIngredient = "TODO: যাচাইকৃত সক্রিয় উপাদান",
-                    doseGuide = "TODO: মাত্রা",
-                    waitingPeriod = "TODO: অপেক্ষার সময়",
-                    verificationRequired = true
+                    activeIngredient = "ট্রাইসাইক্লাজল ৭৫% ডব্লিউপি",
+                    doseGuide = "০.৬ গ্রাম/লিটার",
+                    waitingPeriod = "১৪ দিন",
+                    verificationRequired = false
                 ).toWireString()
             ),
             languageCode = "bn"

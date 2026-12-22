@@ -28,6 +28,22 @@ data class ApprovedProductEntry(
     val protectiveGear: String = "",
     val source: String = ""
 ) {
+    fun isVerifiedDisplaySafe(): Boolean {
+        if (verificationRequired) return false
+        if (id.isBlank() || (productTitleBn.isBlank() && productTitleEn.isBlank())) return false
+        return listOf(
+            id,
+            productTitleBn,
+            productTitleEn,
+            activeIngredient,
+            doseGuide,
+            waitingPeriod,
+            category,
+            protectiveGear,
+            source
+        ).none { RecommendedProduct.containsPlaceholderMarker(it) }
+    }
+
     fun toRecommendedProduct(
         language: AppLanguage,
         doseOverride: String? = null,
@@ -93,6 +109,13 @@ object ApprovedProductCatalog {
         return parsed
     }
 
+    /**
+     * Returns strictly verified entries safe to show to farmers (never verificationRequired=true
+     * and never containing TODO / PLACEHOLDER / dae_todo strings).
+     */
+    fun loadVerifiedProducts(context: Context?): List<ApprovedProductEntry> =
+        loadProducts(context).filter { it.isVerifiedDisplaySafe() }
+
     internal fun parseJson(jsonText: String): List<ApprovedProductEntry> {
         if (jsonText.isBlank()) return emptyList()
         val array = JSONArray(jsonText)
@@ -118,7 +141,7 @@ object ApprovedProductCatalog {
             } else null
             val doseText = obj.optString("doseText").ifBlank { obj.optString("doseGuide") }.trim()
             val waiting = obj.optString("waitingPeriod").trim().ifBlank {
-                if (preHarvest != null) "$preHarvest days (TODO: verify)" else ""
+                if (preHarvest != null) "$preHarvest days" else ""
             }
             list.add(
                 ApprovedProductEntry(
@@ -148,8 +171,8 @@ object ApprovedProductCatalog {
         cropType: CropType,
         @Suppress("UNUSED_PARAMETER") language: AppLanguage
     ): String {
-        val entries = loadProducts(context)
-        if (entries.isEmpty()) return "NO_ALLOWLIST_PRODUCTS_LOADED"
+        val entries = loadVerifiedProducts(context)
+        if (entries.isEmpty()) return "NO_VERIFIED_PRODUCTS_AVAILABLE_RETURN_EMPTY_ARRAY"
         val relevant = entries.filter { entry ->
             cropType == CropType.AUTO ||
                 entry.cropTypes.isEmpty() ||
@@ -166,12 +189,36 @@ object ApprovedProductCatalog {
     }
 
     /**
-     * Validates AI-returned product suggestions strictly against approved_products.json.
-     * Drops any product ID or name not in the allowlist. Returns emptyList() if none remain
-     * (caller shows DAE officer consultation banner for SEVERE cases).
+     * Validates AI-returned product suggestions strictly against verified entries in approved_products.json.
+     * Drops any product that is unverified, contains placeholders, or is not in the allowlist.
+     * Returns emptyList() if none remain (caller shows cultural steps + officer/16123 callout).
      */
     fun validateAndResolveProducts(
         context: Context?,
+        cropType: CropType,
+        diseaseName: String,
+        scientificName: String,
+        aiRecommendedProducts: List<AiProductRecommendationInput>,
+        aiSuggestedQueries: List<String> = emptyList(),
+        healthStatus: HealthStatus,
+        imageIssue: ImageIssue,
+        language: AppLanguage,
+        maxResults: Int = 3
+    ): List<RecommendedProduct> = validateAndResolveProductsFromEntries(
+        entries = loadVerifiedProducts(context),
+        cropType = cropType,
+        diseaseName = diseaseName,
+        scientificName = scientificName,
+        aiRecommendedProducts = aiRecommendedProducts,
+        aiSuggestedQueries = aiSuggestedQueries,
+        healthStatus = healthStatus,
+        imageIssue = imageIssue,
+        language = language,
+        maxResults = maxResults
+    )
+
+    internal fun validateAndResolveProductsFromEntries(
+        entries: List<ApprovedProductEntry>,
         cropType: CropType,
         diseaseName: String,
         scientificName: String,
@@ -185,11 +232,11 @@ object ApprovedProductCatalog {
         if (healthStatus == HealthStatus.HEALTHY || imageIssue != ImageIssue.NONE) {
             return emptyList()
         }
-        val entries = loadProducts(context)
-        if (entries.isEmpty()) return emptyList()
+        val verifiedEntries = entries.filter { it.isVerifiedDisplaySafe() }
+        if (verifiedEntries.isEmpty()) return emptyList()
 
         if (aiRecommendedProducts.isNotEmpty()) {
-            val byId = entries.associateBy { it.id.lowercase() }
+            val byId = verifiedEntries.associateBy { it.id.lowercase() }
             return aiRecommendedProducts.mapNotNull { rec ->
                 val entry = byId[rec.id.trim().lowercase()] ?: return@mapNotNull null
                 val cropOk = cropType == CropType.AUTO ||
@@ -203,15 +250,15 @@ object ApprovedProductCatalog {
                     },
                     preHarvestOverride = rec.preHarvestIntervalDays,
                     gearOverride = rec.protectiveGear
-                )
+                ).takeIf { it.isVerifiedDisplaySafe() }
             }
                 .distinctBy { it.id }
                 .take(maxResults.coerceIn(1, 5))
         }
 
         if (aiSuggestedQueries.isNotEmpty() || diseaseName.isNotBlank()) {
-            return matchProducts(
-                context = context,
+            return matchProductsFromEntries(
+                entries = verifiedEntries,
                 cropType = cropType,
                 diseaseName = diseaseName,
                 scientificName = scientificName,
@@ -224,8 +271,8 @@ object ApprovedProductCatalog {
     }
 
     /**
-     * Strictly grounds product recommendations to the bundled approved whitelist.
-     * Requires explicit disease keyword hit or exact allowlist ID match; never invents unverified products.
+     * Strictly grounds product recommendations to verified entries in the bundled whitelist.
+     * Requires explicit disease keyword hit or exact allowlist ID match; never returns unverified products.
      */
     fun matchProducts(
         context: Context?,
@@ -235,9 +282,27 @@ object ApprovedProductCatalog {
         aiSuggestedQueries: List<String>,
         language: AppLanguage,
         maxResults: Int = 3
+    ): List<RecommendedProduct> = matchProductsFromEntries(
+        entries = loadVerifiedProducts(context),
+        cropType = cropType,
+        diseaseName = diseaseName,
+        scientificName = scientificName,
+        aiSuggestedQueries = aiSuggestedQueries,
+        language = language,
+        maxResults = maxResults
+    )
+
+    internal fun matchProductsFromEntries(
+        entries: List<ApprovedProductEntry>,
+        cropType: CropType,
+        diseaseName: String,
+        scientificName: String,
+        aiSuggestedQueries: List<String>,
+        language: AppLanguage,
+        maxResults: Int = 3
     ): List<RecommendedProduct> {
-        val entries = loadProducts(context)
-        if (entries.isEmpty()) return emptyList()
+        val verifiedEntries = entries.filter { it.isVerifiedDisplaySafe() }
+        if (verifiedEntries.isEmpty()) return emptyList()
 
         val searchHaystack = buildString {
             append(diseaseName.lowercase())
@@ -249,7 +314,7 @@ object ApprovedProductCatalog {
             }
         }
 
-        val scored = entries.mapNotNull { entry ->
+        val scored = verifiedEntries.mapNotNull { entry ->
             val cropMatched = entry.cropTypes.isEmpty() ||
                 cropType in entry.cropTypes ||
                 cropType == CropType.AUTO
@@ -276,6 +341,7 @@ object ApprovedProductCatalog {
             .distinctBy { it.id }
             .take(maxResults.coerceIn(1, 5))
             .map { it.toRecommendedProduct(language) }
+            .filter { it.isVerifiedDisplaySafe() }
     }
 }
 

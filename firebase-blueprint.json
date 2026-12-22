@@ -410,6 +410,42 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserConsent": {
+      "title": "UserConsent",
+      "description": "Immutable per-version record of Terms of Use & Privacy Policy acceptance for a user.",
+      "type": "object",
+      "properties": {
+        "termsVersion": {
+          "type": "integer",
+          "description": "Positive integer Terms & Privacy consent version matching document ID."
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "Application versionName string when accepted (1 to 40 chars)."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["bn", "en"],
+          "description": "UI language active when consent was accepted."
+        },
+        "analytics": {
+          "type": "boolean",
+          "description": "Whether the user opted into optional anonymous crash/analytics collection."
+        }
+      },
+      "required": [
+        "termsVersion",
+        "acceptedAt",
+        "appVersion",
+        "language",
+        "analytics"
+      ]
     }
   },
   "firestore": {
@@ -448,6 +484,12 @@
         "$ref": "#/entities/FeedbackSubmission"
       },
       "description": "User-owned diagnostic feedback submissions and explicit photo consent."
+    },
+    "/users/{userId}/consents/{version}": {
+      "schema": {
+        "$ref": "#/entities/UserConsent"
+      },
+      "description": "Create-only audit records of user acceptance of a given Terms & Privacy version."
     }
   }
 }

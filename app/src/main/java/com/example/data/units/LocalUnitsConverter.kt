@@ -112,7 +112,7 @@ object LocalUnitsConverter {
 
     /**
      * Converts/displays doses strictly for verified [RecommendedProduct] entries originating from
-     * ApprovedProductCatalog. Unverified/TODO entries are returned untouched with safety framing.
+     * ApprovedProductCatalog. Unverified entries are returned untouched.
      */
     fun formatVerifiedProductDose(
         product: RecommendedProduct,
@@ -121,10 +121,7 @@ object LocalUnitsConverter {
     ): String {
         val raw = product.doseGuide.trim()
         if (raw.isBlank()) return ""
-        if (raw.contains("TODO", ignoreCase = true) ||
-            product.id.equals("custom", ignoreCase = true) ||
-            product.title.contains("TODO", ignoreCase = true)
-        ) {
+        if (!product.isVerifiedDisplaySafe()) {
             return raw
         }
 

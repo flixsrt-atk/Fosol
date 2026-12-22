@@ -1,16 +1,27 @@
 package com.example.data.weather
 
+import android.content.Context
 import android.util.Log
+import com.example.BuildConfig
+import com.example.data.location.OsmHttpClientProvider
 import com.example.i18n.UiStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class WeatherRiskLevel {
@@ -21,12 +32,12 @@ enum class WeatherRiskLevel {
 
 data class DailyWeatherDay(
     val dateIso: String,
-    val weatherCode: Int,
+    val symbolCode: String,
     val tempMinC: Double,
     val tempMaxC: Double,
-    val rainProbPercent: Int,
     val precipitationMm: Double,
-    val humidityMeanPercent: Int? = null
+    val humidityMeanPercent: Int? = null,
+    val windSpeedMaxMs: Double = 0.0
 )
 
 data class WeatherReport(
@@ -34,12 +45,10 @@ data class WeatherReport(
     val latitude: Double,
     val longitude: Double,
     val temperatureC: Double,
-    val apparentTemperatureC: Double,
     val humidityPercent: Int,
-    val windSpeedKmh: Double,
+    val windSpeedMs: Double,
     val precipitationMm: Double,
-    val rainProbPercent: Int,
-    val weatherCode: Int,
+    val symbolCode: String,
     val riskLevel: WeatherRiskLevel,
     val spraySuitable: Boolean,
     val fetchedAtEpochMs: Long,
@@ -49,7 +58,7 @@ data class WeatherReport(
 )
 
 class WeatherRepository(
-    private val httpClient: OkHttpClient = defaultHttpClient(),
+    private val httpClient: OkHttpClient = defaultHttpClient(cacheDir = null),
     private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
     suspend fun fetchLiveWeather(
@@ -58,10 +67,11 @@ class WeatherRepository(
         locationLabel: String
     ): Result<WeatherReport> = withContext(Dispatchers.IO) {
         try {
-            val url = buildOpenMeteoUrl(latitude, longitude)
+            val url = buildMetNorwayUrl(latitude, longitude)
             val request = Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
+                .header("User-Agent", buildUserAgent())
                 .get()
                 .build()
             httpClient.newCall(request).execute().use { response ->
@@ -74,14 +84,14 @@ class WeatherRepository(
                 if (body.isBlank()) {
                     return@withContext Result.failure(IllegalStateException("Empty weather response"))
                 }
-                val parsed = parseOpenMeteoJson(
+                val parsed = parseMetNorwayJson(
                     jsonText = body,
                     latitude = latitude,
                     longitude = longitude,
                     locationLabel = locationLabel,
                     fetchedAtEpochMs = clockMs()
                 ) ?: return@withContext Result.failure(
-                    IllegalStateException("Malformed Open-Meteo JSON")
+                    IllegalStateException("Malformed MET Norway JSON")
                 )
                 Result.success(parsed)
             }
@@ -98,41 +108,124 @@ class WeatherRepository(
         const val DEFAULT_LAT = 23.8103
         const val DEFAULT_LON = 90.4125
         const val CACHE_STALE_MS = 30 * 60 * 1000L
+        const val MET_NORWAY_ENDPOINT = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+        const val MET_NORWAY_USER_AGENT_PREFIX = "HealthyCropping/1.1"
+        const val SPRAY_MAX_WIND_MS = 4.2
+        const val MODERATE_RISK_WIND_MS = 5.0
+        const val HIGH_RISK_WIND_MS = 8.0
+        private const val DISK_CACHE_BYTES: Long = 8L * 1024L * 1024L
 
-        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .writeTimeout(6, TimeUnit.SECONDS)
-            .build()
+        private val UTC_ZONE: TimeZone = TimeZone.getTimeZone("UTC")
+        private val DHAKA_ZONE: TimeZone = TimeZone.getTimeZone("Asia/Dhaka")
 
-        fun buildOpenMeteoUrl(latitude: Double, longitude: Double): String {
-            val latStr = String.format(Locale.US, "%.4f", latitude.coerceIn(-89.9, 89.9))
-            val lonStr = String.format(Locale.US, "%.4f", longitude.coerceIn(-180.0, 180.0))
-            return "https://api.open-meteo.com/v1/forecast" +
-                "?latitude=$latStr&longitude=$lonStr" +
-                "&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m" +
-                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,relative_humidity_2m_mean" +
-                "&timezone=auto&past_days=2&forecast_days=4"
+        @Volatile
+        private var sharedClient: OkHttpClient? = null
+
+        fun create(context: Context): WeatherRepository {
+            val client = sharedClient ?: synchronized(this) {
+                sharedClient ?: defaultHttpClient(
+                    cacheDir = File(context.applicationContext.cacheDir, "met_norway_http_cache")
+                ).also { sharedClient = it }
+            }
+            return WeatherRepository(httpClient = client)
+        }
+
+        fun buildUserAgent(contactEmail: String = BuildConfig.OSM_CONTACT_EMAIL): String {
+            val contact = OsmHttpClientProvider.sanitizeOsmContact(contactEmail)
+            return "$MET_NORWAY_USER_AGENT_PREFIX $contact"
+        }
+
+        fun defaultHttpClient(cacheDir: File?): OkHttpClient {
+            val builder = OkHttpClient.Builder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .writeTimeout(6, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val original = chain.request()
+                    val reqBuilder = original.newBuilder()
+                        .header("User-Agent", buildUserAgent())
+                        .removeHeader("Pragma")
+                    val cc = original.header("Cache-Control")?.lowercase(Locale.US).orEmpty()
+                    if (cc.contains("no-cache") || cc.contains("no-store")) {
+                        reqBuilder.removeHeader("Cache-Control")
+                    }
+                    chain.proceed(reqBuilder.build())
+                }
+            if (cacheDir != null) {
+                builder.cache(Cache(cacheDir, DISK_CACHE_BYTES))
+            }
+            return builder.build()
+        }
+
+        internal fun formatCoordinate(value: Double): String {
+            return BigDecimal.valueOf(value)
+                .setScale(4, RoundingMode.HALF_UP)
+                .stripTrailingZeros()
+                .toPlainString()
+        }
+
+        fun buildMetNorwayUrl(latitude: Double, longitude: Double): String {
+            val latStr = formatCoordinate(latitude.coerceIn(-89.9, 89.9))
+            val lonStr = formatCoordinate(longitude.coerceIn(-180.0, 180.0))
+            return "$MET_NORWAY_ENDPOINT?lat=$latStr&lon=$lonStr"
         }
 
         fun computeCropWeatherRisk(
             humidityPercent: Int,
             precipitationMm: Double,
-            rainProbPercent: Int,
-            windSpeedKmh: Double
+            windSpeedMs: Double
         ): Pair<WeatherRiskLevel, Boolean> {
-            val spraySuitable = precipitationMm < 1.0 && rainProbPercent < 40 && windSpeedKmh <= 15.0
+            val spraySuitable = precipitationMm < 1.0 && windSpeedMs <= SPRAY_MAX_WIND_MS
             val risk = when {
-                humidityPercent >= 85 || precipitationMm >= 5.0 || rainProbPercent >= 70 ->
+                humidityPercent >= 85 || precipitationMm >= 5.0 || windSpeedMs >= HIGH_RISK_WIND_MS ->
                     WeatherRiskLevel.HIGH
-                humidityPercent >= 72 || precipitationMm >= 1.0 || rainProbPercent >= 40 || windSpeedKmh >= 18.0 ->
+                humidityPercent >= 72 || precipitationMm >= 1.0 || windSpeedMs >= MODERATE_RISK_WIND_MS ->
                     WeatherRiskLevel.MODERATE
                 else -> WeatherRiskLevel.LOW
             }
             return risk to spraySuitable
         }
 
-        fun parseOpenMeteoJson(
+        private data class ParsedStep(
+            val dateIsoDhaka: String,
+            val hourDhaka: Int,
+            val tempC: Double,
+            val humidityPct: Int,
+            val windMs: Double,
+            val precipMm: Double,
+            val symbolCode: String
+        )
+
+        private fun parseIsoUtcEpochMs(rawTime: String): Long? {
+            val trimmed = rawTime.trim()
+            if (trimmed.isEmpty()) return null
+            val normalized = when {
+                trimmed.endsWith("Z") -> trimmed.dropLast(1) + "+0000"
+                trimmed.matches(Regex(".*[+-]\\d{2}:\\d{2}$")) ->
+                    trimmed.dropLast(3) + trimmed.takeLast(2)
+                else -> trimmed
+            }
+            val patterns = listOf(
+                "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
+                "yyyy-MM-dd'T'HH:mm:ssZ",
+                "yyyy-MM-dd'T'HH:mmZ"
+            )
+            for (pattern in patterns) {
+                try {
+                    val parser = SimpleDateFormat(pattern, Locale.US).apply {
+                        timeZone = UTC_ZONE
+                        isLenient = false
+                    }
+                    val parsed = parser.parse(normalized)
+                    if (parsed != null) return parsed.time
+                } catch (_: Exception) {
+                    // Try next pattern
+                }
+            }
+            return null
+        }
+
+        fun parseMetNorwayJson(
             jsonText: String,
             latitude: Double,
             longitude: Double,
@@ -141,50 +234,115 @@ class WeatherRepository(
         ): WeatherReport? {
             return try {
                 val root = JSONObject(jsonText)
-                val current = root.optJSONObject("current") ?: return null
-                val temp = current.optDouble("temperature_2m", Double.NaN)
-                if (temp.isNaN()) return null
-                val apparent = current.optDouble("apparent_temperature", temp).let {
-                    if (it.isNaN()) temp else it
-                }
-                val humidity = current.optInt("relative_humidity_2m", 65).coerceIn(0, 100)
-                val precip = maxOf(
-                    current.optDouble("precipitation", 0.0).takeIf { !it.isNaN() } ?: 0.0,
-                    current.optDouble("rain", 0.0).takeIf { !it.isNaN() } ?: 0.0
-                ).coerceAtLeast(0.0)
-                val wind = (current.optDouble("wind_speed_10m", 0.0).takeIf { !it.isNaN() } ?: 0.0)
-                    .coerceAtLeast(0.0)
-                val code = current.optInt("weather_code", 0)
+                val properties = root.optJSONObject("properties") ?: return null
+                val timeseries = properties.optJSONArray("timeseries") ?: return null
+                if (timeseries.length() == 0) return null
 
-                val windowArr = parseDailyArray(root.optJSONObject("daily"))
-                val currentDateIso = current.optString("time", "").trim().take(10)
-                val todayIdx = when {
-                    currentDateIso.length == 10 && windowArr.any { it.dateIso == currentDateIso } ->
-                        windowArr.indexOfFirst { it.dateIso == currentDateIso }
-                    windowArr.size >= 5 -> 2
-                    else -> 0
+                val dhakaDateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                    timeZone = DHAKA_ZONE
                 }
-                val dailyArr = windowArr.drop(todayIdx).take(3)
-                val todayRainProb = windowArr.getOrNull(todayIdx)?.rainProbPercent
-                    ?: if (precip > 0.0) 70 else 10
+                val dhakaHourFmt = SimpleDateFormat("HH", Locale.US).apply {
+                    timeZone = DHAKA_ZONE
+                }
+
+                val steps = buildList {
+                    for (i in 0 until timeseries.length()) {
+                        val entry = timeseries.optJSONObject(i) ?: continue
+                        val epochMs = parseIsoUtcEpochMs(entry.optString("time", "")) ?: continue
+                        val data = entry.optJSONObject("data") ?: continue
+                        val instant = data.optJSONObject("instant")?.optJSONObject("details")
+                            ?: continue
+
+                        val temp = instant.optDouble("air_temperature", Double.NaN)
+                        if (temp.isNaN()) continue
+                        val humidity = instant.optDouble("relative_humidity", 65.0)
+                            .let { if (it.isNaN()) 65.0 else it }
+                            .roundToInt()
+                            .coerceIn(0, 100)
+                        val windMs = instant.optDouble("wind_speed", 0.0)
+                            .let { if (it.isNaN()) 0.0 else it }
+                            .coerceAtLeast(0.0)
+
+                        // Use next_1_hours if present, else next_6_hours; never add both.
+                        val periodObj = data.optJSONObject("next_1_hours")
+                            ?: data.optJSONObject("next_6_hours")
+                        val periodDetails = periodObj?.optJSONObject("details")
+                        val periodSummary = periodObj?.optJSONObject("summary")
+                        val precipMm = periodDetails?.optDouble("precipitation_amount", 0.0)
+                            ?.let { if (it.isNaN()) 0.0 else it }
+                            ?.coerceAtLeast(0.0)
+                            ?: 0.0
+                        val symbolCode = periodSummary?.optString("symbol_code", "")
+                            ?.trim()
+                            .orEmpty()
+                            .ifBlank { "cloudy" }
+
+                        val date = Date(epochMs)
+                        val dateIsoDhaka = dhakaDateFmt.format(date)
+                        val hourDhaka = dhakaHourFmt.format(date).toIntOrNull() ?: 12
+
+                        add(
+                            ParsedStep(
+                                dateIsoDhaka = dateIsoDhaka,
+                                hourDhaka = hourDhaka,
+                                tempC = temp,
+                                humidityPct = humidity,
+                                windMs = windMs,
+                                precipMm = precipMm,
+                                symbolCode = symbolCode
+                            )
+                        )
+                    }
+                }
+
+                if (steps.isEmpty()) return null
+                val current = steps.first()
+
+                val grouped = LinkedHashMap<String, MutableList<ParsedStep>>()
+                steps.forEach { step ->
+                    grouped.getOrPut(step.dateIsoDhaka) { mutableListOf() }.add(step)
+                }
+
+                val windowArr = grouped.entries.take(6).map { (dateIso, daySteps) ->
+                    val minT = daySteps.minOf { it.tempC }
+                    val maxT = daySteps.maxOf { it.tempC }
+                    val totalRainMm = daySteps.sumOf { it.precipMm }
+                    val meanHum = daySteps.map { it.humidityPct }.average().roundToInt().coerceIn(0, 100)
+                    val maxWindMs = daySteps.maxOf { it.windMs }
+                    val wettest = daySteps.maxByOrNull { it.precipMm }
+                    val midday = daySteps.minByOrNull { abs(it.hourDhaka - 12) }
+                    val symbol = if (wettest != null && wettest.precipMm > 0.0) {
+                        wettest.symbolCode
+                    } else {
+                        midday?.symbolCode ?: daySteps.first().symbolCode
+                    }
+                    DailyWeatherDay(
+                        dateIso = dateIso,
+                        symbolCode = symbol,
+                        tempMinC = minT,
+                        tempMaxC = maxT,
+                        precipitationMm = totalRainMm,
+                        humidityMeanPercent = meanHum,
+                        windSpeedMaxMs = maxWindMs
+                    )
+                }
+
+                val dailyArr = windowArr.take(3)
                 val (riskLevel, spraySuitable) = computeCropWeatherRisk(
-                    humidityPercent = humidity,
-                    precipitationMm = precip,
-                    rainProbPercent = todayRainProb,
-                    windSpeedKmh = wind
+                    humidityPercent = current.humidityPct,
+                    precipitationMm = current.precipMm,
+                    windSpeedMs = current.windMs
                 )
 
                 WeatherReport(
                     locationLabel = locationLabel.ifBlank { "Dhaka" },
                     latitude = latitude,
                     longitude = longitude,
-                    temperatureC = temp,
-                    apparentTemperatureC = apparent,
-                    humidityPercent = humidity,
-                    windSpeedKmh = wind,
-                    precipitationMm = precip,
-                    rainProbPercent = todayRainProb,
-                    weatherCode = code,
+                    temperatureC = current.tempC,
+                    humidityPercent = current.humidityPct,
+                    windSpeedMs = current.windMs,
+                    precipitationMm = current.precipMm,
+                    symbolCode = current.symbolCode,
                     riskLevel = riskLevel,
                     spraySuitable = spraySuitable,
                     fetchedAtEpochMs = fetchedAtEpochMs,
@@ -197,56 +355,17 @@ class WeatherRepository(
             }
         }
 
-        private fun parseDailyArray(daily: JSONObject?): List<DailyWeatherDay> {
-            if (daily == null) return emptyList()
-            val times = daily.optJSONArray("time") ?: return emptyList()
-            val codes = daily.optJSONArray("weather_code")
-            val maxTemps = daily.optJSONArray("temperature_2m_max")
-            val minTemps = daily.optJSONArray("temperature_2m_min")
-            val rainProbs = daily.optJSONArray("precipitation_probability_max")
-            val rainSums = daily.optJSONArray("precipitation_sum")
-            val humMeans = daily.optJSONArray("relative_humidity_2m_mean")
-
-            return buildList {
-                val count = minOf(times.length(), 6)
-                for (i in 0 until count) {
-                    val dateIso = times.optString(i, "").trim()
-                    if (dateIso.isBlank()) continue
-                    val maxT = maxTemps?.optDouble(i, 30.0)?.takeIf { !it.isNaN() } ?: 30.0
-                    val minT = minTemps?.optDouble(i, 22.0)?.takeIf { !it.isNaN() } ?: 22.0
-                    val wCode = codes?.optInt(i, 0) ?: 0
-                    val rProb = (rainProbs?.optInt(i, 0) ?: 0).coerceIn(0, 100)
-                    val rSum = (rainSums?.optDouble(i, 0.0)?.takeIf { !it.isNaN() } ?: 0.0)
-                        .coerceAtLeast(0.0)
-                    val humMean = if (humMeans != null && i < humMeans.length() && !humMeans.isNull(i)) {
-                        humMeans.optInt(i, -1).takeIf { it in 0..100 }
-                    } else null
-                    add(
-                        DailyWeatherDay(
-                            dateIso = dateIso,
-                            weatherCode = wCode,
-                            tempMinC = minT,
-                            tempMaxC = maxT,
-                            rainProbPercent = rProb,
-                            precipitationMm = rSum,
-                            humidityMeanPercent = humMean
-                        )
-                    )
-                }
-            }
-        }
-
         fun encodeReportJson(report: WeatherReport): String {
             fun encodeDays(days: List<DailyWeatherDay>): JSONArray = JSONArray().apply {
                 days.forEach { d ->
                     put(
                         JSONObject().apply {
                             put("dateIso", d.dateIso)
-                            put("code", d.weatherCode)
+                            put("symbol", d.symbolCode)
                             put("minC", d.tempMinC)
                             put("maxC", d.tempMaxC)
-                            put("rainProb", d.rainProbPercent)
                             put("precipMm", d.precipitationMm)
+                            put("windMaxMs", d.windSpeedMaxMs)
                             if (d.humidityMeanPercent != null) {
                                 put("humidityMean", d.humidityMeanPercent)
                             }
@@ -259,12 +378,10 @@ class WeatherRepository(
                 put("lat", report.latitude)
                 put("lon", report.longitude)
                 put("tempC", report.temperatureC)
-                put("apparentC", report.apparentTemperatureC)
                 put("humidity", report.humidityPercent)
-                put("windKmh", report.windSpeedKmh)
+                put("windMs", report.windSpeedMs)
                 put("precipMm", report.precipitationMm)
-                put("rainProb", report.rainProbPercent)
-                put("code", report.weatherCode)
+                put("symbol", report.symbolCode)
                 put("risk", report.riskLevel.name)
                 put("sprayOk", report.spraySuitable)
                 put("fetchedAt", report.fetchedAtEpochMs)
@@ -292,16 +409,26 @@ class WeatherRepository(
                             add(
                                 DailyWeatherDay(
                                     dateIso = d.optString("dateIso", ""),
-                                    weatherCode = d.optInt("code", 0),
+                                    symbolCode = d.optString("symbol", "cloudy").ifBlank { "cloudy" },
                                     tempMinC = d.optDouble("minC", 22.0),
                                     tempMaxC = d.optDouble("maxC", 30.0),
-                                    rainProbPercent = d.optInt("rainProb", 0),
                                     precipitationMm = d.optDouble("precipMm", 0.0),
-                                    humidityMeanPercent = hMean
+                                    humidityMeanPercent = hMean,
+                                    windSpeedMaxMs = d.optDouble("windMaxMs", 0.0)
+                                        .let { if (it.isNaN()) 0.0 else it }
+                                        .coerceAtLeast(0.0)
                                 )
                             )
                         }
                     }
+                }
+                val windMs = when {
+                    obj.has("windMs") && !obj.isNull("windMs") ->
+                        obj.optDouble("windMs", 0.0).takeIf { !it.isNaN() }?.coerceAtLeast(0.0) ?: 0.0
+                    obj.has("windKmh") && !obj.isNull("windKmh") ->
+                        (obj.optDouble("windKmh", 0.0).takeIf { !it.isNaN() } ?: 0.0)
+                            .coerceAtLeast(0.0) / 3.6
+                    else -> 0.0
                 }
                 val daily = decodeDays(obj.optJSONArray("daily"))
                 val window = decodeDays(obj.optJSONArray("window")).ifEmpty { daily }
@@ -310,12 +437,10 @@ class WeatherRepository(
                     latitude = obj.optDouble("lat", DEFAULT_LAT),
                     longitude = obj.optDouble("lon", DEFAULT_LON),
                     temperatureC = obj.optDouble("tempC", 28.0),
-                    apparentTemperatureC = obj.optDouble("apparentC", 28.0),
                     humidityPercent = obj.optInt("humidity", 70),
-                    windSpeedKmh = obj.optDouble("windKmh", 5.0),
+                    windSpeedMs = windMs,
                     precipitationMm = obj.optDouble("precipMm", 0.0),
-                    rainProbPercent = obj.optInt("rainProb", 0),
-                    weatherCode = obj.optInt("code", 0),
+                    symbolCode = obj.optString("symbol", "cloudy").ifBlank { "cloudy" },
                     riskLevel = risk,
                     spraySuitable = obj.optBoolean("sprayOk", true),
                     fetchedAtEpochMs = obj.optLong("fetchedAt", 0L),
@@ -328,14 +453,28 @@ class WeatherRepository(
             }
         }
 
-        fun wmoConditionLabel(weatherCode: Int, strings: UiStrings): String = when (weatherCode) {
-            0, 1 -> strings.weatherCondClear
-            2, 3 -> strings.weatherCondCloudy
-            45, 48 -> strings.weatherCondFog
-            in 51..57 -> strings.weatherCondDrizzle
-            in 61..67, in 80..82 -> strings.weatherCondRain
-            in 95..99 -> strings.weatherCondStorm
-            else -> strings.weatherCondCloudy
+        fun baseSymbolCode(symbolCode: String): String = symbolCode
+            .trim()
+            .lowercase(Locale.US)
+            .removeSuffix("_day")
+            .removeSuffix("_night")
+            .removeSuffix("_polartwilight")
+
+        fun symbolCodeLabel(symbolCode: String, strings: UiStrings): String {
+            val base = baseSymbolCode(symbolCode)
+            return when {
+                base.isEmpty() -> strings.weatherCondCloudy
+                base == "clearsky" || base == "fair" -> strings.weatherCondClear
+                base == "partlycloudy" -> strings.weatherCondPartlyCloudy
+                base == "cloudy" -> strings.weatherCondCloudy
+                base == "fog" -> strings.weatherCondFog
+                base.contains("thunder") -> strings.weatherCondStorm
+                base.contains("snow") || base.contains("sleet") -> strings.weatherCondSnow
+                base.contains("heavyrain") -> strings.weatherCondHeavyRain
+                base.contains("lightrain") || base.contains("drizzle") -> strings.weatherCondDrizzle
+                base.contains("rain") -> strings.weatherCondRain
+                else -> strings.weatherCondCloudy
+            }
         }
 
         fun formatRoundedTemp(tempC: Double): Int = tempC.roundToInt()

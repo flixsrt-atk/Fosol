@@ -2,13 +2,19 @@ package com.example.data.repository
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import android.util.Base64
 import android.util.Log
 import androidx.core.graphics.scale
 import com.example.BuildConfig
+import com.example.data.firebase.AiExecutionPath
 import com.example.data.firebase.AppCheckTokenStatus
+import com.example.data.firebase.ScanDiagnosticsTracker
+import com.example.data.firebase.ScanImageSource
 import com.example.data.firebase.currentAppCheckMode
-import com.example.data.firebase.ensureValidAppCheckToken
+import com.example.data.firebase.verifyLimitedUseAppCheckToken
 import com.example.data.firebase.warmUpAppCheck
 import com.example.data.location.LocationPrivacy
 import com.example.data.location.NearbyContextReport
@@ -30,16 +36,25 @@ import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.data.offline.ImageQualityAnalyzer
 import com.example.data.offline.ImageQualityStatus
 import com.example.i18n.AppLanguage
+import com.example.i18n.stringsFor
 import com.google.firebase.Firebase
 import com.google.firebase.ai.FirebaseAI
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.TemplateGenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.APINotConfiguredException
+import com.google.firebase.ai.type.AudioRecordInitializationFailedException
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.ContentBlockedException
+import com.google.firebase.ai.type.FirebaseAIException
+import com.google.firebase.ai.type.FirebaseAIOnDeviceInvalidRequestException
+import com.google.firebase.ai.type.FirebaseAIOnDeviceNotAvailableException
+import com.google.firebase.ai.type.FirebaseAIOnDeviceUnknownException
+import com.google.firebase.ai.type.FirebaseAutoFunctionException
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.InvalidAPIKeyException
+import com.google.firebase.ai.type.InvalidLocationException
+import com.google.firebase.ai.type.InvalidStateException
 import com.google.firebase.ai.type.PermissionMissingException
 import com.google.firebase.ai.type.PromptBlockedException
 import com.google.firebase.ai.type.PublicPreviewAPI
@@ -49,8 +64,11 @@ import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.SerializationException
 import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ServiceConnectionHandshakeFailedException
 import com.google.firebase.ai.type.ServiceDisabledException
+import com.google.firebase.ai.type.SessionAlreadyReceivingException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.UnknownException
 import com.google.firebase.ai.type.UnsupportedUserLocationException
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
@@ -70,9 +88,15 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.SSLException
 
 private const val TAG = "CropAiRepository"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
@@ -81,7 +105,7 @@ private const val CHAT_PRIMARY_TIMEOUT_MS = 25_000L
 private const val CHAT_FALLBACK_TIMEOUT_MS = 35_000L
 private const val TRANSLATION_PRIMARY_TIMEOUT_MS = 15_000L
 private const val TRANSLATION_FALLBACK_TIMEOUT_MS = 22_000L
-private const val PRIMARY_COOLDOWN_MS = 120_000L
+private const val AUTO_RETRY_BACKOFF_MS = 600L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|500|502|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b4(?:[013-9]\\d|2[0-8])\\b")
@@ -92,7 +116,6 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "high demand",
     "resource exhausted",
     "resource_exhausted",
-    "quota",
     "rate limit",
     "too many requests",
     "deadline exceeded",
@@ -340,32 +363,40 @@ private class FirebaseAiExecutionClient(
     }
 }
 
+private data class AttemptExecutionTrace(
+    var modelUsed: String = "",
+    var executionPath: AiExecutionPath = AiExecutionPath.NOT_STARTED,
+    val limitedUseTokenUsed: Boolean = true,
+    var lastAppCheckStatus: AppCheckTokenStatus? = null
+)
+
 class CropAiRepository internal constructor(
     private val appContext: Context?,
     private val aiClientOverride: AiExecutionClient?,
     private val remoteConfigProvider: () -> RemoteConfigSnapshot,
     private val appCheckVerifier: suspend (Context?, Boolean) -> AppCheckTokenStatus,
-    private val authRefresher: suspend () -> Boolean
+    private val authRefresher: suspend () -> Boolean,
+    private val delayFn: suspend (Long) -> Unit = { delay(it) }
 ) {
     constructor(appContext: Context? = null) : this(
         appContext = appContext,
         aiClientOverride = null,
         remoteConfigProvider = { RemoteConfigRepository.shared().current() },
-        appCheckVerifier = { ctx, force -> ensureValidAppCheckToken(ctx, forceRefresh = force) },
+        // Each AI request gets an uncached single-use token inside Firebase.ai(useLimitedUseAppCheckTokens = true);
+        // recovery checks mint a fresh single-use token rather than reading cached standard tokens.
+        appCheckVerifier = { ctx, _ -> verifyLimitedUseAppCheckToken(ctx) },
         authRefresher = {
             runCatching {
                 val user = Firebase.auth.currentUser ?: return@runCatching false
                 user.getIdToken(true).await()
                 true
             }.getOrDefault(false)
-        }
+        },
+        delayFn = { delay(it) }
     )
 
     @Volatile
-    private var primaryCooldownUntilMs: Long = 0L
-
-    @Volatile
-    private var lastTokenStatus: AppCheckTokenStatus? = null
+    private var lastObservedTokenStatus: AppCheckTokenStatus? = null
 
     private val aiClient: AiExecutionClient by lazy {
         aiClientOverride ?: FirebaseAiExecutionClient(
@@ -537,10 +568,18 @@ class CropAiRepository internal constructor(
         nearbyContext: NearbyContextReport? = null,
         locationLabelHint: String? = null,
         parentScan: ScanRecord? = null,
-        farmContext: FarmRecord? = null
+        farmContext: FarmRecord? = null,
+        imageSource: ScanImageSource = ScanImageSource.UNKNOWN,
+        isOnlineHint: Boolean? = null
     ): Result<CropDiagnosisResult> {
+        val trace = AttemptExecutionTrace(limitedUseTokenUsed = true)
+        var encodedJpegBytes = 0L
         return try {
             val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 800)
+            val jpegBytes = withContext(Dispatchers.Default) {
+                encodeBitmapToJpegBytes(scaledBitmap)
+            }
+            encodedJpegBytes = jpegBytes.size.toLong()
             val cropContext = buildCropContextDescription(cropType)
             val cleanVariety = sanitizePromptInput(cropVariety, maxLength = 100).ifBlank { null }
             val cleanNotes = sanitizePromptInput(farmerNotes, maxLength = 240).ifBlank { null }
@@ -685,9 +724,10 @@ class CropAiRepository internal constructor(
                 templateId = rcSnapshot.aiTemplateDiagnosis,
                 rcSnapshot = rcSnapshot,
                 language = language,
+                trace = trace,
                 templateInputsProvider = {
                     mapOf(
-                        "imageBase64" to encodeBitmapToBase64(scaledBitmap),
+                        "imageBase64" to Base64.encodeToString(jpegBytes, Base64.NO_WRAP),
                         "cropMode" to if (cropType == CropType.AUTO) "AI_LENS" else "MANUAL",
                         "cropContext" to cropContext,
                         "cropVariety" to cleanVariety.orEmpty(),
@@ -810,25 +850,63 @@ class CropAiRepository internal constructor(
                 qualityResult = qualityResult
             )
             Result.success(result)
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Crop diagnosis timed out on both primary and fallback models", e)
-            val msg = if (language == AppLanguage.BANGLA) {
-                "AI সার্ভার সাড়া দিতে সময় বেশি নিচ্ছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
-            } else {
-                "AI analysis timed out. Please try again."
-            }
-            Result.failure(Exception(msg, e))
         } catch (e: CancellationException) {
-            throw e
+            if (e !is TimeoutCancellationException) throw e
+            val friendlyMsg = resolveUserFacingErrorMessage(e, language, trace.lastAppCheckStatus)
+            recordDiagnosisFailure(
+                throwable = e,
+                trace = trace,
+                imageSizeBytes = encodedJpegBytes,
+                source = imageSource,
+                isOnlineHint = isOnlineHint,
+                localizedErrorShown = friendlyMsg
+            )
+            Result.failure(Exception(friendlyMsg, e))
         } catch (e: AuthExpiredException) {
+            recordDiagnosisFailure(
+                throwable = e,
+                trace = trace,
+                imageSizeBytes = encodedJpegBytes,
+                source = imageSource,
+                isOnlineHint = isOnlineHint,
+                localizedErrorShown = e.message
+            )
             Result.failure(e)
+        } catch (oom: OutOfMemoryError) {
+            val wrapped = IllegalStateException("OutOfMemoryError during AI diagnosis preparation", oom)
+            val friendlyMsg = resolveUserFacingErrorMessage(wrapped, language, trace.lastAppCheckStatus)
+            recordDiagnosisFailure(
+                throwable = wrapped,
+                trace = trace,
+                imageSizeBytes = encodedJpegBytes,
+                source = imageSource,
+                isOnlineHint = isOnlineHint,
+                localizedErrorShown = friendlyMsg
+            )
+            Result.failure(Exception(friendlyMsg, wrapped))
         } catch (e: Exception) {
-            Log.e(TAG, "Crop diagnosis failed", e)
             if (isAuthExpiredError(e)) {
-                Result.failure(AuthExpiredException(mapAuthExpiredMessage(language), e))
+                val authEx = AuthExpiredException(mapAuthExpiredMessage(language), e)
+                recordDiagnosisFailure(
+                    throwable = authEx,
+                    trace = trace,
+                    imageSizeBytes = encodedJpegBytes,
+                    source = imageSource,
+                    isOnlineHint = isOnlineHint,
+                    localizedErrorShown = authEx.message
+                )
+                Result.failure(authEx)
             } else {
-                val friendlyMsg = mapFriendlyErrorMessage(e, language)
-                Result.failure(if (friendlyMsg != null) Exception(friendlyMsg, e) else e)
+                val friendlyMsg = resolveUserFacingErrorMessage(e, language, trace.lastAppCheckStatus)
+                recordDiagnosisFailure(
+                    throwable = e,
+                    trace = trace,
+                    imageSizeBytes = encodedJpegBytes,
+                    source = imageSource,
+                    isOnlineHint = isOnlineHint,
+                    localizedErrorShown = friendlyMsg
+                )
+                Result.failure(Exception(friendlyMsg, e))
             }
         }
     }
@@ -867,11 +945,13 @@ class CropAiRepository internal constructor(
             }
 
             val rcSnapshot = remoteConfigProvider()
+            val trace = AttemptExecutionTrace(limitedUseTokenUsed = true)
             val jsonText = executeStructuredWithTemplatesAndResilience(
                 task = StructuredTaskType.COMPARISON,
                 templateId = rcSnapshot.aiTemplateComparison,
                 rcSnapshot = rcSnapshot,
                 language = language,
+                trace = trace,
                 templateInputsProvider = {
                     mapOf(
                         "beforeImageBase64" to encodeBitmapToBase64(scaledBefore),
@@ -905,25 +985,17 @@ class CropAiRepository internal constructor(
                     observedDifferences = diffs
                 )
             )
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Before/After comparison timed out", e)
-            val msg = if (language == AppLanguage.BANGLA) {
-                "তুলনামূলক বিশ্লেষণে সময় বেশি লাগছে। আবার চেষ্টা করুন।"
-            } else {
-                "Comparison timed out. Please try again."
-            }
-            Result.failure(Exception(msg, e))
         } catch (e: CancellationException) {
-            throw e
+            if (e !is TimeoutCancellationException) throw e
+            Result.failure(Exception(resolveUserFacingErrorMessage(e, language), e))
         } catch (e: AuthExpiredException) {
             Result.failure(e)
         } catch (e: Exception) {
-            Log.e(TAG, "Before/After comparison failed", e)
+            Log.e(TAG, "Before/After comparison failed (${e.javaClass.name})", e)
             if (isAuthExpiredError(e)) {
                 Result.failure(AuthExpiredException(mapAuthExpiredMessage(language), e))
             } else {
-                val friendly = mapFriendlyErrorMessage(e, language)
-                Result.failure(if (friendly != null) Exception(friendly, e) else e)
+                Result.failure(Exception(resolveUserFacingErrorMessage(e, language), e))
             }
         }
     }
@@ -936,9 +1008,12 @@ class CropAiRepository internal constructor(
         templateInputsProvider: () -> Map<String, Any>,
         requestContent: Content,
         primaryTimeoutMs: Long,
-        fallbackTimeoutMs: Long
+        fallbackTimeoutMs: Long,
+        trace: AttemptExecutionTrace? = null
     ): String {
         if (rcSnapshot.aiUseTemplates && templateId.isNotBlank()) {
+            trace?.modelUsed = "template:$templateId"
+            trace?.executionPath = AiExecutionPath.TEMPLATE
             try {
                 val inputs = templateInputsProvider()
                 val text = withTimeout(primaryTimeoutMs) {
@@ -946,7 +1021,6 @@ class CropAiRepository internal constructor(
                 }
                 val normalized = extractJsonObjectText(text)
                 if (normalized.isNotBlank()) {
-                    // Validate JSON shape before accepting template output
                     JSONObject(normalized)
                     return normalized
                 }
@@ -967,7 +1041,7 @@ class CropAiRepository internal constructor(
                     }
                     Log.w(TAG, "Prompt template $templateId unusable after auth refresh; falling back to direct model")
                 } else {
-                    Log.w(TAG, "Prompt template $templateId failed (${e.message}); falling back to direct model")
+                    Log.w(TAG, "Prompt template $templateId failed (${e.javaClass.name}: ${e.message}); falling back to direct model")
                 }
             }
         }
@@ -994,7 +1068,8 @@ class CropAiRepository internal constructor(
             requestContent = requestContent,
             language = language,
             primaryTimeoutMs = primaryTimeoutMs,
-            fallbackTimeoutMs = fallbackTimeoutMs
+            fallbackTimeoutMs = fallbackTimeoutMs,
+            trace = trace
         )
     }
 
@@ -1026,7 +1101,7 @@ class CropAiRepository internal constructor(
             if (isAppCheckTokenError(retryErr)) {
                 throw retryErr
             }
-            Log.w(TAG, "Prompt template $templateId failed after auth refresh (${retryErr.message}); falling back to direct model")
+            Log.w(TAG, "Prompt template $templateId failed after auth refresh (${retryErr.javaClass.name}); falling back to direct model")
             null
         }
     }
@@ -1040,13 +1115,29 @@ class CropAiRepository internal constructor(
         requestContent: Content,
         language: AppLanguage,
         primaryTimeoutMs: Long,
-        fallbackTimeoutMs: Long
+        fallbackTimeoutMs: Long,
+        trace: AttemptExecutionTrace? = null
     ): String {
-        val now = System.currentTimeMillis()
-        val skipPrimary = now < primaryCooldownUntilMs && task != StructuredTaskType.TRANSLATION
+        val maxPasses = 2 // Initial attempt (primary -> fallback) + 1 automatic transient retry with fresh App Check token
+        var lastTransientError: Exception? = null
 
-        if (!skipPrimary) {
+        for (pass in 1..maxPasses) {
+            if (pass > 1) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Both primary and fallback failed transiently on pass 1; performing 1 automatic retry after short backoff")
+                delayFn(AUTO_RETRY_BACKOFF_MS)
+                val freshStatus = runCatching { appCheckVerifier(appContext, true) }.getOrNull()
+                if (freshStatus != null) {
+                    lastObservedTokenStatus = freshStatus
+                    trace?.lastAppCheckStatus = freshStatus
+                }
+            }
+
+            // Always start every user attempt on the configured primary model (no cross-attempt cooldown skip).
+            var shouldTryFallback = false
             try {
+                trace?.modelUsed = primaryModelName
+                trace?.executionPath = AiExecutionPath.CLIENT
                 return withTimeout(primaryTimeoutMs) {
                     aiClient.generateDirectJson(
                         modelName = primaryModelName,
@@ -1057,10 +1148,9 @@ class CropAiRepository internal constructor(
                 }
             } catch (e: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
-                Log.w(TAG, "Primary model $primaryModelName timed out (${primaryTimeoutMs}ms); falling back to $fallbackModelName", e)
-                if (task != StructuredTaskType.TRANSLATION) {
-                    primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
-                }
+                Log.w(TAG, "Primary model $primaryModelName timed out (${primaryTimeoutMs}ms); failing over to $fallbackModelName", e)
+                lastTransientError = e
+                shouldTryFallback = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1087,15 +1177,14 @@ class CropAiRepository internal constructor(
                         }
                     }
                     isAppCheckTokenError(e) -> {
-                        if (lastTokenStatus?.validJwt == false) {
+                        Log.w(TAG, "App Check rejected on $primaryModelName; minting fresh limited-use token once (no model failover)", e)
+                        val tokenStatus = appCheckVerifier(appContext, true)
+                        lastObservedTokenStatus = tokenStatus
+                        trace?.lastAppCheckStatus = tokenStatus
+                        if (!tokenStatus.validJwt) {
                             throw e
                         }
-                        Log.w(TAG, "App Check token rejected on $primaryModelName; refreshing token once (no model failover)", e)
-                        lastTokenStatus = appCheckVerifier(appContext, true)
-                        if (lastTokenStatus?.validJwt == false) {
-                            throw e
-                        }
-                        delay(450L)
+                        delayFn(450L)
                         return withTimeout(primaryTimeoutMs) {
                             aiClient.generateDirectJson(
                                 modelName = primaryModelName,
@@ -1106,73 +1195,61 @@ class CropAiRepository internal constructor(
                         }
                     }
                     isNonTransientClientError(e) -> {
-                        // Never fail over on HTTP 400 / 401 / 403 or blocked prompts.
+                        // Never fail over or retry on permanent errors (permission denied, quota, invalid request, content blocked).
                         throw e
                     }
                     isTransientFailoverError(e) -> {
                         currentCoroutineContext().ensureActive()
-                        Log.w(TAG, "Primary model $primaryModelName hit transient error; switching to $fallbackModelName", e)
-                        if (task != StructuredTaskType.TRANSLATION) {
-                            primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
-                        }
-                        delay(350L)
+                        Log.w(
+                            TAG,
+                            "Primary model $primaryModelName failed (${e.javaClass.name}); failing over inside same attempt to $fallbackModelName",
+                            e
+                        )
+                        lastTransientError = e
+                        shouldTryFallback = true
                     }
                     else -> throw e
                 }
             }
-        } else {
-            Log.d(TAG, "Primary model in cool-down; using $fallbackModelName directly.")
-        }
 
-        currentCoroutineContext().ensureActive()
-        return runFallbackWithSingleOverloadRetry(
-            task = task,
-            fallbackModelName = fallbackModelName,
-            fallbackThinking = fallbackThinking,
-            requestContent = requestContent,
-            language = language,
-            fallbackTimeoutMs = fallbackTimeoutMs
-        )
-    }
-
-    private suspend fun runFallbackWithSingleOverloadRetry(
-        task: StructuredTaskType,
-        fallbackModelName: String,
-        fallbackThinking: ThinkingLevel,
-        requestContent: Content,
-        language: AppLanguage,
-        fallbackTimeoutMs: Long
-    ): String {
-        return try {
-            executeWithExponentialBackoff(
-                maxAttempts = 3,
-                initialDelayMs = 800L,
-                factor = 2.0,
-                maxDelayMs = 3_200L,
-                isRetryable = { e ->
-                    isTransientFailoverError(e) && e !is TimeoutCancellationException
+            if (shouldTryFallback && fallbackModelName.isNotBlank() && fallbackModelName != primaryModelName) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    trace?.modelUsed = fallbackModelName
+                    trace?.executionPath = AiExecutionPath.CLIENT
+                    return withTimeout(fallbackTimeoutMs) {
+                        aiClient.generateDirectJson(
+                            modelName = fallbackModelName,
+                            thinkingLevel = fallbackThinking,
+                            task = task,
+                            prompt = requestContent
+                        )
+                    }
+                } catch (fallbackErr: CancellationException) {
+                    if (fallbackErr !is TimeoutCancellationException) throw fallbackErr
+                    currentCoroutineContext().ensureActive()
+                    lastTransientError = fallbackErr
+                    if (pass >= maxPasses) throw fallbackErr
+                } catch (fallbackErr: Exception) {
+                    when {
+                        isAuthExpiredError(fallbackErr) -> {
+                            throw AuthExpiredException(mapAuthExpiredMessage(language), fallbackErr)
+                        }
+                        isAppCheckTokenError(fallbackErr) -> throw fallbackErr
+                        isNonTransientClientError(fallbackErr) -> throw fallbackErr
+                        isTransientFailoverError(fallbackErr) -> {
+                            lastTransientError = fallbackErr
+                            if (pass >= maxPasses) throw fallbackErr
+                        }
+                        else -> throw fallbackErr
+                    }
                 }
-            ) { attempt ->
-                if (attempt > 1) {
-                    Log.w(TAG, "Fallback model $fallbackModelName transient retry #$attempt")
-                }
-                withTimeout(fallbackTimeoutMs) {
-                    aiClient.generateDirectJson(
-                        modelName = fallbackModelName,
-                        thinkingLevel = fallbackThinking,
-                        task = task,
-                        prompt = requestContent
-                    )
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            when {
-                isAuthExpiredError(e) -> throw AuthExpiredException(mapAuthExpiredMessage(language), e)
-                else -> throw e
+            } else if (shouldTryFallback && pass >= maxPasses) {
+                throw lastTransientError
             }
         }
+
+        throw lastTransientError ?: IllegalStateException("AI request failed without details")
     }
 
     private fun mapAuthExpiredMessage(language: AppLanguage): String =
@@ -1182,80 +1259,164 @@ class CropAiRepository internal constructor(
             "Your session expired. Please sign in with Google again."
         }
 
-    internal fun mapFriendlyErrorMessage(e: Exception, language: AppLanguage): String? {
-        return when {
-            isAuthExpiredError(e) -> mapAuthExpiredMessage(language)
-            isAppCheckTokenError(e) -> {
-                val status = lastTokenStatus
-                val modeLabel = (status?.mode ?: currentAppCheckMode).label
-                val exceptionChainText = generateSequence<Throwable>(e) { it.cause }
-                    .mapNotNull { it.message?.trim()?.takeIf { msg -> msg.isNotEmpty() } }
-                    .distinct()
-                    .joinToString(" | ")
-                val rawReason = status?.failureReason?.trim().orEmpty().ifBlank { exceptionChainText }
-                val lowerReason = (rawReason + " " + exceptionChainText).lowercase()
-                val isPackageNotAllowed = lowerReason.contains("package name not allowed")
-                val isLocalAcquisitionFailure = (status != null && !status.validJwt) || isPackageNotAllowed
-                val isAttestationOrThrottle = lowerReason.contains("app attestation failed") ||
-                    lowerReason.contains("too many attempts") ||
-                    lowerReason.contains("permission_denied") ||
-                    lowerReason.contains("403")
-                val reasonSuffix = rawReason
-                    .takeIf { it.isNotBlank() && !it.startsWith("Dummy or empty") }
-                    ?.take(140)
-                    ?.let { "\n[$it]" }
-                    .orEmpty()
-                val appId = BuildConfig.APPLICATION_ID.ifBlank { "com.aistudio.applet.ogpivl" }
-                if (language == AppLanguage.BANGLA) {
-                    when {
-                        isPackageNotAllowed ->
-                            "reCAPTCHA কী-তে এই অ্যাপের প্যাকেজ নাম ($appId) অনুমোদিত নয়। Google Cloud Console → Security → reCAPTCHA Enterprise-এ Android প্যাকেজের তালিকায় '$appId' যোগ করুন (যদি ভুলবশত Website কী বা অন্য প্যাকেজ থাকে তবে Android কী হিসেবে সেট করুন)।$reasonSuffix"
-                        isLocalAcquisitionFailure && isAttestationOrThrottle ->
-                            "নিরাপত্তা যাচাই সাময়িকভাবে প্রত্যাখ্যাত বা অপেক্ষমাণ ($modeLabel)। Play Store-এর বাইরে ইনস্টল করা APK-তে reCAPTCHA যাচাই আটকাতে পারে—অ্যাপটি সম্পূর্ণ বন্ধ করে আবার খুলুন বা AI Studio Preview ব্যবহার করুন।$reasonSuffix"
-                        isLocalAcquisitionFailure ->
-                            "নিরাপত্তা টোকেন তৈরি করা যায়নি ($modeLabel)। ফোনে VPN বা Private DNS চালু থাকলে বন্ধ করুন, Google Play Services ও ইন্টারনেট/সময় ঠিক আছে কিনা দেখে আবার চেষ্টা করুন।$reasonSuffix"
-                        else ->
-                            "Firebase App Check টোকেন সার্ভার থেকে যাচাই হয়নি ($modeLabel)। ফোনে VPN চালু থাকলে বন্ধ করুন, ইন্টারনেট/তারিখ ঠিক করুন অথবা অফলাইন মোডে স্ক্যান করে রাখুন।"
-                    }
-                } else {
-                    when {
-                        isPackageNotAllowed ->
-                            "reCAPTCHA Enterprise rejected package '$appId'. In Google Cloud Console → Security → reCAPTCHA Enterprise, configure this key as an Android key and add '$appId' to Allowed package names.$reasonSuffix"
-                        isLocalAcquisitionFailure && isAttestationOrThrottle ->
-                            "Security attestation was rejected or is in cooldown ($modeLabel). On sideloaded APKs outside Google Play, reCAPTCHA Enterprise may reject verification—force-close & reopen the app, enable non-Play-Store distribution on the Firebase reCAPTCHA key, or use AI Studio Preview.$reasonSuffix"
-                        isLocalAcquisitionFailure ->
-                            "Could not obtain a valid security token ($modeLabel). Disable any VPN or Private DNS, verify internet, automatic date/time, and Google Play Services, then tap Try Again.$reasonSuffix"
-                        else ->
-                            "Firebase App Check rejected the token ($modeLabel). If you are using a VPN, disable it and check date/time; on sideloaded debug builds, reCAPTCHA Enterprise may also block verification outside Google Play or AI Studio Preview."
-                    }
+    internal fun mapFriendlyErrorMessage(
+        e: Exception,
+        language: AppLanguage,
+        tokenStatusOverride: AppCheckTokenStatus? = null
+    ): String? = resolveUserFacingErrorMessage(
+        e = e,
+        language = language,
+        tokenStatusOverride = tokenStatusOverride
+    )
+
+    @OptIn(PublicPreviewAPI::class)
+    internal fun resolveUserFacingErrorMessage(
+        e: Throwable,
+        language: AppLanguage,
+        tokenStatusOverride: AppCheckTokenStatus? = null
+    ): String {
+        val strings = stringsFor(language)
+        if (isAuthExpiredError(e)) {
+            return mapAuthExpiredMessage(language)
+        }
+        if (isAppCheckTokenError(e)) {
+            val status = tokenStatusOverride ?: lastObservedTokenStatus
+            val modeLabel = (status?.mode ?: currentAppCheckMode).label
+            val chainText = ScanDiagnosticsTracker.extractCauseChain(e).joinToString(" | ")
+            val lowerReason = (status?.failureReason.orEmpty() + " " + chainText).lowercase()
+            val isPackageNotAllowed = lowerReason.contains("package name not allowed")
+            val isLocalAcquisitionFailure = (status != null && !status.validJwt) || isPackageNotAllowed
+            val isAttestationOrThrottle = lowerReason.contains("app attestation failed") ||
+                lowerReason.contains("too many attempts") ||
+                lowerReason.contains("permission_denied") ||
+                lowerReason.contains("403")
+            val appId = BuildConfig.APPLICATION_ID.ifBlank { "com.aistudio.applet.ogpivl" }
+            return if (language == AppLanguage.BANGLA) {
+                when {
+                    isPackageNotAllowed ->
+                        "reCAPTCHA কী-তে এই অ্যাপের প্যাকেজ নাম ($appId) অনুমোদিত নয়। Google Cloud Console → Security → reCAPTCHA Enterprise-এ Android প্যাকেজের তালিকায় '$appId' যোগ করুন।"
+                    isLocalAcquisitionFailure && isAttestationOrThrottle ->
+                        "নিরাপত্তা যাচাই সাময়িকভাবে প্রত্যাখ্যাত বা অপেক্ষমাণ ($modeLabel)। অ্যাপটি বন্ধ করে আবার খুলুন বা একটু পরে চেষ্টা করুন।"
+                    isLocalAcquisitionFailure ->
+                        "নিরাপত্তা টোকেন তৈরি করা যায়নি ($modeLabel)। ফোনে VPN বা Private DNS চালু থাকলে বন্ধ করুন, ইন্টারনেট ও সময় ঠিক আছে কিনা দেখে আবার চেষ্টা করুন।"
+                    else ->
+                        "Firebase App Check টোকেন সার্ভার থেকে যাচাই হয়নি ($modeLabel)। VPN বন্ধ করে আবার চেষ্টা করুন অথবা অফলাইন মোডে স্ক্যান করুন।"
+                }
+            } else {
+                when {
+                    isPackageNotAllowed ->
+                        "reCAPTCHA Enterprise rejected package '$appId'. In Google Cloud Console → Security → reCAPTCHA Enterprise, configure this key as an Android key and add '$appId' to Allowed package names."
+                    isLocalAcquisitionFailure && isAttestationOrThrottle ->
+                        "Security attestation was rejected or throttled ($modeLabel). Force-close and reopen the app, then tap Retry."
+                    isLocalAcquisitionFailure ->
+                        "Could not obtain a valid security token ($modeLabel). Disable any VPN or Private DNS, verify internet and automatic date/time, then tap Retry."
+                    else ->
+                        "Firebase App Check rejected the security token ($modeLabel). Disable any VPN, verify device date/time, and tap Retry."
                 }
             }
-            isTransientFailoverError(e) -> if (language == AppLanguage.BANGLA) {
-                "AI সার্ভারে এখন সাময়িকভাবে অতিরিক্ত চাপ রয়েছে। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।"
-            } else {
-                "The AI server is experiencing temporary high demand. Please wait a few seconds and try again."
+        }
+
+        val chain = generateSequence(e) { it.cause }.take(12).toList()
+        if (chain.any { it is OutOfMemoryError } ||
+            chain.any { it.message.orEmpty().contains("outofmemory", ignoreCase = true) }
+        ) {
+            return strings.aiErrorOutOfMemory
+        }
+        if (chain.any { it is TimeoutCancellationException || it is RequestTimeoutException || it is SocketTimeoutException }) {
+            return strings.aiErrorTimeout
+        }
+        if (chain.any { it is QuotaExceededException }) {
+            return strings.aiErrorQuotaExceeded
+        }
+        if (chain.any { it is ContentBlockedException || it is PromptBlockedException }) {
+            return strings.aiErrorContentBlocked
+        }
+        if (chain.any { it is ResponseStoppedException }) {
+            return strings.aiErrorResponseStopped
+        }
+        if (chain.any { it is UnsupportedUserLocationException || it is InvalidLocationException }) {
+            return strings.aiErrorUnsupportedRegion
+        }
+        if (chain.any {
+                it is InvalidAPIKeyException ||
+                    it is PermissionMissingException ||
+                    it is APINotConfiguredException ||
+                    it is ServiceDisabledException
             }
-            else -> null
+        ) {
+            return strings.aiErrorPermissionOrConfig
+        }
+        if (chain.any { it is SerializationException || it is JSONException }) {
+            return strings.aiErrorInvalidResponse
+        }
+        if (chain.any {
+                it is ServiceConnectionHandshakeFailedException ||
+                    it is InvalidStateException ||
+                    it is SessionAlreadyReceivingException ||
+                    it is AudioRecordInitializationFailedException ||
+                    it is FirebaseAutoFunctionException
+            }
+        ) {
+            return strings.aiErrorSessionReset
+        }
+        if (chain.any {
+                it is FirebaseAIOnDeviceInvalidRequestException ||
+                    it is FirebaseAIOnDeviceNotAvailableException
+            }
+        ) {
+            return strings.aiErrorOnDeviceUnavailable
+        }
+        if (chain.any {
+                it is UnknownHostException ||
+                    it is ConnectException ||
+                    it is SSLException ||
+                    it is IOException
+            } || isLikelyNetworkError(e)
+        ) {
+            return strings.aiErrorNetwork
+        }
+        if (chain.any { it is ServerException }) {
+            return strings.aiErrorServerBusy
+        }
+        if (chain.any { it is UnknownException || it is FirebaseAIOnDeviceUnknownException || it is FirebaseAIException }) {
+            return strings.aiErrorUnexpectedTransient
+        }
+
+        val combinedMsg = chain.joinToString(" ") { it.message.orEmpty().lowercase() }
+        return when {
+            "quota exceeded" in combinedMsg || "insufficient quota" in combinedMsg -> strings.aiErrorQuotaExceeded
+            "permission_denied" in combinedMsg || "permission denied" in combinedMsg || "forbidden" in combinedMsg -> strings.aiErrorPermissionOrConfig
+            "blocked" in combinedMsg || "safety" in combinedMsg -> strings.aiErrorContentBlocked
+            "timeout" in combinedMsg || "timed out" in combinedMsg || "deadline exceeded" in combinedMsg -> strings.aiErrorTimeout
+            TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(combinedMsg) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { it in combinedMsg } -> strings.aiErrorServerBusy
+            else -> strings.aiErrorUnexpectedTransient
         }
     }
 
     fun isLikelyNetworkError(throwable: Throwable): Boolean {
-        if (isAuthExpiredError(throwable) || isAppCheckTokenError(throwable) || isTransientFailoverError(throwable)) {
+        if (isAuthExpiredError(throwable) || isAppCheckTokenError(throwable)) {
             return false
         }
         return generateSequence(throwable) { it.cause }.any { cause ->
             val name = cause.javaClass.simpleName.lowercase()
             val msg = cause.message.orEmpty().lowercase()
-            cause is java.io.IOException ||
+            cause is UnknownHostException ||
+                cause is ConnectException ||
+                cause is SocketTimeoutException ||
+                cause is IOException ||
                 name.contains("unknownhost") ||
+                name.contains("connectexception") ||
                 msg.contains("unable to resolve host") ||
                 msg.contains("failed to connect") ||
+                msg.contains("network is unreachable") ||
                 msg.contains("network error") ||
                 msg.contains("no address associated") ||
                 msg.contains("offline")
         }
     }
 
+    @OptIn(PublicPreviewAPI::class)
     internal fun isNonTransientClientError(throwable: Throwable): Boolean {
         if (isAuthExpiredError(throwable) || isAppCheckTokenError(throwable)) return true
         return generateSequence(throwable) { it.cause }.any { cause ->
@@ -1265,44 +1426,94 @@ class CropAiRepository internal constructor(
                 is APINotConfiguredException,
                 is ServiceDisabledException,
                 is UnsupportedUserLocationException,
+                is InvalidLocationException,
                 is PromptBlockedException,
                 is ContentBlockedException,
                 is ResponseStoppedException,
-                is SerializationException -> true
+                is QuotaExceededException,
+                is InvalidStateException,
+                is SessionAlreadyReceivingException,
+                is AudioRecordInitializationFailedException,
+                is FirebaseAutoFunctionException,
+                is FirebaseAIOnDeviceInvalidRequestException,
+                is FirebaseAIOnDeviceNotAvailableException -> true
                 else -> {
                     val msg = cause.message.orEmpty().lowercase()
                     NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
                         msg.contains("bad request") ||
                         msg.contains("invalid argument") ||
+                        msg.contains("invalid_argument") ||
                         msg.contains("permission_denied") ||
-                        msg.contains("forbidden")
+                        msg.contains("permission denied") ||
+                        msg.contains("forbidden") ||
+                        msg.contains("quota exceeded") ||
+                        msg.contains("insufficient quota") ||
+                        msg.contains("exceeded your current quota") ||
+                        msg.contains("billing") ||
+                        msg.contains("content blocked") ||
+                        msg.contains("prompt was blocked")
                 }
             }
         }
     }
 
+    @OptIn(PublicPreviewAPI::class)
     internal fun isTransientFailoverError(throwable: Throwable): Boolean {
         if (isNonTransientClientError(throwable)) return false
         return generateSequence(throwable) { it.cause }.any { cause ->
             when (cause) {
                 is TimeoutCancellationException,
                 is RequestTimeoutException,
-                is QuotaExceededException -> true
-                is ServerException -> {
-                    val msg = cause.message.orEmpty().lowercase()
-                    TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
-                        TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in msg }
-                }
+                is ServiceConnectionHandshakeFailedException,
+                is SerializationException,
+                is UnknownException,
+                is FirebaseAIOnDeviceUnknownException,
+                is ServerException,
+                is IOException -> true
                 else -> {
                     val name = cause.javaClass.simpleName.lowercase()
                     val msg = cause.message.orEmpty().lowercase()
                     TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
                         TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in msg } ||
                         name.contains("serviceunavailable") ||
-                        name.contains("quota")
+                        name.contains("unknownexception") ||
+                        cause is Exception
                 }
             }
         }
+    }
+
+    private fun recordDiagnosisFailure(
+        throwable: Throwable,
+        trace: AttemptExecutionTrace,
+        imageSizeBytes: Long,
+        source: ScanImageSource,
+        isOnlineHint: Boolean?,
+        localizedErrorShown: String?
+    ) {
+        val online = isOnlineHint ?: isDeviceOnline()
+        ScanDiagnosticsTracker.recordError(
+            throwable = throwable,
+            online = online,
+            imageSizeBytes = imageSizeBytes,
+            source = source,
+            modelUsed = trace.modelUsed,
+            executionPath = trace.executionPath,
+            limitedUseTokenUsed = trace.limitedUseTokenUsed,
+            appCheckMode = (trace.lastAppCheckStatus?.mode ?: currentAppCheckMode).label,
+            localizedErrorShown = localizedErrorShown
+        )
+    }
+
+    private fun isDeviceOnline(): Boolean {
+        val ctx = appContext ?: return true
+        return runCatching {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return true
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(true)
     }
 
     fun askAgronomistStream(
@@ -1401,85 +1612,81 @@ class CropAiRepository internal constructor(
 
         if (streamCompleted) return@flow
 
-        val skipPrimary = System.currentTimeMillis() < primaryCooldownUntilMs
-        if (!skipPrimary) {
-            try {
-                withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
-                    aiClient.generateDirectStream(
-                        modelName = rc.aiPrimaryModel,
-                        thinkingLevel = ThinkingLevel.LOW,
-                        prompt = prompt
-                    ).collect { accumulated ->
-                        if (accumulated.isNotEmpty()) {
-                            latestEmitted = accumulated
-                            emit(accumulated)
-                        }
+        // Always start follow-up chat on primary model (no silent cooldown skip across attempts).
+        var chatTokenStatus: AppCheckTokenStatus? = null
+        try {
+            withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
+                aiClient.generateDirectStream(
+                    modelName = rc.aiPrimaryModel,
+                    thinkingLevel = ThinkingLevel.LOW,
+                    prompt = prompt
+                ).collect { accumulated ->
+                    if (accumulated.isNotEmpty()) {
+                        latestEmitted = accumulated
+                        emit(accumulated)
                     }
                 }
-                streamCompleted = latestEmitted.isNotBlank()
-            } catch (e: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                if (latestEmitted.isNotBlank()) throw e
-                Log.w(TAG, "Primary chat model ${rc.aiPrimaryModel} timed out; retrying with ${rc.aiFallbackModel}", e)
-                primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (latestEmitted.isNotBlank()) throw e
-                when {
-                    isAuthExpiredError(e) -> {
-                        val refreshed = authRefresher()
-                        if (!refreshed) {
-                            throw AuthExpiredException(mapAuthExpiredMessage(language), e)
-                        }
-                        withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
-                            aiClient.generateDirectStream(
-                                modelName = rc.aiPrimaryModel,
-                                thinkingLevel = ThinkingLevel.LOW,
-                                prompt = prompt
-                            ).collect { accumulated ->
-                                if (accumulated.isNotEmpty()) {
-                                    latestEmitted = accumulated
-                                    emit(accumulated)
-                                }
+            }
+            streamCompleted = latestEmitted.isNotBlank()
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            if (latestEmitted.isNotBlank()) throw e
+            Log.w(TAG, "Primary chat model ${rc.aiPrimaryModel} timed out; failing over to ${rc.aiFallbackModel}", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (latestEmitted.isNotBlank()) throw e
+            when {
+                isAuthExpiredError(e) -> {
+                    val refreshed = authRefresher()
+                    if (!refreshed) {
+                        throw AuthExpiredException(mapAuthExpiredMessage(language), e)
+                    }
+                    withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
+                        aiClient.generateDirectStream(
+                            modelName = rc.aiPrimaryModel,
+                            thinkingLevel = ThinkingLevel.LOW,
+                            prompt = prompt
+                        ).collect { accumulated ->
+                            if (accumulated.isNotEmpty()) {
+                                latestEmitted = accumulated
+                                emit(accumulated)
                             }
                         }
-                        streamCompleted = latestEmitted.isNotBlank()
                     }
-                    isAppCheckTokenError(e) -> {
-                        if (lastTokenStatus?.validJwt == false) {
-                            throw Exception(mapFriendlyErrorMessage(e, language) ?: e.localizedMessage, e)
-                        }
-                        lastTokenStatus = appCheckVerifier(appContext, true)
-                        if (lastTokenStatus?.validJwt == false) {
-                            throw Exception(mapFriendlyErrorMessage(e, language) ?: e.localizedMessage, e)
-                        }
-                        delay(450L)
-                        withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
-                            aiClient.generateDirectStream(
-                                modelName = rc.aiPrimaryModel,
-                                thinkingLevel = ThinkingLevel.LOW,
-                                prompt = prompt
-                            ).collect { accumulated ->
-                                if (accumulated.isNotEmpty()) {
-                                    latestEmitted = accumulated
-                                    emit(accumulated)
-                                }
-                            }
-                        }
-                        streamCompleted = latestEmitted.isNotBlank()
-                    }
-                    isNonTransientClientError(e) -> {
-                        throw Exception(mapFriendlyErrorMessage(e, language) ?: e.localizedMessage, e)
-                    }
-                    isTransientFailoverError(e) -> {
-                        currentCoroutineContext().ensureActive()
-                        Log.w(TAG, "Primary chat model busy; retrying with ${rc.aiFallbackModel}", e)
-                        primaryCooldownUntilMs = System.currentTimeMillis() + PRIMARY_COOLDOWN_MS
-                        delay(350L)
-                    }
-                    else -> throw Exception(mapFriendlyErrorMessage(e, language) ?: e.localizedMessage, e)
+                    streamCompleted = latestEmitted.isNotBlank()
                 }
+                isAppCheckTokenError(e) -> {
+                    val tokenStatus = appCheckVerifier(appContext, true)
+                    lastObservedTokenStatus = tokenStatus
+                    chatTokenStatus = tokenStatus
+                    if (!tokenStatus.validJwt) {
+                        throw Exception(resolveUserFacingErrorMessage(e, language, tokenStatus), e)
+                    }
+                    delayFn(450L)
+                    withTimeout(CHAT_PRIMARY_TIMEOUT_MS) {
+                        aiClient.generateDirectStream(
+                            modelName = rc.aiPrimaryModel,
+                            thinkingLevel = ThinkingLevel.LOW,
+                            prompt = prompt
+                        ).collect { accumulated ->
+                            if (accumulated.isNotEmpty()) {
+                                latestEmitted = accumulated
+                                emit(accumulated)
+                            }
+                        }
+                    }
+                    streamCompleted = latestEmitted.isNotBlank()
+                }
+                isNonTransientClientError(e) -> {
+                    throw Exception(resolveUserFacingErrorMessage(e, language, chatTokenStatus), e)
+                }
+                isTransientFailoverError(e) -> {
+                    currentCoroutineContext().ensureActive()
+                    Log.w(TAG, "Primary chat model failed (${e.javaClass.name}); failing over to ${rc.aiFallbackModel}", e)
+                    delayFn(350L)
+                }
+                else -> throw Exception(resolveUserFacingErrorMessage(e, language, chatTokenStatus), e)
             }
         }
 
@@ -1502,8 +1709,7 @@ class CropAiRepository internal constructor(
                 if (isAuthExpiredError(e)) {
                     throw AuthExpiredException(mapAuthExpiredMessage(language), e)
                 }
-                val friendly = mapFriendlyErrorMessage(e, language)
-                if (friendly != null) throw Exception(friendly, e) else throw e
+                throw Exception(resolveUserFacingErrorMessage(e, language, chatTokenStatus), e)
             }
         }
     }
@@ -1524,7 +1730,7 @@ class CropAiRepository internal constructor(
                 "clear, natural, concise English used by Bangladeshi farmers and gardeners"
             }
             val origCandidates = scan.parsedCandidateDiseases()
-            val origProducts = scan.parsedRecommendedProducts()
+            val origProducts = scan.parsedVerifiedRecommendedProducts()
             val payloadJson = JSONObject().apply {
                 put("cropDisplayName", scan.cropDisplayName)
                 put("cropVariety", scan.cropVariety.orEmpty())
@@ -1649,19 +1855,36 @@ class CropAiRepository internal constructor(
     }
 
     private fun scaleBitmapForAi(source: Bitmap, maxDim: Int): Bitmap {
-        val width = source.width
-        val height = source.height
-        if (width <= maxDim && height <= maxDim) return source
-        val ratio = minOf(maxDim.toFloat() / width, maxDim.toFloat() / height)
+        val softwareSource = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            source.config == Bitmap.Config.HARDWARE
+        ) {
+            source.copy(Bitmap.Config.ARGB_8888, false) ?: source
+        } else {
+            source
+        }
+        val width = softwareSource.width
+        val height = softwareSource.height
+        if (width <= maxDim && height <= maxDim) return softwareSource
+        val ratio = minOf(maxDim.toFloat() / width.coerceAtLeast(1), maxDim.toFloat() / height.coerceAtLeast(1))
         val targetW = (width * ratio).toInt().coerceAtLeast(1)
         val targetH = (height * ratio).toInt().coerceAtLeast(1)
-        return source.scale(targetW, targetH)
+        return try {
+            softwareSource.scale(targetW, targetH)
+        } catch (_: OutOfMemoryError) {
+            val halfW = (targetW / 2).coerceAtLeast(1)
+            val halfH = (targetH / 2).coerceAtLeast(1)
+            softwareSource.scale(halfW, halfH)
+        }
+    }
+
+    private fun encodeBitmapToJpegBytes(bitmap: Bitmap): ByteArray {
+        val baos = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+        return baos.toByteArray()
     }
 
     private fun encodeBitmapToBase64(bitmap: Bitmap): String {
-        val baos = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
-        return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        return Base64.encodeToString(encodeBitmapToJpegBytes(bitmap), Base64.NO_WRAP)
     }
 
     private fun JSONArray?.toStringList(limit: Int): List<String> {

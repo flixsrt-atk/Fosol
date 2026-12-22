@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -37,11 +36,13 @@ class WeatherAlertWorker(
         val language = LanguageRepository(applicationContext).languageFlow.firstOrNull()
             ?: AppLanguage.BANGLA
         return try {
+            // Background worker never downloads weather; it only evaluates cached forecasts <= 48h old.
             refreshAndAlertFarms(
                 context = applicationContext,
                 userId = uid,
                 language = language,
-                notifyUser = true
+                notifyUser = true,
+                weatherProvider = null
             )
             Result.success()
         } catch (ce: CancellationException) {
@@ -55,17 +56,17 @@ class WeatherAlertWorker(
     companion object {
         private const val TAG = "WeatherAlertWorker"
         private const val UNIQUE_WORK_NAME = "daily_farm_weather_risk_check"
+        const val MAX_CACHE_AGE_MS: Long = 48L * 60L * 60L * 1000L
 
         fun enqueueDaily(context: Context) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
+            // No network constraint: worker only evaluates the last cached forecast.
+            val constraints = Constraints.Builder().build()
             val request = PeriodicWorkRequestBuilder<WeatherAlertWorker>(24, TimeUnit.HOURS)
                 .setConstraints(constraints)
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
                 UNIQUE_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }
@@ -79,7 +80,8 @@ class WeatherAlertWorker(
             userId: String,
             language: AppLanguage,
             notifyUser: Boolean,
-            weatherProvider: WeatherProvider = OpenMeteoWeatherProvider()
+            weatherProvider: WeatherProvider? = null,
+            clockMs: () -> Long = { System.currentTimeMillis() }
         ) {
             val appCtx = context.applicationContext
             val db = HealthyCroppingDatabase.getInstance(appCtx)
@@ -89,22 +91,42 @@ class WeatherAlertWorker(
             val scans = db.scanCacheDao().getSnapshot(userId).map { it.toDomain() }
             val plans = db.treatmentPlanDao().getAllSnapshot(userId).map { it.toDomain() }
             val weatherCacheDao = db.farmWeatherCacheDao()
-            val locator = NearbyLocatorService(appCtx)
+            val locator = if (weatherProvider != null) NearbyLocatorService(appCtx) else null
             val notificationHelper = ScanNotificationHelper(appCtx)
-            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val nowMs = clockMs()
+            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+            val globalCachedJson = if (weatherProvider == null) {
+                LanguageRepository(appCtx).cachedWeatherJsonFlow.firstOrNull()
+            } else {
+                null
+            }
 
             farms.forEach { farm ->
-                val hint = farm.location.takeIf { it.isNotBlank() }
-                val coords = locator.resolveCoordinatesForWeather(hint, language)
-                val (coarseLat, coarseLon) = LocationPrivacy.coarsenLatLon(
-                    coords.latitude ?: WeatherRepository.DEFAULT_LAT,
-                    coords.longitude ?: WeatherRepository.DEFAULT_LON
-                )
-                val lat = coarseLat ?: WeatherRepository.DEFAULT_LAT
-                val lon = coarseLon ?: WeatherRepository.DEFAULT_LON
-                val label = farm.location.ifBlank { coords.locationLabel ?: farm.name }
+                val existingCache = weatherCacheDao.getByFarmId(farm.id)
+                val report = if (weatherProvider != null && locator != null) {
+                    val hint = farm.location.takeIf { it.isNotBlank() }
+                    val coords = locator.resolveCoordinatesForWeather(hint, language)
+                    val (coarseLat, coarseLon) = LocationPrivacy.coarsenLatLon(
+                        coords.latitude ?: WeatherRepository.DEFAULT_LAT,
+                        coords.longitude ?: WeatherRepository.DEFAULT_LON
+                    )
+                    val lat = coarseLat ?: WeatherRepository.DEFAULT_LAT
+                    val lon = coarseLon ?: WeatherRepository.DEFAULT_LON
+                    val label = farm.location.ifBlank { coords.locationLabel ?: farm.name }
+                    weatherProvider.fetchForecast(lat, lon, label).getOrNull() ?: return@forEach
+                } else {
+                    val cachedRaw = existingCache?.reportJson?.takeIf { it.isNotBlank() }
+                        ?: globalCachedJson?.takeIf { it.isNotBlank() }
+                        ?: return@forEach
+                    val decoded = WeatherRepository.decodeReportJson(cachedRaw, asCache = true)
+                        ?: return@forEach
+                    val ageMs = nowMs - decoded.fetchedAtEpochMs
+                    if (decoded.fetchedAtEpochMs <= 0L || ageMs > MAX_CACHE_AGE_MS) {
+                        return@forEach
+                    }
+                    decoded
+                }
 
-                val fetched = weatherProvider.fetchForecast(lat, lon, label).getOrNull() ?: return@forEach
                 val farmScans = scans.filter { it.farmId == farm.id }
                 val recentSevere = farmScans.count { it.statusEnum() == HealthStatus.SEVERE }
                 val openPlans = plans.count {
@@ -112,7 +134,7 @@ class WeatherAlertWorker(
                 }
                 val assessment = WeatherRiskScorer.scoreFarmRiskDetailed(
                     context = appCtx,
-                    report = fetched,
+                    report = report,
                     farm = farm,
                     recentSevereCount = recentSevere,
                     openPlansCount = openPlans,
@@ -122,12 +144,11 @@ class WeatherAlertWorker(
                 )
                 val riskLevel = assessment.riskLevel
                 val spraySuitable = assessment.spraySuitable
-                val scoredReport = fetched.copy(
+                val scoredReport = report.copy(
                     riskLevel = riskLevel,
                     spraySuitable = spraySuitable
                 )
 
-                val existingCache = weatherCacheDao.getByFarmId(farm.id)
                 val shouldNotify = notifyUser &&
                     !farm.weatherAlertsMuted &&
                     (riskLevel == WeatherRiskLevel.MODERATE || riskLevel == WeatherRiskLevel.HIGH) &&

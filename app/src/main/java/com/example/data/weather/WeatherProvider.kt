@@ -1,6 +1,7 @@
 package com.example.data.weather
 
-const val OPEN_METEO_ATTRIBUTION = "Weather data by Open-Meteo.com"
+const val MET_NORWAY_ATTRIBUTION = "Weather data from MET Norway"
+const val MET_NORWAY_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
 
 interface WeatherProvider {
     val attributionText: String
@@ -11,10 +12,10 @@ interface WeatherProvider {
     ): Result<WeatherReport>
 }
 
-class OpenMeteoWeatherProvider(
+class MetNorwayWeatherProvider(
     private val repository: WeatherRepository = WeatherRepository()
 ) : WeatherProvider {
-    override val attributionText: String = OPEN_METEO_ATTRIBUTION
+    override val attributionText: String = MET_NORWAY_ATTRIBUTION
 
     override suspend fun fetchForecast(
         latitude: Double,

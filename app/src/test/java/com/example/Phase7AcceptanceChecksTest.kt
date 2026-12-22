@@ -148,8 +148,8 @@ class Phase7AcceptanceChecksTest {
         assertNotEquals(ImageIssue.NONE, nonPlantResult.imageIssue)
         assertTrue(nonPlantResult.recommendedProducts.isEmpty())
 
-        // Allowlist strictly drops unknown products even on a sharp leaf frame
-        val validAllowed = ApprovedProductCatalog.validateAndResolveProducts(
+        // Bundled entries with verificationRequired=true / "dae_todo" must never surface
+        val unverifiedSuppressed = ApprovedProductCatalog.validateAndResolveProducts(
             context = context,
             cropType = CropType.RICE,
             diseaseName = "Rice Blast",
@@ -162,15 +162,44 @@ class Phase7AcceptanceChecksTest {
             imageIssue = ImageIssue.NONE,
             language = AppLanguage.ENGLISH
         )
-        assertEquals(listOf("dae_todo_rice_fungal"), validAllowed.map { it.id })
+        assertTrue(unverifiedSuppressed.isEmpty())
 
-        // Any non-NONE imageIssue suppresses all product suggestions
-        val suppressedOnBlur = ApprovedProductCatalog.validateAndResolveProducts(
-            context = context,
+        // Allowlist strictly drops unknown products when a verified entry is present
+        val verifiedSampleEntry = com.example.data.offline.ApprovedProductEntry(
+            id = "verified_rice_blast_guide",
+            cropTypes = listOf(CropType.RICE),
+            diseaseKeywords = listOf("blast"),
+            productTitleBn = "ধানের ব্লাস্ট অনুমোদিত গাইড",
+            productTitleEn = "Rice Blast Verified Guide",
+            activeIngredient = "Tricyclazole 75% WP",
+            doseGuide = "0.6 g/L",
+            waitingPeriod = "14 days",
+            category = "fungicide",
+            verificationRequired = false,
+            preHarvestDays = 14
+        )
+        val validAllowed = ApprovedProductCatalog.validateAndResolveProductsFromEntries(
+            entries = listOf(verifiedSampleEntry),
             cropType = CropType.RICE,
             diseaseName = "Rice Blast",
             scientificName = "Magnaporthe oryzae",
-            aiRecommendedProducts = listOf(AiProductRecommendationInput(id = "dae_todo_rice_fungal")),
+            aiRecommendedProducts = listOf(
+                AiProductRecommendationInput(id = "unapproved_brand_x"),
+                AiProductRecommendationInput(id = verifiedSampleEntry.id)
+            ),
+            healthStatus = HealthStatus.MILD,
+            imageIssue = ImageIssue.NONE,
+            language = AppLanguage.ENGLISH
+        )
+        assertEquals(listOf(verifiedSampleEntry.id), validAllowed.map { it.id })
+
+        // Any non-NONE imageIssue suppresses all product suggestions
+        val suppressedOnBlur = ApprovedProductCatalog.validateAndResolveProductsFromEntries(
+            entries = listOf(verifiedSampleEntry),
+            cropType = CropType.RICE,
+            diseaseName = "Rice Blast",
+            scientificName = "Magnaporthe oryzae",
+            aiRecommendedProducts = listOf(AiProductRecommendationInput(id = verifiedSampleEntry.id)),
             healthStatus = HealthStatus.MILD,
             imageIssue = ImageIssue.TOO_BLURRY,
             language = AppLanguage.ENGLISH

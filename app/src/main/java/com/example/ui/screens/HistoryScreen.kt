@@ -76,7 +76,6 @@ import com.example.ui.components.SkeletonScanList
 import com.example.ui.components.VoiceOutlinedTextField
 import com.example.ui.components.localizeDigits
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.appFilterChipBorder
 import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appPrimaryButtonColors
@@ -254,9 +253,7 @@ fun HistoryScreen(
                                             String.format(strings.historyCountFmt, filteredScans.size),
                                             language
                                         ),
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontFamily = PlusJakartaFontFamily
-                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.testTag("history_count_pill")
                                     )

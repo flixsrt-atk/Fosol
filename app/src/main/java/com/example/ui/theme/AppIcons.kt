@@ -1,1092 +1,254 @@
 package com.example.ui.theme
 
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
+import com.example.R
 
 /**
- * Cohesive Lucide-inspired 24dp linear vector icon pack (uniform 1.9dp stroke, rounded caps/joins)
- * replacing legacy Material Rounded icons with a sharp, modern agronomic aesthetic.
+ * Official Google Material Symbols Rounded (24dp, 960x960 viewport) icon set.
+ * Each icon is bundled as an Android vector drawable in app/src/main/res/drawable/ic_*.xml
+ * and exposed here as both a @DrawableRes ID and an ImageVector for direct Compose tinting
+ * from MaterialTheme.colorScheme (including non-Composable callers like navigation tabs).
  */
 object AppIcons {
 
-    private inline fun linearIcon(
-        name: String,
-        strokeWidth: Float = 1.9f,
-        crossinline block: ImageVector.Builder.(SolidColor) -> Unit
-    ): ImageVector {
-        val stroke = SolidColor(Color.Black)
-        return ImageVector.Builder(
+    private fun symbolIcon(name: String, pathData: String): ImageVector =
+        ImageVector.Builder(
             name = name,
             defaultWidth = 24.dp,
             defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f
+            viewportWidth = 960f,
+            viewportHeight = 960f
         ).apply {
-            block(stroke)
+            addPath(
+                pathData = PathParser().parsePathString(pathData).toNodes(),
+                pathFillType = PathFillType.NonZero,
+                fill = SolidColor(Color.Black)
+            )
         }.build()
-    }
-
-    private fun ImageVector.Builder.strokePath(
-        stroke: SolidColor,
-        strokeWidth: Float = 1.9f,
-        fillAlpha: Float = 0f,
-        pathBuilder: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit
-    ) {
-        path(
-            fill = if (fillAlpha > 0f) stroke else null,
-            fillAlpha = fillAlpha,
-            stroke = stroke,
-            strokeLineWidth = strokeWidth,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-            pathFillType = PathFillType.NonZero,
-            pathBuilder = pathBuilder
-        )
-    }
-
-    val Home: ImageVector by lazy { homeIcon(filled = false) }
-    val HomeFilled: ImageVector by lazy { homeIcon(filled = true) }
-
-    private fun homeIcon(filled: Boolean) = linearIcon("Home_$filled") { s ->
-        strokePath(s, strokeWidth = if (filled) 2.2f else 1.85f, fillAlpha = if (filled) 0.16f else 0f) {
-            moveTo(3f, 10.5f)
-            lineTo(12f, 3f)
-            lineTo(21f, 10.5f)
-            verticalLineTo(20f)
-            arcTo(1.5f, 1.5f, 0f, false, true, 19.5f, 21.5f)
-            horizontalLineTo(4.5f)
-            arcTo(1.5f, 1.5f, 0f, false, true, 3f, 20f)
-            close()
-        }
-        strokePath(s, strokeWidth = if (filled) 2.2f else 1.85f) {
-            moveTo(9f, 21.5f)
-            verticalLineTo(13.5f)
-            horizontalLineTo(15f)
-            verticalLineTo(21.5f)
-        }
-    }
-
-    val Camera: ImageVector by lazy { cameraIcon(filled = false) }
-    val CameraFilled: ImageVector by lazy { cameraIcon(filled = true) }
-
-    private fun cameraIcon(filled: Boolean) = linearIcon("Camera_$filled") { s ->
-        strokePath(s, strokeWidth = if (filled) 2.15f else 1.85f, fillAlpha = if (filled) 0.14f else 0f) {
-            moveTo(14.5f, 4f)
-            horizontalLineTo(9.5f)
-            lineTo(7.5f, 6.5f)
-            horizontalLineTo(4f)
-            arcTo(2f, 2f, 0f, false, false, 2f, 8.5f)
-            verticalLineTo(18.5f)
-            arcTo(2f, 2f, 0f, false, false, 4f, 20.5f)
-            horizontalLineTo(20f)
-            arcTo(2f, 2f, 0f, false, false, 22f, 18.5f)
-            verticalLineTo(8.5f)
-            arcTo(2f, 2f, 0f, false, false, 20f, 6.5f)
-            horizontalLineTo(16.5f)
-            close()
-        }
-        strokePath(s, strokeWidth = if (filled) 2.15f else 1.85f) {
-            moveTo(12f, 10f)
-            arcTo(3.5f, 3.5f, 0f, true, false, 12f, 17f)
-            arcTo(3.5f, 3.5f, 0f, true, false, 12f, 10f)
-        }
-    }
-
-    val History: ImageVector by lazy { historyIcon(filled = false) }
-    val HistoryFilled: ImageVector by lazy { historyIcon(filled = true) }
-
-    private fun historyIcon(filled: Boolean) = linearIcon("History_$filled") { s ->
-        strokePath(s, strokeWidth = if (filled) 2.15f else 1.85f) {
-            moveTo(3f, 12f)
-            arcTo(9f, 9f, 0f, true, false, 6f, 5.3f)
-            lineTo(3f, 8f)
-        }
-        strokePath(s, strokeWidth = if (filled) 2.15f else 1.85f) {
-            moveTo(3f, 3.5f)
-            verticalLineTo(8f)
-            horizontalLineTo(7.5f)
-        }
-        strokePath(s, strokeWidth = if (filled) 2.15f else 1.85f) {
-            moveTo(12f, 7.5f)
-            verticalLineTo(12f)
-            lineTo(15f, 14f)
-        }
-    }
-
-    val Farms: ImageVector by lazy { farmsIcon(filled = false) }
-    val FarmsFilled: ImageVector by lazy { farmsIcon(filled = true) }
-
-    private fun farmsIcon(filled: Boolean) = linearIcon("Farms_$filled") { s ->
-        strokePath(s, strokeWidth = if (filled) 2.15f else 1.85f, fillAlpha = if (filled) 0.14f else 0f) {
-            moveTo(3f, 19f)
-            lineTo(8.5f, 9.5f)
-            lineTo(13f, 16f)
-            lineTo(16.5f, 11.5f)
-            lineTo(21f, 19f)
-            close()
-        }
-        strokePath(s, strokeWidth = if (filled) 2.15f else 1.85f) {
-            moveTo(17.5f, 5.5f)
-            arcTo(1.8f, 1.8f, 0f, true, false, 17.5f, 9.1f)
-            arcTo(1.8f, 1.8f, 0f, true, false, 17.5f, 5.5f)
-        }
-    }
-
-    val Sprout: ImageVector by lazy {
-        linearIcon("Sprout") { s ->
-            strokePath(s) {
-                moveTo(12f, 21f)
-                verticalLineTo(10f)
-            }
-            strokePath(s) {
-                moveTo(12f, 13f)
-                curveTo(12f, 8.5f, 15.8f, 5f, 20f, 5f)
-                curveTo(20f, 9.5f, 16.5f, 13f, 12f, 13f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(12f, 15.5f)
-                curveTo(12f, 11.5f, 8.5f, 8.5f, 4.5f, 8.5f)
-                curveTo(4.5f, 12.5f, 8f, 15.5f, 12f, 15.5f)
-                close()
-            }
-        }
-    }
-
-    val Leaf: ImageVector by lazy {
-        linearIcon("Leaf") { s ->
-            strokePath(s) {
-                moveTo(11f, 20f)
-                arcTo(7f, 7f, 0f, false, true, 9.8f, 6.1f)
-                curveTo(15.5f, 5f, 17f, 4.48f, 19f, 2f)
-                curveTo(20f, 4f, 21f, 6.18f, 21f, 10f)
-                arcTo(9f, 9f, 0f, false, true, 11f, 20f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(2f, 21f)
-                curveTo(5f, 18f, 8f, 14f, 14f, 11f)
-            }
-        }
-    }
-
-    val Sparkles: ImageVector by lazy {
-        linearIcon("Sparkles") { s ->
-            strokePath(s) {
-                moveTo(12f, 3f)
-                lineTo(13.9f, 8.1f)
-                lineTo(19f, 10f)
-                lineTo(13.9f, 11.9f)
-                lineTo(12f, 17f)
-                lineTo(10.1f, 11.9f)
-                lineTo(5f, 10f)
-                lineTo(10.1f, 8.1f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(19f, 16f)
-                verticalLineTo(20f)
-                moveTo(17f, 18f)
-                horizontalLineTo(21f)
-            }
-            strokePath(s) {
-                moveTo(5f, 3f)
-                verticalLineTo(6f)
-                moveTo(3.5f, 4.5f)
-                horizontalLineTo(6.5f)
-            }
-        }
-    }
-
-    val FocusScan: ImageVector by lazy {
-        linearIcon("FocusScan") { s ->
-            strokePath(s) {
-                moveTo(3f, 7f)
-                verticalLineTo(5f)
-                arcTo(2f, 2f, 0f, false, true, 5f, 3f)
-                horizontalLineTo(7f)
-                moveTo(17f, 3f)
-                horizontalLineTo(19f)
-                arcTo(2f, 2f, 0f, false, true, 21f, 5f)
-                verticalLineTo(7f)
-                moveTo(21f, 17f)
-                verticalLineTo(19f)
-                arcTo(2f, 2f, 0f, false, true, 19f, 21f)
-                horizontalLineTo(17f)
-                moveTo(7f, 21f)
-                horizontalLineTo(5f)
-                arcTo(2f, 2f, 0f, false, true, 3f, 19f)
-                verticalLineTo(17f)
-            }
-            strokePath(s) {
-                moveTo(12f, 9f)
-                arcTo(3f, 3f, 0f, true, false, 12f, 15f)
-                arcTo(3f, 3f, 0f, true, false, 12f, 9f)
-            }
-        }
-    }
-
-    val Wheat: ImageVector by lazy {
-        linearIcon("Wheat") { s ->
-            strokePath(s) {
-                moveTo(2f, 22f)
-                lineTo(16f, 8f)
-            }
-            strokePath(s) {
-                moveTo(11f, 13f)
-                lineTo(11f, 7.5f)
-                moveTo(11f, 13f)
-                lineTo(16.5f, 13f)
-                moveTo(14.5f, 9.5f)
-                lineTo(14.5f, 4.5f)
-                moveTo(14.5f, 9.5f)
-                lineTo(19.5f, 9.5f)
-                moveTo(7.5f, 16.5f)
-                lineTo(7.5f, 11f)
-                moveTo(7.5f, 16.5f)
-                lineTo(13f, 16.5f)
-                moveTo(18f, 6f)
-                lineTo(20.5f, 3.5f)
-            }
-        }
-    }
-
-    val Flower: ImageVector by lazy {
-        linearIcon("Flower") { s ->
-            strokePath(s) {
-                moveTo(12f, 9.5f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 12f, 14.5f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 12f, 9.5f)
-            }
-            strokePath(s) {
-                moveTo(12f, 4.5f)
-                arcTo(2.5f, 2.5f, 0f, true, true, 14.5f, 7f)
-                moveTo(17f, 7f)
-                arcTo(2.5f, 2.5f, 0f, true, true, 17f, 12f)
-                moveTo(17f, 14.5f)
-                arcTo(2.5f, 2.5f, 0f, true, true, 12f, 17f)
-                moveTo(9.5f, 17f)
-                arcTo(2.5f, 2.5f, 0f, true, true, 7f, 12f)
-                moveTo(7f, 9.5f)
-                arcTo(2.5f, 2.5f, 0f, true, true, 12f, 4.5f)
-            }
-        }
-    }
-
-    val Chili: ImageVector by lazy {
-        linearIcon("Chili") { s ->
-            strokePath(s) {
-                moveTo(16f, 4f)
-                curveTo(17f, 2.5f, 19f, 2.5f, 20f, 3.5f)
-            }
-            strokePath(s) {
-                moveTo(17f, 5.5f)
-                curveTo(13.5f, 5.5f, 11f, 7.5f, 9.5f, 11f)
-                curveTo(8f, 14.5f, 6f, 17f, 3.5f, 19.5f)
-                curveTo(7f, 20.5f, 11.5f, 19f, 15f, 15.5f)
-                curveTo(18f, 12.5f, 19.5f, 8.5f, 17f, 5.5f)
-                close()
-            }
-        }
-    }
-
-    val Tree: ImageVector by lazy {
-        linearIcon("Tree") { s ->
-            strokePath(s) {
-                moveTo(12f, 22f)
-                verticalLineTo(13f)
-                moveTo(12f, 3f)
-                lineTo(5f, 13f)
-                horizontalLineTo(19f)
-                close()
-                moveTo(12f, 8.5f)
-                lineTo(6.5f, 16.5f)
-                horizontalLineTo(17.5f)
-                close()
-            }
-        }
-    }
-
-    val CitrusFruit: ImageVector by lazy {
-        linearIcon("CitrusFruit") { s ->
-            strokePath(s) {
-                moveTo(12f, 6f)
-                curveTo(7.5f, 6f, 5f, 9.5f, 5f, 13.5f)
-                curveTo(5f, 17.5f, 8f, 21f, 12f, 21f)
-                curveTo(16f, 21f, 19f, 17.5f, 19f, 13.5f)
-                curveTo(19f, 9.5f, 16.5f, 6f, 12f, 6f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(12f, 6f)
-                curveTo(12f, 4f, 14f, 2.5f, 16f, 3f)
-            }
-        }
-    }
-
-    val Grid: ImageVector by lazy {
-        linearIcon("Grid") { s ->
-            strokePath(s) {
-                moveTo(4f, 4f); horizontalLineTo(10f); verticalLineTo(10f); horizontalLineTo(4f); close()
-                moveTo(14f, 4f); horizontalLineTo(20f); verticalLineTo(10f); horizontalLineTo(14f); close()
-                moveTo(4f, 14f); horizontalLineTo(10f); verticalLineTo(20f); horizontalLineTo(4f); close()
-                moveTo(14f, 14f); horizontalLineTo(20f); verticalLineTo(20f); horizontalLineTo(14f); close()
-            }
-        }
-    }
-
-    val CloudCheck: ImageVector by lazy {
-        linearIcon("CloudCheck") { s ->
-            strokePath(s) {
-                moveTo(17.5f, 19f)
-                horizontalLineTo(6.5f)
-                arcTo(4.5f, 4.5f, 0f, false, true, 5.7f, 10.1f)
-                arcTo(6f, 6f, 0f, false, true, 17.2f, 9.2f)
-                arcTo(4f, 4f, 0f, false, true, 17.5f, 19f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(9.5f, 14.2f)
-                lineTo(11.3f, 16f)
-                lineTo(14.8f, 12.2f)
-            }
-        }
-    }
-
-    val CloudOff: ImageVector by lazy {
-        linearIcon("CloudOff") { s ->
-            strokePath(s) {
-                moveTo(22.6f, 16.9f)
-                arcTo(4f, 4f, 0f, false, false, 18f, 10f)
-                horizontalLineTo(16.7f)
-                arcTo(6f, 6f, 0f, false, false, 9.5f, 5.7f)
-                moveTo(5.6f, 10.1f)
-                arcTo(4.5f, 4.5f, 0f, false, false, 6.5f, 19f)
-                horizontalLineTo(16.5f)
-            }
-            strokePath(s) {
-                moveTo(3f, 3f)
-                lineTo(21f, 21f)
-            }
-        }
-    }
-
-    val CloudQueue: ImageVector by lazy {
-        linearIcon("CloudQueue") { s ->
-            strokePath(s) {
-                moveTo(17.5f, 18.5f)
-                horizontalLineTo(6.5f)
-                arcTo(4.5f, 4.5f, 0f, false, true, 5.7f, 9.6f)
-                arcTo(6f, 6f, 0f, false, true, 17.2f, 8.7f)
-                arcTo(4f, 4f, 0f, false, true, 17.5f, 18.5f)
-                close()
-            }
-        }
-    }
-
-    val Refresh: ImageVector by lazy {
-        linearIcon("Refresh") { s ->
-            strokePath(s) {
-                moveTo(21f, 12f)
-                arcTo(9f, 9f, 0f, false, false, 6f, 5.3f)
-                lineTo(3f, 8f)
-                moveTo(3f, 12f)
-                arcTo(9f, 9f, 0f, false, false, 18f, 18.7f)
-                lineTo(21f, 16f)
-            }
-            strokePath(s) {
-                moveTo(3f, 3.5f); verticalLineTo(8f); horizontalLineTo(7.5f)
-                moveTo(21f, 20.5f); verticalLineTo(16f); horizontalLineTo(16.5f)
-            }
-        }
-    }
-
-    val CheckCircle: ImageVector by lazy {
-        linearIcon("CheckCircle") { s ->
-            strokePath(s) {
-                moveTo(12f, 2.5f)
-                arcTo(9.5f, 9.5f, 0f, true, false, 12f, 21.5f)
-                arcTo(9.5f, 9.5f, 0f, true, false, 12f, 2.5f)
-            }
-            strokePath(s) {
-                moveTo(8.5f, 12.5f)
-                lineTo(11f, 15f)
-                lineTo(15.8f, 9.8f)
-            }
-        }
-    }
-
-    val AlertTriangle: ImageVector by lazy {
-        linearIcon("AlertTriangle") { s ->
-            strokePath(s) {
-                moveTo(10.3f, 3.8f)
-                lineTo(2.4f, 17.5f)
-                arcTo(1.8f, 1.8f, 0f, false, false, 4f, 20.2f)
-                horizontalLineTo(20f)
-                arcTo(1.8f, 1.8f, 0f, false, false, 21.6f, 17.5f)
-                lineTo(13.7f, 3.8f)
-                arcTo(1.9f, 1.9f, 0f, false, false, 10.3f, 3.8f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(12f, 9.5f); verticalLineTo(13.5f)
-                moveTo(12f, 17f); verticalLineTo(17.1f)
-            }
-        }
-    }
-
-    val AlertCircle: ImageVector by lazy {
-        linearIcon("AlertCircle") { s ->
-            strokePath(s) {
-                moveTo(12f, 2.5f)
-                arcTo(9.5f, 9.5f, 0f, true, false, 12f, 21.5f)
-                arcTo(9.5f, 9.5f, 0f, true, false, 12f, 2.5f)
-            }
-            strokePath(s) {
-                moveTo(12f, 8f); verticalLineTo(13f)
-                moveTo(12f, 16.5f); verticalLineTo(16.6f)
-            }
-        }
-    }
-
-    val Info: ImageVector by lazy {
-        linearIcon("Info") { s ->
-            strokePath(s) {
-                moveTo(12f, 2.5f)
-                arcTo(9.5f, 9.5f, 0f, true, false, 12f, 21.5f)
-                arcTo(9.5f, 9.5f, 0f, true, false, 12f, 2.5f)
-            }
-            strokePath(s) {
-                moveTo(12f, 16f); verticalLineTo(11.5f)
-                moveTo(12f, 8f); verticalLineTo(8.1f)
-            }
-        }
-    }
-
-    val MapPin: ImageVector by lazy {
-        linearIcon("MapPin") { s ->
-            strokePath(s) {
-                moveTo(20f, 10f)
-                curveTo(20f, 15.5f, 12f, 21.5f, 12f, 21.5f)
-                curveTo(12f, 21.5f, 4f, 15.5f, 4f, 10f)
-                arcTo(8f, 8f, 0f, true, true, 20f, 10f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(12f, 7.5f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 12f, 12.5f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 12f, 7.5f)
-            }
-        }
-    }
-
-    val Map: ImageVector by lazy {
-        linearIcon("Map") { s ->
-            strokePath(s) {
-                moveTo(3f, 6f)
-                lineTo(9f, 3.5f)
-                lineTo(15f, 6f)
-                lineTo(21f, 3.5f)
-                verticalLineTo(18f)
-                lineTo(15f, 20.5f)
-                lineTo(9f, 18f)
-                lineTo(3f, 20.5f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(9f, 3.5f); verticalLineTo(18f)
-                moveTo(15f, 6f); verticalLineTo(20.5f)
-            }
-        }
-    }
-
-    val Store: ImageVector by lazy {
-        linearIcon("Store") { s ->
-            strokePath(s) {
-                moveTo(3f, 9f)
-                lineTo(4.5f, 4f)
-                horizontalLineTo(19.5f)
-                lineTo(21f, 9f)
-            }
-            strokePath(s) {
-                moveTo(3f, 9f)
-                arcTo(3f, 3f, 0f, false, false, 9f, 9f)
-                arcTo(3f, 3f, 0f, false, false, 15f, 9f)
-                arcTo(3f, 3f, 0f, false, false, 21f, 9f)
-            }
-            strokePath(s) {
-                moveTo(4.5f, 11.8f); verticalLineTo(20f); horizontalLineTo(19.5f); verticalLineTo(11.8f)
-            }
-        }
-    }
-
-    val AgroOffice: ImageVector by lazy {
-        linearIcon("AgroOffice") { s ->
-            strokePath(s) {
-                moveTo(4f, 20f); verticalLineTo(7f); lineTo(12f, 3.5f); lineTo(20f, 7f); verticalLineTo(20f)
-                moveTo(2.5f, 20f); horizontalLineTo(21.5f)
-                moveTo(9f, 20f); verticalLineTo(14.5f); horizontalLineTo(15f); verticalLineTo(20f)
-                moveTo(9f, 10f); horizontalLineTo(10.5f)
-                moveTo(13.5f, 10f); horizontalLineTo(15f)
-            }
-        }
-    }
-
-    val Bell: ImageVector by lazy {
-        linearIcon("Bell") { s ->
-            strokePath(s) {
-                moveTo(18f, 9f)
-                arcTo(6f, 6f, 0f, false, false, 6f, 9f)
-                curveTo(6f, 14.5f, 3.5f, 16.5f, 3.5f, 16.5f)
-                horizontalLineTo(20.5f)
-                curveTo(20.5f, 16.5f, 18f, 14.5f, 18f, 9f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(10.3f, 20f)
-                arcTo(2f, 2f, 0f, false, false, 13.7f, 20f)
-            }
-        }
-    }
-
-    val Calendar: ImageVector by lazy {
-        linearIcon("Calendar") { s ->
-            strokePath(s) {
-                moveTo(4f, 5.5f)
-                horizontalLineTo(20f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 21.5f, 7f)
-                verticalLineTo(19.5f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 20f, 21f)
-                horizontalLineTo(4f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 2.5f, 19.5f)
-                verticalLineTo(7f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 4f, 5.5f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(8f, 3f); verticalLineTo(6.5f)
-                moveTo(16f, 3f); verticalLineTo(6.5f)
-                moveTo(2.5f, 10f); horizontalLineTo(21.5f)
-            }
-        }
-    }
-
-    val Clock: ImageVector by lazy {
-        linearIcon("Clock") { s ->
-            strokePath(s) {
-                moveTo(12f, 2.5f)
-                arcTo(9.5f, 9.5f, 0f, true, false, 12f, 21.5f)
-                arcTo(9.5f, 9.5f, 0f, true, false, 12f, 2.5f)
-            }
-            strokePath(s) {
-                moveTo(12f, 7f); verticalLineTo(12f); lineTo(15.5f, 14f)
-            }
-        }
-    }
-
-    val Repeat: ImageVector by lazy {
-        linearIcon("Repeat") { s ->
-            strokePath(s) {
-                moveTo(17f, 2.5f); lineTo(20.5f, 6f); lineTo(17f, 9.5f)
-                moveTo(3.5f, 11f); verticalLineTo(9.5f); arcTo(3.5f, 3.5f, 0f, false, true, 7f, 6f); horizontalLineTo(20.5f)
-                moveTo(7f, 21.5f); lineTo(3.5f, 18f); lineTo(7f, 14.5f)
-                moveTo(20.5f, 13f); verticalLineTo(14.5f); arcTo(3.5f, 3.5f, 0f, false, true, 17f, 18f); horizontalLineTo(3.5f)
-            }
-        }
-    }
-
-    val Snooze: ImageVector by lazy {
-        linearIcon("Snooze") { s ->
-            strokePath(s) {
-                moveTo(12f, 3f)
-                arcTo(9f, 9f, 0f, true, false, 12f, 21f)
-                arcTo(9f, 9f, 0f, true, false, 12f, 3f)
-            }
-            strokePath(s) {
-                moveTo(9f, 9.5f); horizontalLineTo(15f); lineTo(9f, 14.5f); horizontalLineTo(15f)
-            }
-        }
-    }
-
-    val Gallery: ImageVector by lazy {
-        linearIcon("Gallery") { s ->
-            strokePath(s) {
-                moveTo(4f, 4f); horizontalLineTo(20f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 21.5f, 5.5f)
-                verticalLineTo(18.5f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 20f, 20f)
-                horizontalLineTo(4f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 2.5f, 18.5f)
-                verticalLineTo(5.5f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 4f, 4f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(8.5f, 8.5f)
-                arcTo(1.5f, 1.5f, 0f, true, false, 8.5f, 11.5f)
-                arcTo(1.5f, 1.5f, 0f, true, false, 8.5f, 8.5f)
-            }
-            strokePath(s) {
-                moveTo(21f, 15.5f); lineTo(16f, 10.5f); lineTo(5f, 20f)
-            }
-        }
-    }
-
-    val Compare: ImageVector by lazy {
-        linearIcon("Compare") { s ->
-            strokePath(s) {
-                moveTo(12f, 3f); verticalLineTo(21f)
-                moveTo(9f, 6f); horizontalLineTo(5f); arcTo(2f, 2f, 0f, false, false, 3f, 8f); verticalLineTo(16f); arcTo(2f, 2f, 0f, false, false, 5f, 18f); horizontalLineTo(9f)
-                moveTo(15f, 6f); horizontalLineTo(19f); arcTo(2f, 2f, 0f, false, true, 21f, 8f); verticalLineTo(16f); arcTo(2f, 2f, 0f, false, true, 19f, 18f); horizontalLineTo(15f)
-            }
-        }
-    }
-
-    val Plus: ImageVector by lazy {
-        linearIcon("Plus") { s ->
-            strokePath(s) {
-                moveTo(12f, 5f); verticalLineTo(19f)
-                moveTo(5f, 12f); horizontalLineTo(19f)
-            }
-        }
-    }
-
-    val Close: ImageVector by lazy {
-        linearIcon("Close") { s ->
-            strokePath(s) {
-                moveTo(6f, 6f); lineTo(18f, 18f)
-                moveTo(18f, 6f); lineTo(6f, 18f)
-            }
-        }
-    }
-
-    val Trash: ImageVector by lazy {
-        linearIcon("Trash") { s ->
-            strokePath(s) {
-                moveTo(3.5f, 6f); horizontalLineTo(20.5f)
-                moveTo(8.5f, 6f); verticalLineTo(4f); horizontalLineTo(15.5f); verticalLineTo(6f)
-                moveTo(18.5f, 6f); verticalLineTo(19.5f); arcTo(1.5f, 1.5f, 0f, false, true, 17f, 21f); horizontalLineTo(7f); arcTo(1.5f, 1.5f, 0f, false, true, 5.5f, 19.5f); verticalLineTo(6f)
-                moveTo(10f, 11f); verticalLineTo(16.5f)
-                moveTo(14f, 11f); verticalLineTo(16.5f)
-            }
-        }
-    }
-
-    val Edit: ImageVector by lazy {
-        linearIcon("Edit") { s ->
-            strokePath(s) {
-                moveTo(12f, 20f); horizontalLineTo(21f)
-                moveTo(16.5f, 3.5f); arcTo(2.12f, 2.12f, 0f, false, true, 19.5f, 6.5f); lineTo(7.5f, 18.5f); lineTo(3f, 20f); lineTo(4.5f, 15.5f); close()
-            }
-        }
-    }
-
-    val Search: ImageVector by lazy {
-        linearIcon("Search") { s ->
-            strokePath(s) {
-                moveTo(10.5f, 3.5f)
-                arcTo(7f, 7f, 0f, true, false, 10.5f, 17.5f)
-                arcTo(7f, 7f, 0f, true, false, 10.5f, 3.5f)
-            }
-            strokePath(s) {
-                moveTo(15.8f, 15.8f); lineTo(20.5f, 20.5f)
-            }
-        }
-    }
-
-    val Mic: ImageVector by lazy {
-        linearIcon("Mic") { s ->
-            strokePath(s) {
-                moveTo(12f, 2.5f)
-                arcTo(3f, 3f, 0f, false, false, 9f, 5.5f)
-                verticalLineTo(11f)
-                arcTo(3f, 3f, 0f, false, false, 15f, 11f)
-                verticalLineTo(5.5f)
-                arcTo(3f, 3f, 0f, false, false, 12f, 2.5f)
-                close()
-            }
-            strokePath(s) {
-                moveTo(19f, 10.5f); verticalLineTo(11.5f)
-                arcTo(7f, 7f, 0f, false, true, 5f, 11.5f); verticalLineTo(10.5f)
-                moveTo(12f, 18.5f); verticalLineTo(21.5f)
-                moveTo(8.5f, 21.5f); horizontalLineTo(15.5f)
-            }
-        }
-    }
-
-    val BookOpen: ImageVector by lazy {
-        linearIcon("BookOpen") { s ->
-            strokePath(s) {
-                moveTo(2.5f, 5f); horizontalLineTo(9f); arcTo(3f, 3f, 0f, false, true, 12f, 8f); verticalLineTo(20f); arcTo(2.5f, 2.5f, 0f, false, false, 9.5f, 17.5f); horizontalLineTo(2.5f); close()
-                moveTo(21.5f, 5f); horizontalLineTo(15f); arcTo(3f, 3f, 0f, false, false, 12f, 8f); verticalLineTo(20f); arcTo(2.5f, 2.5f, 0f, false, true, 14.5f, 17.5f); horizontalLineTo(21.5f); close()
-            }
-        }
-    }
-
-    val ShieldCheck: ImageVector by lazy {
-        linearIcon("ShieldCheck") { s ->
-            strokePath(s) {
-                moveTo(12f, 2.5f); lineTo(20f, 5.8f); verticalLineTo(11.5f)
-                curveTo(20f, 16.5f, 16.5f, 20f, 12f, 21.5f)
-                curveTo(7.5f, 20f, 4f, 16.5f, 4f, 11.5f)
-                verticalLineTo(5.8f); close()
-            }
-            strokePath(s) {
-                moveTo(9f, 12f); lineTo(11f, 14f); lineTo(15.5f, 9.5f)
-            }
-        }
-    }
-
-    val MedicalBag: ImageVector by lazy {
-        linearIcon("MedicalBag") { s ->
-            strokePath(s) {
-                moveTo(4f, 7.5f); horizontalLineTo(20f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 21.5f, 9f)
-                verticalLineTo(19f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 20f, 20.5f)
-                horizontalLineTo(4f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 2.5f, 19f)
-                verticalLineTo(9f)
-                arcTo(1.5f, 1.5f, 0f, false, true, 4f, 7.5f); close()
-            }
-            strokePath(s) {
-                moveTo(9f, 7.5f); verticalLineTo(5f); arcTo(1.5f, 1.5f, 0f, false, true, 10.5f, 3.5f); horizontalLineTo(13.5f); arcTo(1.5f, 1.5f, 0f, false, true, 15f, 5f); verticalLineTo(7.5f)
-                moveTo(12f, 11.5f); verticalLineTo(16.5f)
-                moveTo(9.5f, 14f); horizontalLineTo(14.5f)
-            }
-        }
-    }
-
-    val Flask: ImageVector by lazy {
-        linearIcon("Flask") { s ->
-            strokePath(s) {
-                moveTo(9f, 3f); horizontalLineTo(15f)
-                moveTo(10f, 3f); verticalLineTo(9f); lineTo(4.5f, 18.5f)
-                arcTo(1.5f, 1.5f, 0f, false, false, 5.8f, 20.8f)
-                horizontalLineTo(18.2f)
-                arcTo(1.5f, 1.5f, 0f, false, false, 19.5f, 18.5f)
-                lineTo(14f, 9f); verticalLineTo(3f)
-                moveTo(7.5f, 14.5f); horizontalLineTo(16.5f)
-            }
-        }
-    }
-
-    val Send: ImageVector by lazy {
-        linearIcon("Send") { s ->
-            strokePath(s) {
-                moveTo(21f, 3.5f); lineTo(10.5f, 14f)
-                moveTo(21f, 3.5f); lineTo(14.5f, 21f); lineTo(10.5f, 14f); lineTo(3f, 10f); close()
-            }
-        }
-    }
-
-    val ExternalLink: ImageVector by lazy {
-        linearIcon("ExternalLink") { s ->
-            strokePath(s) {
-                moveTo(14f, 4f); horizontalLineTo(20f); verticalLineTo(10f)
-                moveTo(10f, 14f); lineTo(20f, 4f)
-                moveTo(18f, 13.5f); verticalLineTo(19f); arcTo(1.5f, 1.5f, 0f, false, true, 16.5f, 20.5f); horizontalLineTo(5f); arcTo(1.5f, 1.5f, 0f, false, true, 3.5f, 19f); verticalLineTo(7.5f); arcTo(1.5f, 1.5f, 0f, false, true, 5f, 6f); horizontalLineTo(10.5f)
-            }
-        }
-    }
-
-    val ArrowRight: ImageVector by lazy {
-        linearIcon("ArrowRight") { s ->
-            strokePath(s) {
-                moveTo(5f, 12f); horizontalLineTo(19f)
-                moveTo(13.5f, 6.5f); lineTo(19f, 12f); lineTo(13.5f, 17.5f)
-            }
-        }
-    }
-
-    val ChevronDown: ImageVector by lazy {
-        linearIcon("ChevronDown") { s ->
-            strokePath(s) {
-                moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f)
-            }
-        }
-    }
-
-    val ChevronUp: ImageVector by lazy {
-        linearIcon("ChevronUp") { s ->
-            strokePath(s) {
-                moveTo(6f, 15f); lineTo(12f, 9f); lineTo(18f, 15f)
-            }
-        }
-    }
-
-    val LogOut: ImageVector by lazy {
-        linearIcon("LogOut") { s ->
-            strokePath(s) {
-                moveTo(9f, 20.5f); horizontalLineTo(5f); arcTo(1.5f, 1.5f, 0f, false, true, 3.5f, 19f); verticalLineTo(5f); arcTo(1.5f, 1.5f, 0f, false, true, 5f, 3.5f); horizontalLineTo(9f)
-                moveTo(15.5f, 16.5f); lineTo(20f, 12f); lineTo(15.5f, 7.5f)
-                moveTo(20f, 12f); horizontalLineTo(9f)
-            }
-        }
-    }
-
-    val Languages: ImageVector by lazy {
-        linearIcon("Languages") { s ->
-            strokePath(s) {
-                moveTo(5f, 8f); lineTo(11f, 14f)
-                moveTo(4f, 14f); lineTo(10f, 8f); lineTo(12f, 5f)
-                moveTo(2f, 5f); horizontalLineTo(14f)
-                moveTo(7f, 2.5f); verticalLineTo(5f)
-                moveTo(21.5f, 21f); lineTo(17f, 11f); lineTo(12.5f, 21f)
-                moveTo(14f, 17.5f); horizontalLineTo(20f)
-            }
-        }
-    }
-
-    val Palette: ImageVector by lazy {
-        linearIcon("Palette") { s ->
-            strokePath(s) {
-                moveTo(12f, 2.5f)
-                arcTo(9.5f, 9.5f, 0f, false, false, 2.5f, 12f)
-                arcTo(9.5f, 9.5f, 0f, false, false, 12f, 21.5f)
-                arcTo(2.3f, 2.3f, 0f, false, false, 14.3f, 19.2f)
-                verticalLineTo(17.2f)
-                arcTo(2.2f, 2.2f, 0f, false, true, 16.5f, 15f)
-                horizontalLineTo(18.5f)
-                arcTo(3f, 3f, 0f, false, false, 21.5f, 12f)
-                arcTo(9.5f, 9.5f, 0f, false, false, 12f, 2.5f)
-                close()
-            }
-            strokePath(s, strokeWidth = 2.2f) {
-                moveTo(8f, 9.5f); verticalLineTo(9.6f)
-                moveTo(12f, 7.5f); verticalLineTo(7.6f)
-                moveTo(16f, 9.5f); verticalLineTo(9.6f)
-                moveTo(7.5f, 14f); verticalLineTo(14.1f)
-            }
-        }
-    }
-
-    val Navigation: ImageVector by lazy {
-        linearIcon("Navigation") { s ->
-            strokePath(s) {
-                moveTo(3f, 11f)
-                lineTo(21f, 3.5f)
-                lineTo(13.5f, 21f)
-                lineTo(11f, 13.5f)
-                close()
-            }
-        }
-    }
-
-    val Phone: ImageVector by lazy {
-        linearIcon("Phone") { s ->
-            strokePath(s) {
-                moveTo(21f, 16.5f)
-                verticalLineTo(19.5f)
-                arcTo(1.8f, 1.8f, 0f, false, true, 19.04f, 21.3f)
-                arcTo(18f, 18f, 0f, false, true, 11.2f, 18.5f)
-                arcTo(17.5f, 17.5f, 0f, false, true, 5.5f, 12.8f)
-                arcTo(18f, 18f, 0f, false, true, 2.7f, 4.96f)
-                arcTo(1.8f, 1.8f, 0f, false, true, 4.5f, 3f)
-                horizontalLineTo(7.5f)
-                arcTo(1.8f, 1.8f, 0f, false, true, 9.3f, 4.55f)
-                lineTo(10f, 7.2f)
-                arcTo(1.8f, 1.8f, 0f, false, true, 9.5f, 8.9f)
-                lineTo(8.1f, 10.3f)
-                arcTo(14.4f, 14.4f, 0f, false, false, 13.7f, 15.9f)
-                lineTo(15.1f, 14.5f)
-                arcTo(1.8f, 1.8f, 0f, false, true, 16.8f, 14f)
-                lineTo(19.45f, 14.7f)
-                arcTo(1.8f, 1.8f, 0f, false, true, 21f, 16.5f)
-                close()
-            }
-        }
-    }
-
-    val ListView: ImageVector by lazy {
-        linearIcon("ListView") { s ->
-            strokePath(s) {
-                moveTo(8f, 6f); horizontalLineTo(20.5f)
-                moveTo(8f, 12f); horizontalLineTo(20.5f)
-                moveTo(8f, 18f); horizontalLineTo(20.5f)
-                moveTo(3.5f, 6f); horizontalLineTo(4.2f)
-                moveTo(3.5f, 12f); horizontalLineTo(4.2f)
-                moveTo(3.5f, 18f); horizontalLineTo(4.2f)
-            }
-        }
-    }
-
-    val Minus: ImageVector by lazy {
-        linearIcon("Minus") { s ->
-            strokePath(s) {
-                moveTo(5f, 12f); horizontalLineTo(19f)
-            }
-        }
-    }
-
-    val MoreVert: ImageVector by lazy {
-        linearIcon("MoreVert") { s ->
-            strokePath(s, strokeWidth = 2.4f) {
-                moveTo(12f, 5.5f); verticalLineTo(5.6f)
-                moveTo(12f, 12f); verticalLineTo(12.1f)
-                moveTo(12f, 18.5f); verticalLineTo(18.6f)
-            }
-        }
-    }
-
-    val Check: ImageVector by lazy {
-        linearIcon("Check") { s ->
-            strokePath(s, strokeWidth = 2.3f) {
-                moveTo(5f, 12.5f)
-                lineTo(9.5f, 17f)
-                lineTo(19f, 7.5f)
-            }
-        }
-    }
-
-    val Share: ImageVector by lazy {
-        linearIcon("Share") { s ->
-            strokePath(s) {
-                moveTo(18f, 3f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 8f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 3f)
-                moveTo(6f, 9.5f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 6f, 14.5f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 6f, 9.5f)
-                moveTo(18f, 16f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 21f)
-                arcTo(2.5f, 2.5f, 0f, true, false, 18f, 16f)
-            }
-            strokePath(s) {
-                moveTo(8.2f, 10.7f); lineTo(15.8f, 6.8f)
-                moveTo(8.2f, 13.3f); lineTo(15.8f, 17.2f)
-            }
-        }
-    }
-
-    val ThumbUp: ImageVector by lazy {
-        linearIcon("ThumbUp") { s ->
-            strokePath(s) {
-                moveTo(7f, 10.5f); verticalLineTo(20.5f)
-                moveTo(15f, 5.5f)
-                lineTo(11f, 10.5f)
-                horizontalLineTo(4f)
-                arcTo(1.5f, 1.5f, 0f, false, false, 2.5f, 12f)
-                verticalLineTo(19f)
-                arcTo(1.5f, 1.5f, 0f, false, false, 4f, 20.5f)
-                horizontalLineTo(16.8f)
-                arcTo(2f, 2f, 0f, false, false, 18.8f, 18.8f)
-                lineTo(20.1f, 12.2f)
-                arcTo(1.8f, 1.8f, 0f, false, false, 18.3f, 10f)
-                horizontalLineTo(14.5f)
-                verticalLineTo(6.2f)
-                arcTo(2.2f, 2.2f, 0f, false, false, 12.3f, 4f)
-                lineTo(15f, 5.5f)
-            }
-        }
-    }
-
-    val ThumbDown: ImageVector by lazy {
-        linearIcon("ThumbDown") { s ->
-            strokePath(s) {
-                moveTo(17f, 13.5f); verticalLineTo(3.5f)
-                moveTo(9f, 18.5f)
-                lineTo(13f, 13.5f)
-                horizontalLineTo(20f)
-                arcTo(1.5f, 1.5f, 0f, false, false, 21.5f, 12f)
-                verticalLineTo(5f)
-                arcTo(1.5f, 1.5f, 0f, false, false, 20f, 3.5f)
-                horizontalLineTo(7.2f)
-                arcTo(2f, 2f, 0f, false, false, 5.2f, 5.2f)
-                lineTo(3.9f, 11.8f)
-                arcTo(1.8f, 1.8f, 0f, false, false, 5.7f, 14f)
-                horizontalLineTo(9.5f)
-                verticalLineTo(17.8f)
-                arcTo(2.2f, 2.2f, 0f, false, false, 11.7f, 20f)
-                lineTo(9f, 18.5f)
-            }
-        }
-    }
-
-    val Volume2: ImageVector by lazy {
-        linearIcon("Volume2") { s ->
-            strokePath(s) {
-                moveTo(11f, 5f)
-                lineTo(6f, 9f)
-                horizontalLineTo(2f)
-                verticalLineTo(15f)
-                horizontalLineTo(6f)
-                lineTo(11f, 19f)
-                close()
-                moveTo(15.54f, 8.46f)
-                arcTo(5f, 5f, 0f, false, true, 15.54f, 15.54f)
-                moveTo(19.07f, 4.93f)
-                arcTo(10f, 10f, 0f, false, true, 19.07f, 19.07f)
-            }
-        }
-    }
-
-    val VolumeOff: ImageVector by lazy {
-        linearIcon("VolumeOff") { s ->
-            strokePath(s) {
-                moveTo(11f, 5f)
-                lineTo(6f, 9f)
-                horizontalLineTo(2f)
-                verticalLineTo(15f)
-                horizontalLineTo(6f)
-                lineTo(11f, 19f)
-                close()
-                moveTo(22f, 9f); lineTo(16f, 15f)
-                moveTo(16f, 9f); lineTo(22f, 15f)
-            }
-        }
-    }
-
-    val MessageCircle: ImageVector by lazy {
-        linearIcon("MessageCircle") { s ->
-            strokePath(s) {
-                moveTo(21f, 11.5f)
-                arcTo(8.38f, 8.38f, 0f, false, true, 20.1f, 15.3f)
-                arcTo(8.5f, 8.5f, 0f, false, true, 12.5f, 20f)
-                arcTo(8.38f, 8.38f, 0f, false, true, 8.7f, 19.1f)
-                lineTo(3f, 21f)
-                lineTo(4.9f, 15.3f)
-                arcTo(8.38f, 8.38f, 0f, false, true, 4f, 11.5f)
-                arcTo(8.5f, 8.5f, 0f, false, true, 8.7f, 3.9f)
-                arcTo(8.38f, 8.38f, 0f, false, true, 12.5f, 3f)
-                horizontalLineTo(13f)
-                arcTo(8.48f, 8.48f, 0f, false, true, 21f, 11f)
-                close()
-            }
-        }
-    }
-
-    val TrendingUp: ImageVector by lazy {
-        linearIcon("TrendingUp") { s ->
-            strokePath(s) {
-                moveTo(22f, 7f)
-                lineTo(13.5f, 15.5f)
-                lineTo(8.5f, 10.5f)
-                lineTo(2f, 17f)
-                moveTo(16f, 7f)
-                horizontalLineTo(22f)
-                verticalLineTo(13f)
-            }
-        }
-    }
-
-    val TrendingDown: ImageVector by lazy {
-        linearIcon("TrendingDown") { s ->
-            strokePath(s) {
-                moveTo(22f, 17f)
-                lineTo(13.5f, 8.5f)
-                lineTo(8.5f, 13.5f)
-                lineTo(2f, 7f)
-                moveTo(16f, 17f)
-                horizontalLineTo(22f)
-                verticalLineTo(11f)
-            }
-        }
-    }
+
+    @DrawableRes val HomeRes: Int = R.drawable.ic_home
+    val Home: ImageVector by lazy { symbolIcon("Home", "M240,760L360,760L360,560Q360,543 371.5,531.5Q383,520 400,520L560,520Q577,520 588.5,531.5Q600,543 600,560L600,760L720,760L720,400Q720,400 720,400Q720,400 720,400L480,220Q480,220 480,220Q480,220 480,220L240,400Q240,400 240,400Q240,400 240,400L240,760ZM160,760L160,400Q160,381 168.5,364Q177,347 192,336L432,156Q453,140 480,140Q507,140 528,156L768,336Q783,347 791.5,364Q800,381 800,400L800,760Q800,793 776.5,816.5Q753,840 720,840L560,840Q543,840 531.5,828.5Q520,817 520,800L520,600Q520,600 520,600Q520,600 520,600L440,600Q440,600 440,600Q440,600 440,600L440,800Q440,817 428.5,828.5Q417,840 400,840L240,840Q207,840 183.5,816.5Q160,793 160,760ZM480,490L480,490L480,490Q480,490 480,490Q480,490 480,490L480,490L480,490L480,490L480,490Q480,490 480,490Q480,490 480,490L480,490Q480,490 480,490Q480,490 480,490L480,490L480,490Z") }
+
+    @DrawableRes val HomeFilledRes: Int = R.drawable.ic_home_filled
+    val HomeFilled: ImageVector by lazy { symbolIcon("HomeFilled", "M160,760L160,400Q160,381 168.5,364Q177,347 192,336L432,156Q453,140 480,140Q507,140 528,156L768,336Q783,347 791.5,364Q800,381 800,400L800,760Q800,793 776.5,816.5Q753,840 720,840L600,840Q583,840 571.5,828.5Q560,817 560,800L560,600Q560,583 548.5,571.5Q537,560 520,560L440,560Q423,560 411.5,571.5Q400,583 400,600L400,800Q400,817 388.5,828.5Q377,840 360,840L240,840Q207,840 183.5,816.5Q160,793 160,760Z") }
+
+    @DrawableRes val CameraRes: Int = R.drawable.ic_camera
+    val Camera: ImageVector by lazy { symbolIcon("Camera", "M480,700Q555,700 607.5,647.5Q660,595 660,520Q660,445 607.5,392.5Q555,340 480,340Q405,340 352.5,392.5Q300,445 300,520Q300,595 352.5,647.5Q405,700 480,700ZM480,620Q438,620 409,591Q380,562 380,520Q380,478 409,449Q438,420 480,420Q522,420 551,449Q580,478 580,520Q580,562 551,591Q522,620 480,620ZM160,840Q127,840 103.5,816.5Q80,793 80,760L80,280Q80,247 103.5,223.5Q127,200 160,200L286,200L336,146Q347,134 362.5,127Q378,120 395,120L565,120Q582,120 597.5,127Q613,134 624,146L674,200L800,200Q833,200 856.5,223.5Q880,247 880,280L880,760Q880,793 856.5,816.5Q833,840 800,840L160,840ZM160,760L800,760Q800,760 800,760Q800,760 800,760L800,280Q800,280 800,280Q800,280 800,280L638,280L565,200L395,200L322,280L160,280Q160,280 160,280Q160,280 160,280L160,760Q160,760 160,760Q160,760 160,760ZM480,520Q480,520 480,520Q480,520 480,520L480,520Q480,520 480,520Q480,520 480,520L480,520L480,520L480,520L480,520L480,520Q480,520 480,520Q480,520 480,520L480,520Q480,520 480,520Q480,520 480,520L480,520Z") }
+
+    @DrawableRes val CameraFilledRes: Int = R.drawable.ic_camera_filled
+    val CameraFilled: ImageVector by lazy { symbolIcon("CameraFilled", "M480,700Q555,700 607.5,647.5Q660,595 660,520Q660,445 607.5,392.5Q555,340 480,340Q405,340 352.5,392.5Q300,445 300,520Q300,595 352.5,647.5Q405,700 480,700ZM480,620Q438,620 409,591Q380,562 380,520Q380,478 409,449Q438,420 480,420Q522,420 551,449Q580,478 580,520Q580,562 551,591Q522,620 480,620ZM160,840Q127,840 103.5,816.5Q80,793 80,760L80,280Q80,247 103.5,223.5Q127,200 160,200L286,200L336,146Q347,134 362.5,127Q378,120 395,120L565,120Q582,120 597.5,127Q613,134 624,146L674,200L800,200Q833,200 856.5,223.5Q880,247 880,280L880,760Q880,793 856.5,816.5Q833,840 800,840L160,840Z") }
+
+    @DrawableRes val HistoryRes: Int = R.drawable.ic_history
+    val History: ImageVector by lazy { symbolIcon("History", "M480,840Q354,840 257,763.5Q160,687 131,568Q127,553 137,540.5Q147,528 164,526Q180,524 193,532Q206,540 211,556Q235,646 310,703Q385,760 480,760Q597,760 678.5,678.5Q760,597 760,480Q760,363 678.5,281.5Q597,200 480,200Q411,200 351,232Q291,264 250,320L320,320Q337,320 348.5,331.5Q360,343 360,360Q360,377 348.5,388.5Q337,400 320,400L160,400Q143,400 131.5,388.5Q120,377 120,360L120,200Q120,183 131.5,171.5Q143,160 160,160Q177,160 188.5,171.5Q200,183 200,200L200,254Q251,190 324.5,155Q398,120 480,120Q555,120 620.5,148.5Q686,177 734.5,225.5Q783,274 811.5,339.5Q840,405 840,480Q840,555 811.5,620.5Q783,686 734.5,734.5Q686,783 620.5,811.5Q555,840 480,840ZM520,464L620,564Q631,575 631,592Q631,609 620,620Q609,631 592,631Q575,631 564,620L452,508Q446,502 443,494.5Q440,487 440,479L440,320Q440,303 451.5,291.5Q463,280 480,280Q497,280 508.5,291.5Q520,303 520,320L520,464Z") }
+
+    @DrawableRes val HistoryFilledRes: Int = R.drawable.ic_history_filled
+    val HistoryFilled: ImageVector by lazy { symbolIcon("HistoryFilled", "M480,840Q354,840 257,763.5Q160,687 131,568Q127,553 137,540.5Q147,528 164,526Q180,524 193,532Q206,540 211,556Q235,646 310,703Q385,760 480,760Q597,760 678.5,678.5Q760,597 760,480Q760,363 678.5,281.5Q597,200 480,200Q411,200 351,232Q291,264 250,320L320,320Q337,320 348.5,331.5Q360,343 360,360Q360,377 348.5,388.5Q337,400 320,400L160,400Q143,400 131.5,388.5Q120,377 120,360L120,200Q120,183 131.5,171.5Q143,160 160,160Q177,160 188.5,171.5Q200,183 200,200L200,254Q251,190 324.5,155Q398,120 480,120Q555,120 620.5,148.5Q686,177 734.5,225.5Q783,274 811.5,339.5Q840,405 840,480Q840,555 811.5,620.5Q783,686 734.5,734.5Q686,783 620.5,811.5Q555,840 480,840ZM520,464L620,564Q631,575 631,592Q631,609 620,620Q609,631 592,631Q575,631 564,620L452,508Q446,502 443,494.5Q440,487 440,479L440,320Q440,303 451.5,291.5Q463,280 480,280Q497,280 508.5,291.5Q520,303 520,320L520,464Z") }
+
+    @DrawableRes val FarmsRes: Int = R.drawable.ic_farms
+    val Farms: ImageVector by lazy { symbolIcon("Farms", "M120,720Q95,720 84,698Q73,676 88,656L248,443Q254,435 262.5,431Q271,427 280,427Q289,427 297.5,431Q306,435 312,443L460,640L760,640L560,374L492,464Q480,480 464,480.5Q448,481 436,472Q424,463 420,447.5Q416,432 428,416L528,283Q534,275 542.5,271Q551,267 560,267Q569,267 577.5,271Q586,275 592,283L872,656Q887,676 876,698Q865,720 840,720L120,720ZM460,640L560,640L760,640L460,640L448,640Q454,640 462,640Q470,640 480,640Q505,640 516.5,640Q528,640 513,640L460,640ZM200,640L360,640L280,533L200,640ZM200,640L280,640L360,640L200,640Z") }
+
+    @DrawableRes val FarmsFilledRes: Int = R.drawable.ic_farms_filled
+    val FarmsFilled: ImageVector by lazy { symbolIcon("FarmsFilled", "M88,656L248,443Q254,435 262.5,431Q271,427 280,427Q289,427 297.5,431Q306,435 312,443L448,624Q454,632 462,636Q470,640 480,640Q505,640 516,617.5Q527,595 512,575L428,464Q420,453 420,440Q420,427 428,416L528,283Q534,275 542.5,271Q551,267 560,267Q569,267 577.5,271Q586,275 592,283L872,656Q887,676 876,698Q865,720 840,720L120,720Q95,720 84,698Q73,676 88,656Z") }
+
+    @DrawableRes val SproutRes: Int = R.drawable.ic_sprout
+    val Sprout: ImageVector by lazy { symbolIcon("Sprout", "M480,840Q463,840 451.5,828.5Q440,817 440,800L440,521L440,521Q376,521 317,496.5Q258,472 213,427Q168,382 144,323Q120,264 120,200L120,160Q120,143 131.5,131.5Q143,120 160,120L200,120Q263,120 322,144.5Q381,169 426,214Q457,245 477.5,282Q498,319 509,361Q514,354 520,347.5Q526,341 533,334Q578,289 637,264.5Q696,240 760,240L800,240Q817,240 828.5,251.5Q840,263 840,280L840,320Q840,384 815.5,443Q791,502 746,547Q701,592 642.5,616Q584,640 520,640L520,640L520,800Q520,817 508.5,828.5Q497,840 480,840ZM440,440Q440,392 421.5,348.5Q403,305 369,271Q335,237 291.5,218.5Q248,200 200,200Q200,248 218,292Q236,336 270,370Q304,404 348,422Q392,440 440,440ZM520,560Q568,560 611.5,542Q655,524 689,490Q723,456 741.5,412Q760,368 760,320Q712,320 668,338.5Q624,357 590,391Q556,425 538,468.5Q520,512 520,560ZM520,560Q520,560 520,560Q520,560 520,560Q520,560 520,560Q520,560 520,560Q520,560 520,560Q520,560 520,560Q520,560 520,560Q520,560 520,560ZM440,440Q440,440 440,440Q440,440 440,440Q440,440 440,440Q440,440 440,440Q440,440 440,440Q440,440 440,440Q440,440 440,440Q440,440 440,440Z") }
+
+    @DrawableRes val LeafRes: Int = R.drawable.ic_leaf
+    val Leaf: ImageVector by lazy { symbolIcon("Leaf", "M216,784Q171,739 145.5,680Q120,621 120,558Q120,495 144,433.5Q168,372 222,318Q282,258 391.5,227Q501,196 675,201Q701,202 723,212Q745,222 762,239Q779,256 789,278.5Q799,301 800,327Q802,409 795.5,478.5Q789,548 774.5,604Q760,660 737.5,703.5Q715,747 684,778Q631,831 571.5,855.5Q512,880 450,880Q385,880 323,854.5Q261,829 216,784ZM328,768Q357,785 387.5,792.5Q418,800 450,800Q496,800 541,781.5Q586,763 627,722Q645,704 663.5,671.5Q682,639 695.5,586.5Q709,534 716,459.5Q723,385 718,282Q669,280 607.5,280.5Q546,281 485,290Q424,299 369,319Q314,339 279,374Q234,419 217,463Q200,507 200,548Q200,607 222.5,651.5Q245,696 262,714Q304,634 373,560.5Q442,487 534,440Q462,503 408.5,582.5Q355,662 328,768ZM328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768ZM328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Q328,768 328,768Z") }
+
+    @DrawableRes val SparklesRes: Int = R.drawable.ic_sparkles
+    val Sparkles: ImageVector by lazy { symbolIcon("Sparkles", "M19,8.3Q18.875,8.3 18.738,8.225Q18.6,8.15 18.55,8L17.75,6.25L16,5.45Q15.85,5.4 15.775,5.262Q15.7,5.125 15.7,5Q15.7,4.875 15.775,4.737Q15.85,4.6 16,4.55L17.75,3.75L18.55,2Q18.6,1.85 18.738,1.775Q18.875,1.7 19,1.7Q19.125,1.7 19.263,1.775Q19.4,1.85 19.45,2L20.25,3.75L22,4.55Q22.15,4.6 22.225,4.737Q22.3,4.875 22.3,5Q22.3,5.125 22.225,5.262Q22.15,5.4 22,5.45L20.25,6.25L19.45,8Q19.4,8.15 19.263,8.225Q19.125,8.3 19,8.3ZM19,22.3Q18.875,22.3 18.738,22.225Q18.6,22.15 18.55,22L17.75,20.25L16,19.45Q15.85,19.4 15.775,19.262Q15.7,19.125 15.7,19Q15.7,18.875 15.775,18.738Q15.85,18.6 16,18.55L17.75,17.75L18.55,16Q18.6,15.85 18.738,15.775Q18.875,15.7 19,15.7Q19.125,15.7 19.263,15.775Q19.4,15.85 19.45,16L20.25,17.75L22,18.55Q22.15,18.6 22.225,18.738Q22.3,18.875 22.3,19Q22.3,19.125 22.225,19.262Q22.15,19.4 22,19.45L20.25,20.25L19.45,22Q19.4,22.15 19.263,22.225Q19.125,22.3 19,22.3ZM9,18.575Q8.725,18.575 8.475,18.425Q8.225,18.275 8.1,18L6.5,14.5L3,12.9Q2.725,12.775 2.575,12.525Q2.425,12.275 2.425,12Q2.425,11.725 2.575,11.475Q2.725,11.225 3,11.1L6.5,9.5L8.1,6Q8.225,5.725 8.475,5.575Q8.725,5.425 9,5.425Q9.275,5.425 9.525,5.575Q9.775,5.725 9.9,6L11.5,9.5L15,11.1Q15.275,11.225 15.425,11.475Q15.575,11.725 15.575,12Q15.575,12.275 15.425,12.525Q15.275,12.775 15,12.9L11.5,14.5L9.9,18Q9.775,18.275 9.525,18.425Q9.275,18.575 9,18.575ZM9,15.15 L10,13 12.15,12 10,11 9,8.85 8,11 5.85,12 8,13ZM9,12Z") }
+
+    @DrawableRes val FocusScanRes: Int = R.drawable.ic_focus_scan
+    val FocusScan: ImageVector by lazy { symbolIcon("FocusScan", "M200,840Q167,840 143.5,816.5Q120,793 120,760L120,640Q120,623 131.5,611.5Q143,600 160,600Q177,600 188.5,611.5Q200,623 200,640L200,760Q200,760 200,760Q200,760 200,760L320,760Q337,760 348.5,771.5Q360,783 360,800Q360,817 348.5,828.5Q337,840 320,840L200,840ZM760,840L640,840Q623,840 611.5,828.5Q600,817 600,800Q600,783 611.5,771.5Q623,760 640,760L760,760Q760,760 760,760Q760,760 760,760L760,640Q760,623 771.5,611.5Q783,600 800,600Q817,600 828.5,611.5Q840,623 840,640L840,760Q840,793 816.5,816.5Q793,840 760,840ZM120,320L120,200Q120,167 143.5,143.5Q167,120 200,120L320,120Q337,120 348.5,131.5Q360,143 360,160Q360,177 348.5,188.5Q337,200 320,200L200,200Q200,200 200,200Q200,200 200,200L200,320Q200,337 188.5,348.5Q177,360 160,360Q143,360 131.5,348.5Q120,337 120,320ZM760,320L760,200Q760,200 760,200Q760,200 760,200L640,200Q623,200 611.5,188.5Q600,177 600,160Q600,143 611.5,131.5Q623,120 640,120L760,120Q793,120 816.5,143.5Q840,167 840,200L840,320Q840,337 828.5,348.5Q817,360 800,360Q783,360 771.5,348.5Q760,337 760,320ZM480,680Q397,680 338.5,621.5Q280,563 280,480Q280,397 338.5,338.5Q397,280 480,280Q563,280 621.5,338.5Q680,397 680,480Q680,563 621.5,621.5Q563,680 480,680ZM480,600Q530,600 565,565Q600,530 600,480Q600,430 565,395Q530,360 480,360Q430,360 395,395Q360,430 360,480Q360,530 395,565Q430,600 480,600ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Z") }
+
+    @DrawableRes val WheatRes: Int = R.drawable.ic_wheat
+    val Wheat: ImageVector by lazy { symbolIcon("Wheat", "M120,800Q103,800 91.5,788.5Q80,777 80,760Q80,743 91.5,731.5Q103,720 120,720L310,720Q293,657 254,606Q215,555 160,523Q138,510 139,494.5Q140,479 166,480Q297,482 388.5,575Q480,668 480,800L120,800ZM560,800Q560,758 551,716.5Q542,675 525,637Q567,568 637.5,525Q708,482 794,480Q818,479 819,495.5Q820,512 800,523Q745,555 706,606Q667,657 650,720L840,720Q857,720 868.5,731.5Q880,743 880,760Q880,777 868.5,788.5Q857,800 840,800L560,800ZM480,561Q480,455 540.5,372.5Q601,290 696,258Q719,250 730,263Q741,276 721,295Q689,325 665.5,362Q642,399 626,441Q582,462 545.5,492.5Q509,523 480,561ZM407,486Q395,477 383,469Q371,461 358,453Q358,447 359,440.5Q360,434 360,428Q360,375 348.5,327Q337,279 315,234Q304,212 316.5,201.5Q329,191 349,207Q385,236 412.5,273Q440,310 457,354Q439,384 426,417.5Q413,451 407,486Z") }
+
+    @DrawableRes val FlowerRes: Int = R.drawable.ic_flower
+    val Flower: ImageVector by lazy { symbolIcon("Flower", "M480,879Q480,753 556,656Q632,559 749,530Q768,525 786.5,526.5Q805,528 819,542Q831,555 832.5,573Q834,591 829,608Q801,726 703.5,802.5Q606,879 480,879ZM578,782Q635,761 678,718Q721,675 742,618Q685,639 642,682Q599,725 578,782ZM480,880Q480,754 404,657Q328,560 211,531Q192,526 173.5,527.5Q155,529 141,543Q129,556 127.5,574Q126,592 131,609Q159,727 256.5,803.5Q354,880 480,880ZM382,782Q325,761 282,718Q239,675 218,618Q275,639 318,682Q361,725 382,782ZM578,782Q578,782 578,782Q578,782 578,782Q578,782 578,782Q578,782 578,782ZM382,782Q382,782 382,782Q382,782 382,782Q382,782 382,782Q382,782 382,782ZM480,360Q497,360 508.5,348.5Q520,337 520,320Q520,303 508.5,291.5Q497,280 480,280Q463,280 451.5,291.5Q440,303 440,320Q440,337 451.5,348.5Q463,360 480,360ZM480,600Q441,600 409.5,578.5Q378,557 364,522Q359,522 355,522.5Q351,523 346,523Q294,523 257,486Q220,449 220,397Q220,376 227,356.5Q234,337 248,320Q235,303 228,283.5Q221,264 221,243Q221,191 257.5,154Q294,117 346,117Q351,117 355,117.5Q359,118 364,118Q378,83 409.5,61.5Q441,40 480,40Q519,40 550.5,61.5Q582,83 596,118Q601,118 605,117.5Q609,117 614,117Q666,117 702.5,154Q739,191 739,243Q739,264 732.5,283.5Q726,303 712,320Q725,337 732,356.5Q739,376 739,397Q739,449 702.5,486Q666,523 614,523Q609,523 605,522.5Q601,522 596,522Q582,557 550.5,578.5Q519,600 480,600ZM614,443Q633,443 646.5,429.5Q660,416 660,397Q660,383 652.5,372.5Q645,362 633,356L598,339Q596,350 592,360.5Q588,371 583,380Q578,389 571,397Q564,405 556,412L588,435Q593,439 599.5,441Q606,443 614,443ZM598,301L633,284Q645,278 652,267Q659,256 659,243Q659,224 646,210.5Q633,197 614,197Q606,197 600,199Q594,201 588,205L555,228Q563,235 570.5,243Q578,251 583,260Q588,269 592,279.5Q596,290 598,301ZM439,208Q449,204 459,202Q469,200 480,200Q491,200 501,202Q511,204 521,208L526,164Q528,146 513.5,133Q499,120 480,120Q461,120 446.5,133Q432,146 434,164L439,208ZM480,520Q499,520 513.5,507Q528,494 526,476L521,432Q511,436 501,438Q491,440 480,440Q469,440 459,438Q449,436 439,432L434,476Q432,494 446.5,507Q461,520 480,520ZM362,301Q364,290 368,279.5Q372,269 377,260Q382,251 389,243Q396,235 404,228L372,205Q367,201 360.5,199Q354,197 346,197Q327,197 313.5,210.5Q300,224 300,243Q300,256 307.5,267Q315,278 327,284L362,301ZM346,442Q354,442 360,440.5Q366,439 372,434L405,412Q397,405 389.5,397Q382,389 377,380Q372,371 368,360.5Q364,350 362,339L327,356Q315,362 308,373Q301,384 301,397Q302,416 314.5,429Q327,442 346,442ZM583,380Q583,380 583,380Q583,380 583,380L583,380Q583,380 583,380Q583,380 583,380Q583,380 583,380Q583,380 583,380L583,380Q583,380 583,380Q583,380 583,380Q583,380 583,380Q583,380 583,380ZM583,260Q583,260 583,260Q583,260 583,260Q583,260 583,260Q583,260 583,260L583,260Q583,260 583,260Q583,260 583,260Q583,260 583,260Q583,260 583,260Q583,260 583,260Q583,260 583,260L583,260ZM480,200L480,200Q480,200 480,200Q480,200 480,200Q480,200 480,200Q480,200 480,200L480,200Q480,200 480,200Q480,200 480,200Q480,200 480,200Q480,200 480,200ZM480,440Q480,440 480,440Q480,440 480,440L480,440Q480,440 480,440Q480,440 480,440Q480,440 480,440Q480,440 480,440L480,440Q480,440 480,440Q480,440 480,440ZM377,260L377,260Q377,260 377,260Q377,260 377,260Q377,260 377,260Q377,260 377,260Q377,260 377,260Q377,260 377,260L377,260Q377,260 377,260Q377,260 377,260Q377,260 377,260Q377,260 377,260ZM377,380Q377,380 377,380Q377,380 377,380Q377,380 377,380Q377,380 377,380L377,380Q377,380 377,380Q377,380 377,380Q377,380 377,380Q377,380 377,380L377,380Q377,380 377,380Q377,380 377,380Z") }
+
+    @DrawableRes val ChiliRes: Int = R.drawable.ic_chili
+    val Chili: ImageVector by lazy { symbolIcon("Chili", "M480,880Q346,880 253,787Q160,694 160,560Q160,447 227,343Q294,239 411,161Q433,146 456.5,159.5Q480,173 480,200L480,252Q480,286 503.5,309Q527,332 561,332Q578,332 593.5,324.5Q609,317 621,303Q629,293 641.5,290.5Q654,288 665,296Q728,341 764,411Q800,481 800,560Q800,694 707,787Q614,880 480,880ZM240,560Q240,612 261,658.5Q282,705 321,740Q320,735 320,731Q320,727 320,722Q320,690 332,662Q344,634 367,611L480,500L593,611Q616,634 628,662Q640,690 640,722Q640,727 640,731Q640,735 639,740Q678,705 699,658.5Q720,612 720,560Q720,510 701.5,465.5Q683,421 648,386Q648,386 648,386Q648,386 648,386Q628,399 606,405.5Q584,412 561,412Q499,412 453.5,371Q408,330 401,270L401,270Q401,270 401,270Q401,270 401,270Q323,336 281.5,410.5Q240,485 240,560ZM480,612L423,668Q412,679 406,693Q400,707 400,722Q400,754 423.5,777Q447,800 480,800Q513,800 536.5,777Q560,754 560,722Q560,706 554,692.5Q548,679 537,668L480,612Z") }
+
+    @DrawableRes val TreeRes: Int = R.drawable.ic_tree
+    val Tree: ImageVector by lazy { symbolIcon("Tree", "M402,720L195,720Q171,720 159,699Q147,678 161,658L280,480L277,480Q253,480 241.5,458.5Q230,437 244,417L447,127Q453,119 462,114.5Q471,110 480,110Q489,110 498,114.5Q507,119 513,127L716,417Q730,437 718.5,458.5Q707,480 683,480L680,480L799,658Q813,678 801,699Q789,720 765,720L558,720L558,840Q558,857 546.5,868.5Q535,880 518,880L442,880Q425,880 413.5,868.5Q402,857 402,840L402,720ZM270,640L430,640L354,640L480,640L606,640L530,640L690,640L270,640ZM270,640L690,640L530,400L606,400L480,220L354,400L430,400L270,640Z") }
+
+    @DrawableRes val CitrusFruitRes: Int = R.drawable.ic_citrus_fruit
+    val CitrusFruit: ImageVector by lazy { symbolIcon("CitrusFruit", "M480,840Q363,840 281.5,758.5Q200,677 200,560Q200,466 255.5,391.5Q311,317 401,291Q381,286 362,276.5Q343,267 328,252Q295,219 285.5,173.5Q276,128 281,81Q328,76 373.5,85.5Q419,95 452,128Q475,151 485.5,180Q496,209 499,241Q512,210 530.5,182.5Q549,155 572,132Q583,121 600,121Q617,121 628,132Q639,143 639,160Q639,177 628,188Q606,210 589,236.5Q572,263 564,293Q652,321 706,394.5Q760,468 760,560Q760,677 678.5,758.5Q597,840 480,840ZM480,760Q563,760 621.5,701.5Q680,643 680,560Q680,477 621.5,418.5Q563,360 480,360Q397,360 338.5,418.5Q280,477 280,560Q280,643 338.5,701.5Q397,760 480,760ZM480,560Q480,560 480,560Q480,560 480,560Q480,560 480,560Q480,560 480,560Q480,560 480,560Q480,560 480,560Q480,560 480,560Q480,560 480,560Z") }
+
+    @DrawableRes val GridRes: Int = R.drawable.ic_grid
+    val Grid: ImageVector by lazy { symbolIcon("Grid", "M200,440Q167,440 143.5,416.5Q120,393 120,360L120,200Q120,167 143.5,143.5Q167,120 200,120L360,120Q393,120 416.5,143.5Q440,167 440,200L440,360Q440,393 416.5,416.5Q393,440 360,440L200,440ZM200,840Q167,840 143.5,816.5Q120,793 120,760L120,600Q120,567 143.5,543.5Q167,520 200,520L360,520Q393,520 416.5,543.5Q440,567 440,600L440,760Q440,793 416.5,816.5Q393,840 360,840L200,840ZM600,440Q567,440 543.5,416.5Q520,393 520,360L520,200Q520,167 543.5,143.5Q567,120 600,120L760,120Q793,120 816.5,143.5Q840,167 840,200L840,360Q840,393 816.5,416.5Q793,440 760,440L600,440ZM600,840Q567,840 543.5,816.5Q520,793 520,760L520,600Q520,567 543.5,543.5Q567,520 600,520L760,520Q793,520 816.5,543.5Q840,567 840,600L840,760Q840,793 816.5,816.5Q793,840 760,840L600,840ZM200,360L360,360L360,200L200,200L200,360ZM600,360L760,360L760,200L600,200L600,360ZM600,760L760,760L760,600L600,600L600,760ZM200,760L360,760L360,600L200,600L200,760ZM600,360L600,360L600,360L600,360L600,360ZM600,600L600,600L600,600L600,600L600,600ZM360,600L360,600L360,600L360,600L360,600ZM360,360L360,360L360,360L360,360L360,360Z") }
+
+    @DrawableRes val CloudCheckRes: Int = R.drawable.ic_cloud_check
+    val CloudCheck: ImageVector by lazy { symbolIcon("CloudCheck", "M413,565L357,509Q345,497 329,497Q313,497 301,509Q289,521 289,537.5Q289,554 301,566L386,652Q398,664 414,664Q430,664 442,652L611,483Q623,471 623,454Q623,437 611,425Q599,413 582,413Q565,413 553,425L413,565ZM260,800Q169,800 104.5,737Q40,674 40,583Q40,505 87,444Q134,383 210,366Q235,274 310,217Q385,160 480,160Q597,160 678.5,241.5Q760,323 760,440L760,440L760,440Q829,448 874.5,499.5Q920,551 920,620Q920,695 867.5,747.5Q815,800 740,800L260,800ZM260,720L740,720Q782,720 811,691Q840,662 840,620Q840,578 811,549Q782,520 740,520L680,520L680,440Q680,357 621.5,298.5Q563,240 480,240Q397,240 338.5,298.5Q280,357 280,440L280,440L260,440Q202,440 161,481Q120,522 120,580Q120,638 161,679Q202,720 260,720ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480L480,480L480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480L480,480L480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480L480,480Z") }
+
+    @DrawableRes val CloudOffRes: Int = R.drawable.ic_cloud_off
+    val CloudOff: ImageVector by lazy { symbolIcon("CloudOff", "M260,800Q168,800 104,736Q40,672 40,580Q40,503 87.5,443Q135,383 210,366Q213,358 216,350.5Q219,343 222,334L84,196Q73,185 73,168Q73,151 84,140Q95,129 112,129Q129,129 140,140L820,820Q831,831 831.5,847.5Q832,864 820,876Q809,887 792.5,887.5Q776,888 764,877L686,800L260,800ZM260,720L606,720L284,398Q282,409 281,419Q280,429 280,440L260,440Q202,440 161,481Q120,522 120,580Q120,638 161,679Q202,720 260,720ZM445,559Q445,559 445,559Q445,559 445,559Q445,559 445,559Q445,559 445,559L445,559Q445,559 445,559Q445,559 445,559L445,559L445,559L445,559ZM864,750L806,694Q823,680 831.5,661.5Q840,643 840,620Q840,578 811,549Q782,520 740,520L680,520L680,440Q680,357 621.5,298.5Q563,240 480,240Q453,240 428,246.5Q403,253 380,267L322,209Q357,185 396.5,172.5Q436,160 480,160Q597,160 678.5,241.5Q760,323 760,440L760,440L760,440Q829,448 874.5,499.5Q920,551 920,620Q920,659 905,692.5Q890,726 864,750ZM593,481L593,481L593,481Q593,481 593,481Q593,481 593,481Q593,481 593,481Q593,481 593,481L593,481L593,481Q593,481 593,481Q593,481 593,481Q593,481 593,481Q593,481 593,481Z") }
+
+    @DrawableRes val CloudQueueRes: Int = R.drawable.ic_cloud_queue
+    val CloudQueue: ImageVector by lazy { symbolIcon("CloudQueue", "M260,800Q169,800 104.5,737Q40,674 40,583Q40,505 87,444Q134,383 210,366Q235,274 310,217Q385,160 480,160Q597,160 678.5,241.5Q760,323 760,440L760,440L760,440Q829,448 874.5,499.5Q920,551 920,620Q920,695 867.5,747.5Q815,800 740,800L260,800ZM260,720L740,720Q782,720 811,691Q840,662 840,620Q840,578 811,549Q782,520 740,520L680,520L680,440Q680,357 621.5,298.5Q563,240 480,240Q397,240 338.5,298.5Q280,357 280,440L280,440L260,440Q202,440 161,481Q120,522 120,580Q120,638 161,679Q202,720 260,720ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480L480,480L480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480L480,480L480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480L480,480Z") }
+
+    @DrawableRes val RefreshRes: Int = R.drawable.ic_refresh
+    val Refresh: ImageVector by lazy { symbolIcon("Refresh", "M480,800Q346,800 253,707Q160,614 160,480Q160,346 253,253Q346,160 480,160Q549,160 612,188.5Q675,217 720,270L720,200Q720,183 731.5,171.5Q743,160 760,160Q777,160 788.5,171.5Q800,183 800,200L800,400Q800,417 788.5,428.5Q777,440 760,440L560,440Q543,440 531.5,428.5Q520,417 520,400Q520,383 531.5,371.5Q543,360 560,360L688,360Q656,304 600.5,272Q545,240 480,240Q380,240 310,310Q240,380 240,480Q240,580 310,650Q380,720 480,720Q548,720 604.5,685.5Q661,651 692,593Q700,579 714.5,573.5Q729,568 744,573Q760,578 767,594Q774,610 766,624Q725,704 649,752Q573,800 480,800Z") }
+
+    @DrawableRes val CheckCircleRes: Int = R.drawable.ic_check_circle
+    val CheckCircle: ImageVector by lazy { symbolIcon("CheckCircle", "M424,552L338,466Q327,455 310,455Q293,455 282,466Q271,477 271,494Q271,511 282,522L396,636Q408,648 424,648Q440,648 452,636L678,410Q689,399 689,382Q689,365 678,354Q667,343 650,343Q633,343 622,354L424,552ZM480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM480,800Q614,800 707,707Q800,614 800,480Q800,346 707,253Q614,160 480,160Q346,160 253,253Q160,346 160,480Q160,614 253,707Q346,800 480,800ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Z") }
+
+    @DrawableRes val AlertTriangleRes: Int = R.drawable.ic_alert_triangle
+    val AlertTriangle: ImageVector by lazy { symbolIcon("AlertTriangle", "M109,840Q98,840 89,834.5Q80,829 75,820Q70,811 69.5,800.5Q69,790 75,780L445,140Q451,130 460.5,125Q470,120 480,120Q490,120 499.5,125Q509,130 515,140L885,780Q891,790 890.5,800.5Q890,811 885,820Q880,829 871,834.5Q862,840 851,840L109,840ZM178,760L782,760L480,240L178,760ZM480,720Q497,720 508.5,708.5Q520,697 520,680Q520,663 508.5,651.5Q497,640 480,640Q463,640 451.5,651.5Q440,663 440,680Q440,697 451.5,708.5Q463,720 480,720ZM480,600Q497,600 508.5,588.5Q520,577 520,560L520,440Q520,423 508.5,411.5Q497,400 480,400Q463,400 451.5,411.5Q440,423 440,440L440,560Q440,577 451.5,588.5Q463,600 480,600ZM480,500L480,500L480,500L480,500Z") }
+
+    @DrawableRes val AlertCircleRes: Int = R.drawable.ic_alert_circle
+    val AlertCircle: ImageVector by lazy { symbolIcon("AlertCircle", "M480,680Q497,680 508.5,668.5Q520,657 520,640Q520,623 508.5,611.5Q497,600 480,600Q463,600 451.5,611.5Q440,623 440,640Q440,657 451.5,668.5Q463,680 480,680ZM480,520Q497,520 508.5,508.5Q520,497 520,480L520,320Q520,303 508.5,291.5Q497,280 480,280Q463,280 451.5,291.5Q440,303 440,320L440,480Q440,497 451.5,508.5Q463,520 480,520ZM480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM480,800Q614,800 707,707Q800,614 800,480Q800,346 707,253Q614,160 480,160Q346,160 253,253Q160,346 160,480Q160,614 253,707Q346,800 480,800ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Z") }
+
+    @DrawableRes val InfoRes: Int = R.drawable.ic_info
+    val Info: ImageVector by lazy { symbolIcon("Info", "M480,680Q497,680 508.5,668.5Q520,657 520,640L520,480Q520,463 508.5,451.5Q497,440 480,440Q463,440 451.5,451.5Q440,463 440,480L440,640Q440,657 451.5,668.5Q463,680 480,680ZM480,360Q497,360 508.5,348.5Q520,337 520,320Q520,303 508.5,291.5Q497,280 480,280Q463,280 451.5,291.5Q440,303 440,320Q440,337 451.5,348.5Q463,360 480,360ZM480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM480,800Q614,800 707,707Q800,614 800,480Q800,346 707,253Q614,160 480,160Q346,160 253,253Q160,346 160,480Q160,614 253,707Q346,800 480,800ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Z") }
+
+    @DrawableRes val MapPinRes: Int = R.drawable.ic_map_pin
+    val MapPin: ImageVector by lazy { symbolIcon("MapPin", "M480,774Q602,662 661,570.5Q720,479 720,408Q720,299 650.5,229.5Q581,160 480,160Q379,160 309.5,229.5Q240,299 240,408Q240,479 299,570.5Q358,662 480,774ZM480,853Q466,853 452,848Q438,843 427,833Q362,773 312,716Q262,659 228.5,605.5Q195,552 177.5,502.5Q160,453 160,408Q160,258 256.5,169Q353,80 480,80Q607,80 703.5,169Q800,258 800,408Q800,453 782.5,502.5Q765,552 731.5,605.5Q698,659 648,716Q598,773 533,833Q522,843 508,848Q494,853 480,853ZM480,400Q480,400 480,400Q480,400 480,400Q480,400 480,400Q480,400 480,400Q480,400 480,400Q480,400 480,400Q480,400 480,400Q480,400 480,400ZM480,480Q513,480 536.5,456.5Q560,433 560,400Q560,367 536.5,343.5Q513,320 480,320Q447,320 423.5,343.5Q400,367 400,400Q400,433 423.5,456.5Q447,480 480,480Z") }
+
+    @DrawableRes val MapRes: Int = R.drawable.ic_map
+    val Map: ImageVector by lazy { symbolIcon("Map", "M574,831L360,756L174,828Q164,832 154.5,830.5Q145,829 137,824Q129,819 124.5,810.5Q120,802 120,791L120,230Q120,217 127.5,207Q135,197 148,192L334,129Q340,127 346.5,126Q353,125 360,125Q367,125 373.5,126Q380,127 386,129L600,204L786,132Q796,128 805.5,129.5Q815,131 823,136Q831,141 835.5,149.5Q840,158 840,169L840,730Q840,743 832.5,753Q825,763 812,768L626,831Q620,833 613.5,834Q607,835 600,835Q593,835 586.5,834Q580,833 574,831ZM560,742L560,274L400,218L400,686L560,742ZM640,742L760,702L760,228L640,274L640,742ZM200,732L320,686L320,218L200,258L200,732ZM640,274L640,274L640,742L640,742L640,274ZM320,218L320,218L320,686L320,686L320,218Z") }
+
+    @DrawableRes val StoreRes: Int = R.drawable.ic_store
+    val Store: ImageVector by lazy { symbolIcon("Store", "M201,840Q168,840 144.5,816.5Q121,793 121,760L121,442Q98,421 85.5,388Q73,355 85,316L127,180Q135,154 155.5,137Q176,120 203,120L759,120Q786,120 806,136.5Q826,153 835,180L877,316Q889,355 876.5,387Q864,419 841,442L841,760Q841,793 817.5,816.5Q794,840 761,840L201,840ZM569,400Q596,400 610,381.5Q624,363 621,340L599,200L521,200L521,348Q521,369 535,384.5Q549,400 569,400ZM389,400Q412,400 426.5,384.5Q441,369 441,348L441,200L363,200L341,340Q337,364 351.5,382Q366,400 389,400ZM211,400Q229,400 242.5,387Q256,374 259,354L281,200L203,200Q203,200 203,200Q203,200 203,200L163,334Q157,354 169.5,377Q182,400 211,400ZM751,400Q780,400 793,377Q806,354 799,334L757,200Q757,200 757,200Q757,200 757,200L681,200L703,354Q706,374 719.5,387Q733,400 751,400ZM201,760L761,760Q761,760 761,760Q761,760 761,760L761,478Q756,480 754.5,480Q753,480 751,480Q724,480 703.5,471Q683,462 663,442Q645,460 622,470Q599,480 573,480Q546,480 522.5,470Q499,460 481,442Q464,460 441.5,470Q419,480 393,480Q364,480 340.5,470Q317,460 299,442Q278,463 257.5,471.5Q237,480 211,480Q209,480 206.5,480Q204,480 201,478L201,760Q201,760 201,760Q201,760 201,760ZM761,760L201,760Q201,760 201,760Q201,760 201,760L201,760Q204,760 206.5,760Q209,760 211,760Q237,760 257.5,760Q278,760 299,760Q308,760 318.5,760Q329,760 341,760Q353,760 366,760Q379,760 393,760Q406,760 418,760Q430,760 441.5,760Q453,760 463,760Q473,760 481,760Q499,760 522.5,760Q546,760 573,760Q586,760 598,760Q610,760 621.5,760Q633,760 643.5,760Q654,760 663,760Q683,760 703.5,760Q724,760 751,760Q753,760 754.5,760Q756,760 761,760L761,760Q761,760 761,760Q761,760 761,760Z") }
+
+    @DrawableRes val AgroOfficeRes: Int = R.drawable.ic_agro_office
+    val AgroOffice: ImageVector by lazy { symbolIcon("AgroOffice", "M200,640L200,440Q200,423 211.5,411.5Q223,400 240,400Q257,400 268.5,411.5Q280,423 280,440L280,640Q280,657 268.5,668.5Q257,680 240,680Q223,680 211.5,668.5Q200,657 200,640ZM440,640L440,440Q440,423 451.5,411.5Q463,400 480,400Q497,400 508.5,411.5Q520,423 520,440L520,640Q520,657 508.5,668.5Q497,680 480,680Q463,680 451.5,668.5Q440,657 440,640ZM120,840Q103,840 91.5,828.5Q80,817 80,800Q80,783 91.5,771.5Q103,760 120,760L840,760Q857,760 868.5,771.5Q880,783 880,800Q880,817 868.5,828.5Q857,840 840,840L120,840ZM680,640L680,440Q680,423 691.5,411.5Q703,400 720,400Q737,400 748.5,411.5Q760,423 760,440L760,640Q760,657 748.5,668.5Q737,680 720,680Q703,680 691.5,668.5Q680,657 680,640ZM840,320L116,320Q101,320 90.5,309.5Q80,299 80,284L80,262Q80,251 85.5,243Q91,235 100,230L444,58Q461,50 480,50Q499,50 516,58L858,229Q869,234 874.5,244Q880,254 880,265L880,280Q880,297 868.5,308.5Q857,320 840,320ZM258,240L480,240L702,240L258,240ZM258,240L702,240L480,130Q480,130 480,130Q480,130 480,130L258,240Z") }
+
+    @DrawableRes val BellRes: Int = R.drawable.ic_bell
+    val Bell: ImageVector by lazy { symbolIcon("Bell", "M200,760Q183,760 171.5,748.5Q160,737 160,720Q160,703 171.5,691.5Q183,680 200,680L240,680L240,400Q240,317 290,252.5Q340,188 420,168L420,140Q420,115 437.5,97.5Q455,80 480,80Q505,80 522.5,97.5Q540,115 540,140L540,168Q620,188 670,252.5Q720,317 720,400L720,680L760,680Q777,680 788.5,691.5Q800,703 800,720Q800,737 788.5,748.5Q777,760 760,760L200,760ZM480,460L480,460L480,460L480,460Q480,460 480,460Q480,460 480,460Q480,460 480,460Q480,460 480,460ZM480,880Q447,880 423.5,856.5Q400,833 400,800L560,800Q560,833 536.5,856.5Q513,880 480,880ZM320,680L640,680L640,400Q640,334 593,287Q546,240 480,240Q414,240 367,287Q320,334 320,400L320,680Z") }
+
+    @DrawableRes val CalendarRes: Int = R.drawable.ic_calendar
+    val Calendar: ImageVector by lazy { symbolIcon("Calendar", "M200,880Q167,880 143.5,856.5Q120,833 120,800L120,240Q120,207 143.5,183.5Q167,160 200,160L240,160L240,120Q240,103 251.5,91.5Q263,80 280,80Q297,80 308.5,91.5Q320,103 320,120L320,160L640,160L640,120Q640,103 651.5,91.5Q663,80 680,80Q697,80 708.5,91.5Q720,103 720,120L720,160L760,160Q793,160 816.5,183.5Q840,207 840,240L840,800Q840,833 816.5,856.5Q793,880 760,880L200,880ZM200,800L760,800Q760,800 760,800Q760,800 760,800L760,400L200,400L200,800Q200,800 200,800Q200,800 200,800ZM200,320L760,320L760,240Q760,240 760,240Q760,240 760,240L200,240Q200,240 200,240Q200,240 200,240L200,320ZM200,320L200,240Q200,240 200,240Q200,240 200,240L200,240Q200,240 200,240Q200,240 200,240L200,320L200,320Z") }
+
+    @DrawableRes val ClockRes: Int = R.drawable.ic_clock
+    val Clock: ImageVector by lazy { symbolIcon("Clock", "M520,464L520,320Q520,303 508.5,291.5Q497,280 480,280Q463,280 451.5,291.5Q440,303 440,320L440,479Q440,487 443,494.5Q446,502 452,508L584,640Q595,651 612,651Q629,651 640,640Q651,629 651,612Q651,595 640,584L520,464ZM480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480ZM480,800Q613,800 706.5,706.5Q800,613 800,480Q800,347 706.5,253.5Q613,160 480,160Q347,160 253.5,253.5Q160,347 160,480Q160,613 253.5,706.5Q347,800 480,800Z") }
+
+    @DrawableRes val RepeatRes: Int = R.drawable.ic_repeat
+    val Repeat: ImageVector by lazy { symbolIcon("Repeat", "M274,760L308,794Q320,806 319.5,822Q319,838 308,850Q296,862 279.5,862.5Q263,863 251,851L148,748Q142,742 139.5,735Q137,728 137,720Q137,712 139.5,705Q142,698 148,692L251,589Q263,577 279.5,577.5Q296,578 308,590Q319,602 319.5,618Q320,634 308,646L274,680L680,680Q680,680 680,680Q680,680 680,680L680,560Q680,543 691.5,531.5Q703,520 720,520Q737,520 748.5,531.5Q760,543 760,560L760,680Q760,713 736.5,736.5Q713,760 680,760L274,760ZM686,280L280,280Q280,280 280,280Q280,280 280,280L280,400Q280,417 268.5,428.5Q257,440 240,440Q223,440 211.5,428.5Q200,417 200,400L200,280Q200,247 223.5,223.5Q247,200 280,200L686,200L652,166Q640,154 640.5,138Q641,122 652,110Q664,98 680.5,97.5Q697,97 709,109L812,212Q818,218 820.5,225Q823,232 823,240Q823,248 820.5,255Q818,262 812,268L709,371Q697,383 680.5,382.5Q664,382 652,370Q641,358 640.5,342Q640,326 652,314L686,280Z") }
+
+    @DrawableRes val SnoozeRes: Int = R.drawable.ic_snooze
+    val Snooze: ImageVector by lazy { symbolIcon("Snooze", "M468,566L575,446Q576,445 580,432L580,416Q580,403 571.5,394.5Q563,386 550,386L410,386Q397,386 388.5,394.5Q380,403 380,416Q380,429 388.5,437.5Q397,446 410,446L494,446L385,568Q384,569 380,582L380,596Q380,609 388.5,617.5Q397,626 410,626L550,626Q563,626 571.5,617.5Q580,609 580,596Q580,583 571.5,574.5Q563,566 550,566L468,566ZM480,880Q405,880 339.5,851.5Q274,823 225.5,774.5Q177,726 148.5,660.5Q120,595 120,520Q120,445 148.5,379.5Q177,314 225.5,265.5Q274,217 339.5,188.5Q405,160 480,160Q555,160 620.5,188.5Q686,217 734.5,265.5Q783,314 811.5,379.5Q840,445 840,520Q840,595 811.5,660.5Q783,726 734.5,774.5Q686,823 620.5,851.5Q555,880 480,880ZM480,520Q480,520 480,520Q480,520 480,520Q480,520 480,520Q480,520 480,520Q480,520 480,520Q480,520 480,520Q480,520 480,520Q480,520 480,520ZM82,292Q71,281 71,264Q71,247 82,236L196,122Q207,111 224,111Q241,111 252,122Q263,133 263,150Q263,167 252,178L138,292Q127,303 110,303Q93,303 82,292ZM878,292Q867,303 850,303Q833,303 822,292L708,178Q697,167 697,150Q697,133 708,122Q719,111 736,111Q753,111 764,122L878,236Q889,247 889,264Q889,281 878,292ZM480,800Q597,800 678.5,718.5Q760,637 760,520Q760,403 678.5,321.5Q597,240 480,240Q363,240 281.5,321.5Q200,403 200,520Q200,637 281.5,718.5Q363,800 480,800Z") }
+
+    @DrawableRes val GalleryRes: Int = R.drawable.ic_gallery
+    val Gallery: ImageVector by lazy { symbolIcon("Gallery", "M530,500L484,440Q478,432 468,432Q458,432 452,440L385,528Q377,538 382.5,549Q388,560 401,560L719,560Q732,560 737.5,549Q743,538 735,528L638,401Q632,393 622,393Q612,393 606,401L530,500ZM320,720Q287,720 263.5,696.5Q240,673 240,640L240,160Q240,127 263.5,103.5Q287,80 320,80L800,80Q833,80 856.5,103.5Q880,127 880,160L880,640Q880,673 856.5,696.5Q833,720 800,720L320,720ZM320,640L800,640Q800,640 800,640Q800,640 800,640L800,160Q800,160 800,160Q800,160 800,160L320,160Q320,160 320,160Q320,160 320,160L320,640Q320,640 320,640Q320,640 320,640ZM160,880Q127,880 103.5,856.5Q80,833 80,800L80,280Q80,263 91.5,251.5Q103,240 120,240Q137,240 148.5,251.5Q160,263 160,280L160,800Q160,800 160,800Q160,800 160,800L680,800Q697,800 708.5,811.5Q720,823 720,840Q720,857 708.5,868.5Q697,880 680,880L160,880ZM320,160L320,160Q320,160 320,160Q320,160 320,160L320,640Q320,640 320,640Q320,640 320,640L320,640Q320,640 320,640Q320,640 320,640L320,160Q320,160 320,160Q320,160 320,160Z") }
+
+    @DrawableRes val CompareRes: Int = R.drawable.ic_compare
+    val Compare: ImageVector by lazy { symbolIcon("Compare", "M400,840L200,840Q167,840 143.5,816.5Q120,793 120,760L120,200Q120,167 143.5,143.5Q167,120 200,120L400,120L400,80Q400,63 411.5,51.5Q423,40 440,40Q457,40 468.5,51.5Q480,63 480,80L480,880Q480,897 468.5,908.5Q457,920 440,920Q423,920 411.5,908.5Q400,897 400,880L400,840ZM200,720L400,720L400,480L200,720ZM560,840L560,480L760,720L760,200Q760,200 760,200Q760,200 760,200L560,200L560,120L760,120Q793,120 816.5,143.5Q840,167 840,200L840,760Q840,793 816.5,816.5Q793,840 760,840L560,840Z") }
+
+    @DrawableRes val PlusRes: Int = R.drawable.ic_plus
+    val Plus: ImageVector by lazy { symbolIcon("Plus", "M440,520L240,520Q223,520 211.5,508.5Q200,497 200,480Q200,463 211.5,451.5Q223,440 240,440L440,440L440,240Q440,223 451.5,211.5Q463,200 480,200Q497,200 508.5,211.5Q520,223 520,240L520,440L720,440Q737,440 748.5,451.5Q760,463 760,480Q760,497 748.5,508.5Q737,520 720,520L520,520L520,720Q520,737 508.5,748.5Q497,760 480,760Q463,760 451.5,748.5Q440,737 440,720L440,520Z") }
+
+    @DrawableRes val CloseRes: Int = R.drawable.ic_close
+    val Close: ImageVector by lazy { symbolIcon("Close", "M480,536L284,732Q273,743 256,743Q239,743 228,732Q217,721 217,704Q217,687 228,676L424,480L228,284Q217,273 217,256Q217,239 228,228Q239,217 256,217Q273,217 284,228L480,424L676,228Q687,217 704,217Q721,217 732,228Q743,239 743,256Q743,273 732,284L536,480L732,676Q743,687 743,704Q743,721 732,732Q721,743 704,743Q687,743 676,732L480,536Z") }
+
+    @DrawableRes val TrashRes: Int = R.drawable.ic_trash
+    val Trash: ImageVector by lazy { symbolIcon("Trash", "M280,840Q247,840 223.5,816.5Q200,793 200,760L200,240L200,240Q183,240 171.5,228.5Q160,217 160,200Q160,183 171.5,171.5Q183,160 200,160L360,160L360,160Q360,143 371.5,131.5Q383,120 400,120L560,120Q577,120 588.5,131.5Q600,143 600,160L600,160L760,160Q777,160 788.5,171.5Q800,183 800,200Q800,217 788.5,228.5Q777,240 760,240L760,240L760,760Q760,793 736.5,816.5Q713,840 680,840L280,840ZM680,240L280,240L280,760Q280,760 280,760Q280,760 280,760L680,760Q680,760 680,760Q680,760 680,760L680,240ZM400,680Q417,680 428.5,668.5Q440,657 440,640L440,360Q440,343 428.5,331.5Q417,320 400,320Q383,320 371.5,331.5Q360,343 360,360L360,640Q360,657 371.5,668.5Q383,680 400,680ZM560,680Q577,680 588.5,668.5Q600,657 600,640L600,360Q600,343 588.5,331.5Q577,320 560,320Q543,320 531.5,331.5Q520,343 520,360L520,640Q520,657 531.5,668.5Q543,680 560,680ZM280,240L280,240L280,760Q280,760 280,760Q280,760 280,760L280,760Q280,760 280,760Q280,760 280,760L280,240Z") }
+
+    @DrawableRes val EditRes: Int = R.drawable.ic_edit
+    val Edit: ImageVector by lazy { symbolIcon("Edit", "M200,760L257,760L648,369L591,312L200,703L200,760ZM160,840Q143,840 131.5,828.5Q120,817 120,800L120,703Q120,687 126,672.5Q132,658 143,647L648,143Q660,132 674.5,126Q689,120 705,120Q721,120 736,126Q751,132 762,144L817,200Q829,211 834.5,226Q840,241 840,256Q840,272 834.5,286.5Q829,301 817,313L313,817Q302,828 287.5,834Q273,840 257,840L160,840ZM760,256L760,256L704,200L704,200L760,256ZM619,341L591,312L591,312L648,369L648,369L619,341Z") }
+
+    @DrawableRes val SearchRes: Int = R.drawable.ic_search
+    val Search: ImageVector by lazy { symbolIcon("Search", "M380,640Q271,640 195.5,564.5Q120,489 120,380Q120,271 195.5,195.5Q271,120 380,120Q489,120 564.5,195.5Q640,271 640,380Q640,424 626,463Q612,502 588,532L812,756Q823,767 823,784Q823,801 812,812Q801,823 784,823Q767,823 756,812L532,588Q502,612 463,626Q424,640 380,640ZM380,560Q455,560 507.5,507.5Q560,455 560,380Q560,305 507.5,252.5Q455,200 380,200Q305,200 252.5,252.5Q200,305 200,380Q200,455 252.5,507.5Q305,560 380,560Z") }
+
+    @DrawableRes val MicRes: Int = R.drawable.ic_mic
+    val Mic: ImageVector by lazy { symbolIcon("Mic", "M480,560Q430,560 395,525Q360,490 360,440L360,200Q360,150 395,115Q430,80 480,80Q530,80 565,115Q600,150 600,200L600,440Q600,490 565,525Q530,560 480,560ZM480,320Q480,320 480,320Q480,320 480,320L480,320Q480,320 480,320Q480,320 480,320Q480,320 480,320Q480,320 480,320L480,320Q480,320 480,320Q480,320 480,320ZM440,800L440,717Q348,704 282.5,639Q217,574 203,481Q201,464 212,452Q223,440 240,440Q257,440 268.5,451.5Q280,463 284,480Q298,550 353.5,595Q409,640 480,640Q552,640 607,594.5Q662,549 676,480Q680,463 691.5,451.5Q703,440 720,440Q737,440 748,452Q759,464 757,481Q743,572 678,638Q613,704 520,717L520,800Q520,817 508.5,828.5Q497,840 480,840Q463,840 451.5,828.5Q440,817 440,800ZM480,480Q497,480 508.5,468.5Q520,457 520,440L520,200Q520,183 508.5,171.5Q497,160 480,160Q463,160 451.5,171.5Q440,183 440,200L440,440Q440,457 451.5,468.5Q463,480 480,480Z") }
+
+    @DrawableRes val BookOpenRes: Int = R.drawable.ic_book_open
+    val BookOpen: ImageVector by lazy { symbolIcon("BookOpen", "M260,640Q307,640 351.5,650.5Q396,661 440,682L440,288Q399,264 353,252Q307,240 260,240Q224,240 188.5,247Q153,254 120,268Q120,268 120,268Q120,268 120,268L120,664Q120,664 120,664Q120,664 120,664Q155,652 189.5,646Q224,640 260,640ZM520,682Q564,661 608.5,650.5Q653,640 700,640Q736,640 770.5,646Q805,652 840,664Q840,664 840,664Q840,664 840,664L840,268Q840,268 840,268Q840,268 840,268Q807,254 771.5,247Q736,240 700,240Q653,240 607,252Q561,264 520,288L520,682ZM480,779Q466,779 453.5,775.5Q441,772 430,766Q391,743 348,731.5Q305,720 260,720Q218,720 177.5,731Q137,742 100,762Q79,773 59.5,761Q40,749 40,726L40,244Q40,233 45.5,223Q51,213 62,208Q108,184 158,172Q208,160 260,160Q318,160 373.5,175Q429,190 480,220Q531,190 586.5,175Q642,160 700,160Q752,160 802,172Q852,184 898,208Q909,213 914.5,223Q920,233 920,244L920,726Q920,749 900.5,761Q881,773 860,762Q823,742 782.5,731Q742,720 700,720Q655,720 612,731.5Q569,743 530,766Q519,772 506.5,775.5Q494,779 480,779ZM280,466Q280,466 280,466Q280,466 280,466L280,466Q280,466 280,466Q280,466 280,466Q280,466 280,466Q280,466 280,466Q280,466 280,466Q280,466 280,466L280,466Q280,466 280,466Q280,466 280,466Q280,466 280,466Q280,466 280,466ZM560,351Q560,342 566.5,332.5Q573,323 581,320Q610,310 639,305Q668,300 700,300Q720,300 739.5,302.5Q759,305 778,309Q787,311 793.5,319Q800,327 800,337Q800,354 789,362Q778,370 761,366Q747,363 731.5,361.5Q716,360 700,360Q674,360 649,365Q624,370 601,378Q583,385 571.5,377Q560,369 560,351ZM560,571Q560,562 566.5,552.5Q573,543 581,540Q610,530 639,525Q668,520 700,520Q720,520 739.5,522.5Q759,525 778,529Q787,531 793.5,539Q800,547 800,557Q800,574 789,582Q778,590 761,586Q747,583 731.5,581.5Q716,580 700,580Q674,580 649,584.5Q624,589 601,597Q583,604 571.5,596.5Q560,589 560,571ZM560,461Q560,452 566.5,442.5Q573,433 581,430Q610,420 639,415Q668,410 700,410Q720,410 739.5,412.5Q759,415 778,419Q787,421 793.5,429Q800,437 800,447Q800,464 789,472Q778,480 761,476Q747,473 731.5,471.5Q716,470 700,470Q674,470 649,475Q624,480 601,488Q583,495 571.5,487Q560,479 560,461Z") }
+
+    @DrawableRes val ShieldCheckRes: Int = R.drawable.ic_shield_check
+    val ShieldCheck: ImageVector by lazy { symbolIcon("ShieldCheck", "M438,508L382,452Q370,440 354,440Q338,440 326,452Q314,464 314,480.5Q314,497 326,509L410,594Q422,606 438,606Q454,606 466,594L636,424Q648,412 648,395.5Q648,379 636,367Q624,355 607.5,355Q591,355 579,367L438,508ZM480,876Q473,876 467,875Q461,874 455,872Q320,827 240,705.5Q160,584 160,444L160,255Q160,230 174.5,210Q189,190 212,181L452,91Q466,86 480,86Q494,86 508,91L748,181Q771,190 785.5,210Q800,230 800,255L800,444Q800,584 720,705.5Q640,827 505,872Q499,874 493,875Q487,876 480,876ZM480,796Q584,763 652,664Q720,565 720,444L720,255Q720,255 720,255Q720,255 720,255L480,165Q480,165 480,165Q480,165 480,165L240,255Q240,255 240,255Q240,255 240,255L240,444Q240,565 308,664Q376,763 480,796ZM480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480Z") }
+
+    @DrawableRes val MedicalBagRes: Int = R.drawable.ic_medical_bag
+    val MedicalBag: ImageVector by lazy { symbolIcon("MedicalBag", "M440,600L440,680Q440,697 451.5,708.5Q463,720 480,720Q497,720 508.5,708.5Q520,697 520,680L520,600L600,600Q617,600 628.5,588.5Q640,577 640,560Q640,543 628.5,531.5Q617,520 600,520L520,520L520,440Q520,423 508.5,411.5Q497,400 480,400Q463,400 451.5,411.5Q440,423 440,440L440,520L360,520Q343,520 331.5,531.5Q320,543 320,560Q320,577 331.5,588.5Q343,600 360,600L440,600ZM160,880Q127,880 103.5,856.5Q80,833 80,800L80,320Q80,287 103.5,263.5Q127,240 160,240L320,240L320,160Q320,127 343.5,103.5Q367,80 400,80L560,80Q593,80 616.5,103.5Q640,127 640,160L640,240L800,240Q833,240 856.5,263.5Q880,287 880,320L880,800Q880,833 856.5,856.5Q833,880 800,880L160,880ZM160,800L800,800Q800,800 800,800Q800,800 800,800L800,320Q800,320 800,320Q800,320 800,320L160,320Q160,320 160,320Q160,320 160,320L160,800Q160,800 160,800Q160,800 160,800ZM400,240L560,240L560,160Q560,160 560,160Q560,160 560,160L400,160Q400,160 400,160Q400,160 400,160L400,240ZM160,800Q160,800 160,800Q160,800 160,800L160,320Q160,320 160,320Q160,320 160,320L160,320Q160,320 160,320Q160,320 160,320L160,800Q160,800 160,800Q160,800 160,800L160,800Z") }
+
+    @DrawableRes val FlaskRes: Int = R.drawable.ic_flask
+    val Flask: ImageVector by lazy { symbolIcon("Flask", "M200,840Q149,840 127.5,794.5Q106,749 138,710L360,440L360,200L320,200Q303,200 291.5,188.5Q280,177 280,160Q280,143 291.5,131.5Q303,120 320,120L640,120Q657,120 668.5,131.5Q680,143 680,160Q680,177 668.5,188.5Q657,200 640,200L600,200L600,440L822,710Q854,749 832.5,794.5Q811,840 760,840L200,840ZM200,760L760,760L520,468L520,200L440,200L440,468L200,760ZM480,480L480,480L480,480L480,480L480,480L480,480L480,480Z") }
+
+    @DrawableRes val SendRes: Int = R.drawable.ic_send
+    val Send: ImageVector by lazy { symbolIcon("Send", "M792,517L176,777Q156,785 138,773.5Q120,762 120,740L120,220Q120,198 138,186.5Q156,175 176,183L792,443Q817,454 817,480Q817,506 792,517ZM200,680L674,480L200,280L200,420L440,480L200,540L200,680ZM200,680L200,480L200,280L200,420L200,420L200,540L200,540L200,680Z") }
+
+    @DrawableRes val ExternalLinkRes: Int = R.drawable.ic_external_link
+    val ExternalLink: ImageVector by lazy { symbolIcon("ExternalLink", "M200,840Q167,840 143.5,816.5Q120,793 120,760L120,200Q120,167 143.5,143.5Q167,120 200,120L440,120Q457,120 468.5,131.5Q480,143 480,160Q480,177 468.5,188.5Q457,200 440,200L200,200Q200,200 200,200Q200,200 200,200L200,760Q200,760 200,760Q200,760 200,760L760,760Q760,760 760,760Q760,760 760,760L760,520Q760,503 771.5,491.5Q783,480 800,480Q817,480 828.5,491.5Q840,503 840,520L840,760Q840,793 816.5,816.5Q793,840 760,840L200,840ZM760,256L416,600Q405,611 388,611Q371,611 360,600Q349,589 349,572Q349,555 360,544L704,200L600,200Q583,200 571.5,188.5Q560,177 560,160Q560,143 571.5,131.5Q583,120 600,120L800,120Q817,120 828.5,131.5Q840,143 840,160L840,360Q840,377 828.5,388.5Q817,400 800,400Q783,400 771.5,388.5Q760,377 760,360L760,256Z") }
+
+    @DrawableRes val ArrowBackRes: Int = R.drawable.ic_arrow_back
+    val ArrowBack: ImageVector by lazy { symbolIcon("ArrowBack", "M313,520L509,716Q521,728 520.5,744Q520,760 508,772Q496,783 480,783.5Q464,784 452,772L188,508Q182,502 179.5,495Q177,488 177,480Q177,472 179.5,465Q182,458 188,452L452,188Q463,177 479.5,177Q496,177 508,188Q520,200 520,216.5Q520,233 508,245L313,440L760,440Q777,440 788.5,451.5Q800,463 800,480Q800,497 788.5,508.5Q777,520 760,520L313,520Z") }
+
+    @DrawableRes val ArrowRightRes: Int = R.drawable.ic_arrow_right
+    val ArrowRight: ImageVector by lazy { symbolIcon("ArrowRight", "M647,520L200,520Q183,520 171.5,508.5Q160,497 160,480Q160,463 171.5,451.5Q183,440 200,440L647,440L451,244Q439,232 439.5,216Q440,200 452,188Q464,177 480,176.5Q496,176 508,188L772,452Q778,458 780.5,465Q783,472 783,480Q783,488 780.5,495Q778,502 772,508L508,772Q497,783 480.5,783Q464,783 452,772Q440,760 440,743.5Q440,727 452,715L647,520Z") }
+
+    @DrawableRes val ChevronDownRes: Int = R.drawable.ic_chevron_down
+    val ChevronDown: ImageVector by lazy { symbolIcon("ChevronDown", "M480,599Q472,599 465,596.5Q458,594 452,588L268,404Q257,393 257,376Q257,359 268,348Q279,337 296,337Q313,337 324,348L480,504L636,348Q647,337 664,337Q681,337 692,348Q703,359 703,376Q703,393 692,404L508,588Q502,594 495,596.5Q488,599 480,599Z") }
+
+    @DrawableRes val ChevronUpRes: Int = R.drawable.ic_chevron_up
+    val ChevronUp: ImageVector by lazy { symbolIcon("ChevronUp", "M480,432L324,588Q313,599 296,599Q279,599 268,588Q257,577 257,560Q257,543 268,532L452,348Q464,336 480,336Q496,336 508,348L692,532Q703,543 703,560Q703,577 692,588Q681,599 664,599Q647,599 636,588L480,432Z") }
+
+    @DrawableRes val LogOutRes: Int = R.drawable.ic_log_out
+    val LogOut: ImageVector by lazy { symbolIcon("LogOut", "M200,840Q167,840 143.5,816.5Q120,793 120,760L120,200Q120,167 143.5,143.5Q167,120 200,120L440,120Q457,120 468.5,131.5Q480,143 480,160Q480,177 468.5,188.5Q457,200 440,200L200,200Q200,200 200,200Q200,200 200,200L200,760Q200,760 200,760Q200,760 200,760L440,760Q457,760 468.5,771.5Q480,783 480,800Q480,817 468.5,828.5Q457,840 440,840L200,840ZM687,520L400,520Q383,520 371.5,508.5Q360,497 360,480Q360,463 371.5,451.5Q383,440 400,440L687,440L612,365Q601,354 601,338Q601,322 612,310Q623,298 640,297.5Q657,297 669,309L812,452Q824,464 824,480Q824,496 812,508L669,651Q657,663 640.5,662.5Q624,662 612,650Q601,638 601.5,621.5Q602,605 613,594L687,520Z") }
+
+    @DrawableRes val LanguagesRes: Int = R.drawable.ic_languages
+    val Languages: ImageVector by lazy { symbolIcon("Languages", "M603,758L569,855Q565,866 555,873Q545,880 533,880Q513,880 500.5,863.5Q488,847 496,827L648,425Q653,414 663,407Q673,400 685,400L715,400Q727,400 737,407Q747,414 752,425L904,828Q912,847 900,863.5Q888,880 868,880Q855,880 845.5,873Q836,866 831,854L797,758L603,758ZM362,559L188,732Q177,743 160.5,743.5Q144,744 132,732Q121,721 121,704Q121,687 132,676L306,502Q271,467 242.5,422Q214,377 190,320L274,320Q294,359 314,388Q334,417 362,446Q395,413 430.5,353.5Q466,294 484,240L80,240Q63,240 51.5,228.5Q40,217 40,200Q40,183 51.5,171.5Q63,160 80,160L320,160L320,120Q320,103 331.5,91.5Q343,80 360,80Q377,80 388.5,91.5Q400,103 400,120L400,160L640,160Q657,160 668.5,171.5Q680,183 680,200Q680,217 668.5,228.5Q657,240 640,240L564,240Q543,312 501,388Q459,464 418,504L514,602L484,684L362,559ZM628,688L772,688L700,484L628,688Z") }
+
+    @DrawableRes val PaletteRes: Int = R.drawable.ic_palette
+    val Palette: ImageVector by lazy { symbolIcon("Palette", "M480,880Q398,880 325,848.5Q252,817 197.5,762.5Q143,708 111.5,635Q80,562 80,480Q80,397 112.5,324Q145,251 200.5,197Q256,143 330,111.5Q404,80 488,80Q568,80 639,107.5Q710,135 763.5,183.5Q817,232 848.5,298.5Q880,365 880,442Q880,557 810,618.5Q740,680 640,680L566,680Q557,680 553.5,685Q550,690 550,696Q550,708 565,730.5Q580,753 580,782Q580,832 552.5,856Q525,880 480,880ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480L480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480ZM260,520Q286,520 303,503Q320,486 320,460Q320,434 303,417Q286,400 260,400Q234,400 217,417Q200,434 200,460Q200,486 217,503Q234,520 260,520ZM380,360Q406,360 423,343Q440,326 440,300Q440,274 423,257Q406,240 380,240Q354,240 337,257Q320,274 320,300Q320,326 337,343Q354,360 380,360ZM580,360Q606,360 623,343Q640,326 640,300Q640,274 623,257Q606,240 580,240Q554,240 537,257Q520,274 520,300Q520,326 537,343Q554,360 580,360ZM700,520Q726,520 743,503Q760,486 760,460Q760,434 743,417Q726,400 700,400Q674,400 657,417Q640,434 640,460Q640,486 657,503Q674,520 700,520ZM480,800Q489,800 494.5,795Q500,790 500,782Q500,768 485,749Q470,730 470,692Q470,650 499,625Q528,600 570,600L640,600Q706,600 753,561.5Q800,523 800,442Q800,321 707.5,240.5Q615,160 488,160Q352,160 256,253Q160,346 160,480Q160,613 253.5,706.5Q347,800 480,800Z") }
+
+    @DrawableRes val NavigationRes: Int = R.drawable.ic_navigation
+    val Navigation: ImageVector by lazy { symbolIcon("Navigation", "M480,720L222,830Q209,835 197.5,832.5Q186,830 178,822Q170,814 167.5,802Q165,790 170,777L443,162Q448,150 458.5,144Q469,138 480,138Q491,138 501.5,144Q512,150 517,162L790,777Q795,790 792.5,802Q790,814 782,822Q774,830 762.5,832.5Q751,835 738,830L480,720ZM284,716L480,632L676,716L480,276L284,716ZM480,632L480,632L480,632L480,632L480,632Z") }
+
+    @DrawableRes val PhoneRes: Int = R.drawable.ic_phone
+    val Phone: ImageVector by lazy { symbolIcon("Phone", "M798,840Q673,840 551,785.5Q429,731 329,631Q229,531 174.5,409Q120,287 120,162Q120,144 132,132Q144,120 162,120L324,120Q338,120 349,129.5Q360,139 362,152L388,292Q390,308 387,319Q384,330 376,338L279,436Q299,473 326.5,507.5Q354,542 387,574Q418,605 452,631.5Q486,658 524,680L618,586Q627,577 641.5,572.5Q656,568 670,570L808,598Q822,602 831,612.5Q840,623 840,636L840,798Q840,816 828,828Q816,840 798,840ZM241,360L307,294Q307,294 307,294Q307,294 307,294L290,200Q290,200 290,200Q290,200 290,200L201,200Q201,200 201,200Q201,200 201,200Q206,241 215,281Q224,321 241,360ZM599,718Q638,735 678.5,745Q719,755 760,758Q760,758 760,758Q760,758 760,758L760,670Q760,670 760,670Q760,670 760,670L666,651Q666,651 666,651Q666,651 666,651L599,718ZM241,360Q241,360 241,360Q241,360 241,360Q241,360 241,360Q241,360 241,360L241,360Q241,360 241,360Q241,360 241,360L241,360Q241,360 241,360Q241,360 241,360L241,360ZM599,718L599,718Q599,718 599,718Q599,718 599,718L599,718Q599,718 599,718Q599,718 599,718L599,718Q599,718 599,718Q599,718 599,718Q599,718 599,718Q599,718 599,718Z") }
+
+    @DrawableRes val ListViewRes: Int = R.drawable.ic_list_view
+    val ListView: ImageVector by lazy { symbolIcon("ListView", "M400,760Q383,760 371.5,748.5Q360,737 360,720Q360,703 371.5,691.5Q383,680 400,680L800,680Q817,680 828.5,691.5Q840,703 840,720Q840,737 828.5,748.5Q817,760 800,760L400,760ZM400,520Q383,520 371.5,508.5Q360,497 360,480Q360,463 371.5,451.5Q383,440 400,440L800,440Q817,440 828.5,451.5Q840,463 840,480Q840,497 828.5,508.5Q817,520 800,520L400,520ZM400,280Q383,280 371.5,268.5Q360,257 360,240Q360,223 371.5,211.5Q383,200 400,200L800,200Q817,200 828.5,211.5Q840,223 840,240Q840,257 828.5,268.5Q817,280 800,280L400,280ZM200,800Q167,800 143.5,776.5Q120,753 120,720Q120,687 143.5,663.5Q167,640 200,640Q233,640 256.5,663.5Q280,687 280,720Q280,753 256.5,776.5Q233,800 200,800ZM200,560Q167,560 143.5,536.5Q120,513 120,480Q120,447 143.5,423.5Q167,400 200,400Q233,400 256.5,423.5Q280,447 280,480Q280,513 256.5,536.5Q233,560 200,560ZM200,320Q167,320 143.5,296.5Q120,273 120,240Q120,207 143.5,183.5Q167,160 200,160Q233,160 256.5,183.5Q280,207 280,240Q280,273 256.5,296.5Q233,320 200,320Z") }
+
+    @DrawableRes val MinusRes: Int = R.drawable.ic_minus
+    val Minus: ImageVector by lazy { symbolIcon("Minus", "M240,520Q223,520 211.5,508.5Q200,497 200,480Q200,463 211.5,451.5Q223,440 240,440L720,440Q737,440 748.5,451.5Q760,463 760,480Q760,497 748.5,508.5Q737,520 720,520L240,520Z") }
+
+    @DrawableRes val MoreVertRes: Int = R.drawable.ic_more_vert
+    val MoreVert: ImageVector by lazy { symbolIcon("MoreVert", "M480,800Q447,800 423.5,776.5Q400,753 400,720Q400,687 423.5,663.5Q447,640 480,640Q513,640 536.5,663.5Q560,687 560,720Q560,753 536.5,776.5Q513,800 480,800ZM480,560Q447,560 423.5,536.5Q400,513 400,480Q400,447 423.5,423.5Q447,400 480,400Q513,400 536.5,423.5Q560,447 560,480Q560,513 536.5,536.5Q513,560 480,560ZM480,320Q447,320 423.5,296.5Q400,273 400,240Q400,207 423.5,183.5Q447,160 480,160Q513,160 536.5,183.5Q560,207 560,240Q560,273 536.5,296.5Q513,320 480,320Z") }
+
+    @DrawableRes val CheckRes: Int = R.drawable.ic_check
+    val Check: ImageVector by lazy { symbolIcon("Check", "M382,606L721,267Q733,255 749,255Q765,255 777,267Q789,279 789,295.5Q789,312 777,324L410,692Q398,704 382,704Q366,704 354,692L182,520Q170,508 170.5,491.5Q171,475 183,463Q195,451 211.5,451Q228,451 240,463L382,606Z") }
+
+    @DrawableRes val ShareRes: Int = R.drawable.ic_share
+    val Share: ImageVector by lazy { symbolIcon("Share", "M720,880Q670,880 635,845Q600,810 600,760Q600,753 601,745.5Q602,738 604,732L322,568Q305,583 284,591.5Q263,600 240,600Q190,600 155,565Q120,530 120,480Q120,430 155,395Q190,360 240,360Q263,360 284,368.5Q305,377 322,392L604,228Q602,222 601,214.5Q600,207 600,200Q600,150 635,115Q670,80 720,80Q770,80 805,115Q840,150 840,200Q840,250 805,285Q770,320 720,320Q697,320 676,311.5Q655,303 638,288L356,452Q358,458 359,465.5Q360,473 360,480Q360,487 359,494.5Q358,502 356,508L638,672Q655,657 676,648.5Q697,640 720,640Q770,640 805,675Q840,710 840,760Q840,810 805,845Q770,880 720,880ZM720,240Q737,240 748.5,228.5Q760,217 760,200Q760,183 748.5,171.5Q737,160 720,160Q703,160 691.5,171.5Q680,183 680,200Q680,217 691.5,228.5Q703,240 720,240ZM240,520Q257,520 268.5,508.5Q280,497 280,480Q280,463 268.5,451.5Q257,440 240,440Q223,440 211.5,451.5Q200,463 200,480Q200,497 211.5,508.5Q223,520 240,520ZM720,800Q737,800 748.5,788.5Q760,777 760,760Q760,743 748.5,731.5Q737,720 720,720Q703,720 691.5,731.5Q680,743 680,760Q680,777 691.5,788.5Q703,800 720,800ZM720,200Q720,200 720,200Q720,200 720,200Q720,200 720,200Q720,200 720,200Q720,200 720,200Q720,200 720,200Q720,200 720,200Q720,200 720,200ZM240,480Q240,480 240,480Q240,480 240,480Q240,480 240,480Q240,480 240,480Q240,480 240,480Q240,480 240,480Q240,480 240,480Q240,480 240,480ZM720,760Q720,760 720,760Q720,760 720,760Q720,760 720,760Q720,760 720,760Q720,760 720,760Q720,760 720,760Q720,760 720,760Q720,760 720,760Z") }
+
+    @DrawableRes val ThumbUpRes: Int = R.drawable.ic_thumb_up
+    val ThumbUp: ImageVector by lazy { symbolIcon("ThumbUp", "M840,320Q872,320 896,344Q920,368 920,400L920,480Q920,487 918,495Q916,503 914,510L794,792Q785,812 764,826Q743,840 720,840L280,840Q280,840 280,840Q280,840 280,840L280,320Q280,320 280,320Q280,320 280,320L520,82Q535,67 555.5,64.5Q576,62 595,72Q614,82 623,100Q632,118 627,137L582,320L840,320ZM360,354L360,760Q360,760 360,760Q360,760 360,760L720,760Q720,760 720,760Q720,760 720,760L840,480L840,400Q840,400 840,400Q840,400 840,400L480,400L534,180L360,354ZM160,840Q127,840 103.5,816.5Q80,793 80,760L80,400Q80,367 103.5,343.5Q127,320 160,320L280,320Q280,320 280,320Q280,320 280,320L280,400L160,400Q160,400 160,400Q160,400 160,400L160,760Q160,760 160,760Q160,760 160,760L280,760L280,840Q280,840 280,840Q280,840 280,840L160,840ZM360,760L360,354L360,354L360,400L360,400Q360,400 360,400Q360,400 360,400L360,480L360,760Q360,760 360,760Q360,760 360,760L360,760Q360,760 360,760Q360,760 360,760Z") }
+
+    @DrawableRes val ThumbDownRes: Int = R.drawable.ic_thumb_down
+    val ThumbDown: ImageVector by lazy { symbolIcon("ThumbDown", "M120,640Q88,640 64,616Q40,592 40,560L40,480Q40,473 42,465Q44,457 46,450L166,168Q175,148 196,134Q217,120 240,120L680,120Q680,120 680,120Q680,120 680,120L680,640Q680,640 680,640Q680,640 680,640L440,878Q425,893 404.5,895.5Q384,898 365,888Q346,878 337,860Q328,842 333,823L378,640L120,640ZM600,606L600,200Q600,200 600,200Q600,200 600,200L240,200Q240,200 240,200Q240,200 240,200L120,480L120,560Q120,560 120,560Q120,560 120,560L480,560L426,780L600,606ZM800,120Q833,120 856.5,143.5Q880,167 880,200L880,560Q880,593 856.5,616.5Q833,640 800,640L680,640Q680,640 680,640Q680,640 680,640L680,560L800,560Q800,560 800,560Q800,560 800,560L800,200Q800,200 800,200Q800,200 800,200L680,200L680,120Q680,120 680,120Q680,120 680,120L800,120ZM600,200L600,606L600,606L600,560L600,560Q600,560 600,560Q600,560 600,560L600,480L600,200Q600,200 600,200Q600,200 600,200L600,200Q600,200 600,200Q600,200 600,200Z") }
+
+    @DrawableRes val Volume2Res: Int = R.drawable.ic_volume_up
+    val Volume2: ImageVector by lazy { symbolIcon("Volume2", "M760,479Q760,396 716,327.5Q672,259 598,225Q583,218 576,203.5Q569,189 574,174Q580,158 595.5,151Q611,144 627,151Q724,194 782,282.5Q840,371 840,479Q840,587 782,675.5Q724,764 627,807Q611,814 595.5,807Q580,800 574,784Q569,769 576,754.5Q583,740 598,733Q672,699 716,630.5Q760,562 760,479ZM280,600L160,600Q143,600 131.5,588.5Q120,577 120,560L120,400Q120,383 131.5,371.5Q143,360 160,360L280,360L412,228Q431,209 455.5,219.5Q480,230 480,257L480,703Q480,730 455.5,740.5Q431,751 412,732L280,600ZM660,480Q660,522 641,559.5Q622,597 591,621Q581,627 570.5,621.5Q560,616 560,604L560,354Q560,342 570.5,336.5Q581,331 591,337Q622,362 641,400Q660,438 660,480ZM400,354L314,440L200,440L200,520L314,520L400,606L400,354ZM300,480L300,480L300,480L300,480L300,480L300,480L300,480Z") }
+
+    @DrawableRes val VolumeOffRes: Int = R.drawable.ic_volume_off
+    val VolumeOff: ImageVector by lazy { symbolIcon("VolumeOff", "M671,783Q660,790 649,796Q638,802 626,807Q611,814 595.5,807Q580,800 574,784Q568,769 575.5,754.5Q583,740 598,733Q605,730 611,726.5Q617,723 623,719L480,592L480,703Q480,730 455.5,740.5Q431,751 412,732L280,600L160,600Q143,600 131.5,588.5Q120,577 120,560L120,400Q120,383 131.5,371.5Q143,360 160,360L248,360L84,196Q73,185 73,168Q73,151 84,140Q95,129 112,129Q129,129 140,140L820,820Q831,831 831,848Q831,865 820,876Q809,887 792,887Q775,887 764,876L671,783ZM760,479Q760,396 716,327.5Q672,259 598,225Q583,218 576,203.5Q569,189 574,174Q580,158 595.5,151Q611,144 627,151Q724,194 782,282Q840,370 840,479Q840,512 834,544.5Q828,577 817,607Q809,629 792.5,634.5Q776,640 762,635Q748,630 739.5,617Q731,604 739,587Q750,561 755,534.5Q760,508 760,479ZM591,337Q624,358 642,400Q660,442 660,480Q660,485 660,490Q660,495 659,500Q657,513 645,517Q633,521 623,511L572,460Q566,454 563,446.5Q560,439 560,431L560,354Q560,342 570.5,336.5Q581,331 591,337ZM390,278Q384,272 384,264Q384,256 390,250L412,228Q431,209 455.5,219.5Q480,230 480,257L480,320Q480,334 468,339Q456,344 446,334L390,278ZM400,606L400,512L328,440L328,440L200,440L200,520L314,520L400,606ZM364,476L364,476L364,476L364,476L364,476L364,476L364,476L364,476Z") }
+
+    @DrawableRes val MessageCircleRes: Int = R.drawable.ic_message_circle
+    val MessageCircle: ImageVector by lazy { symbolIcon("MessageCircle", "M240,720L148,812Q129,831 104.5,820.5Q80,810 80,783L80,160Q80,127 103.5,103.5Q127,80 160,80L800,80Q833,80 856.5,103.5Q880,127 880,160L880,640Q880,673 856.5,696.5Q833,720 800,720L240,720ZM206,640L800,640Q800,640 800,640Q800,640 800,640L800,160Q800,160 800,160Q800,160 800,160L160,160Q160,160 160,160Q160,160 160,160L160,685L206,640ZM160,640L160,640L160,160Q160,160 160,160Q160,160 160,160L160,160Q160,160 160,160Q160,160 160,160L160,640Q160,640 160,640Q160,640 160,640L160,640Z") }
+
+    @DrawableRes val TrendingUpRes: Int = R.drawable.ic_trending_up
+    val TrendingUp: ImageVector by lazy { symbolIcon("TrendingUp", "M108,705Q96,693 96.5,676.5Q97,660 108,649L319,435Q342,412 376,412Q410,412 433,435L536,539Q536,539 536,539Q536,539 536,539L744,333L680,333Q663,333 651.5,321.5Q640,310 640,293Q640,276 651.5,264.5Q663,253 680,253L840,253Q857,253 868.5,264.5Q880,276 880,293L880,453Q880,470 868.5,481.5Q857,493 840,493Q823,493 811.5,481.5Q800,470 800,453L800,389L593,596Q570,619 536,619Q502,619 479,596L376,493Q376,493 376,493Q376,493 376,493L164,705Q153,716 136,716Q119,716 108,705Z") }
+
+    @DrawableRes val TrendingDownRes: Int = R.drawable.ic_trending_down
+    val TrendingDown: ImageVector by lazy { symbolIcon("TrendingDown", "M744,640L536,434Q536,434 536,434Q536,434 536,434L433,537Q410,560 376,560Q342,560 319,537L108,324Q97,313 96.5,296.5Q96,280 108,268Q119,257 136,257Q153,257 164,268L376,480Q376,480 376,480Q376,480 376,480L479,377Q502,354 536,354Q570,354 593,377L800,584L800,520Q800,503 811.5,491.5Q823,480 840,480Q857,480 868.5,491.5Q880,503 880,520L880,680Q880,697 868.5,708.5Q857,720 840,720L680,720Q663,720 651.5,708.5Q640,697 640,680Q640,663 651.5,651.5Q663,640 680,640L744,640Z") }
+
+    @DrawableRes val ContrastRes: Int = R.drawable.ic_contrast
+    val Contrast: ImageVector by lazy { symbolIcon("Contrast", "M480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM520,797Q639,782 719.5,692.5Q800,603 800,480Q800,357 719.5,267.5Q639,178 520,163L520,797Z") }
+
+    @DrawableRes val MenuRes: Int = R.drawable.ic_menu
+    val Menu: ImageVector by lazy { symbolIcon("Menu", "M160,720Q143,720 131.5,708.5Q120,697 120,680Q120,663 131.5,651.5Q143,640 160,640L800,640Q817,640 828.5,651.5Q840,663 840,680Q840,697 828.5,708.5Q817,720 800,720L160,720ZM160,520Q143,520 131.5,508.5Q120,497 120,480Q120,463 131.5,451.5Q143,440 160,440L800,440Q817,440 828.5,451.5Q840,463 840,480Q840,497 828.5,508.5Q817,520 800,520L160,520ZM160,320Q143,320 131.5,308.5Q120,297 120,280Q120,263 131.5,251.5Q143,240 160,240L800,240Q817,240 828.5,251.5Q840,263 840,280Q840,297 828.5,308.5Q817,320 800,320L160,320Z") }
+
+    @DrawableRes val PersonRes: Int = R.drawable.ic_person
+    val Person: ImageVector by lazy { symbolIcon("Person", "M480,480Q414,480 367,433Q320,386 320,320Q320,254 367,207Q414,160 480,160Q546,160 593,207Q640,254 640,320Q640,386 593,433Q546,480 480,480ZM160,720L160,688Q160,654 177.5,625.5Q195,597 224,582Q286,551 350,535.5Q414,520 480,520Q546,520 610,535.5Q674,551 736,582Q765,597 782.5,625.5Q800,654 800,688L800,720Q800,753 776.5,776.5Q753,800 720,800L240,800Q207,800 183.5,776.5Q160,753 160,720ZM240,720L720,720L720,688Q720,677 714.5,668Q709,659 700,654Q646,627 591,613.5Q536,600 480,600Q424,600 369,613.5Q314,627 260,654Q251,659 245.5,668Q240,677 240,688L240,720ZM480,400Q513,400 536.5,376.5Q560,353 560,320Q560,287 536.5,263.5Q513,240 480,240Q447,240 423.5,263.5Q400,287 400,320Q400,353 423.5,376.5Q447,400 480,400ZM480,320Q480,320 480,320Q480,320 480,320Q480,320 480,320Q480,320 480,320Q480,320 480,320Q480,320 480,320Q480,320 480,320Q480,320 480,320ZM480,720L480,720Q480,720 480,720Q480,720 480,720Q480,720 480,720Q480,720 480,720Q480,720 480,720Q480,720 480,720Q480,720 480,720Q480,720 480,720L480,720L480,720Z") }
+
 }

@@ -1,5 +1,5 @@
 {
-  "_disclaimer": "PLACEHOLDER AGRONOMY RULES — verify all humidity, temperature, rainfall, and disease thresholds against local BRRI/BARI/DAE crop protection bulletins before production field advisory use.",
+  "_sourceNote": "Threshold estimates for early weather risk screening using MET Norway rain (mm), humidity, temperature, and wind speed (m/s); confirm locally with DAE.",
   "rules": [
     {
       "id": "rice_blast_window",
@@ -9,10 +9,9 @@
       "maxTempC": 30.0,
       "minHumidityPct": 78,
       "minRainMm": 0.5,
-      "minRainProbPct": 45,
       "weight": 26,
-      "noteBn": "ধানের ব্লাস্ট অনুকূল আর্দ্র ও মাঝারি তাপমাত্রা (উৎস: placeholder BRRI থ্রেশহোল্ড)",
-      "noteEn": "Conducive temperature & humidity window for rice blast (placeholder rule)"
+      "noteBn": "ধানের ব্লাস্ট অনুকূল আর্দ্র ও মাঝারি তাপমাত্রা (প্রাথমিক অনুমান)",
+      "noteEn": "Conducive temperature & humidity window for rice blast (early estimate)"
     },
     {
       "id": "rice_blb_sheath_rain",
@@ -22,10 +21,9 @@
       "maxTempC": 35.0,
       "minHumidityPct": 80,
       "minRainMm": 3.0,
-      "minRainProbPct": 60,
       "weight": 24,
-      "noteBn": "বৃষ্টি ও উচ্চ আর্দ্রতায় ধানের পাতা পোড়া/খোলপচা ঝুঁকি (placeholder rule)",
-      "noteEn": "Warm rainy window favors rice bacterial leaf blight & sheath blight (placeholder rule)"
+      "noteBn": "বৃষ্টি ও উচ্চ আর্দ্রতায় ধানের পাতা পোড়া/খোলপচা ঝুঁকি (প্রাথমিক অনুমান)",
+      "noteEn": "Warm rainy window favors rice bacterial leaf blight & sheath blight (early estimate)"
     },
     {
       "id": "potato_veg_late_blight",
@@ -35,10 +33,9 @@
       "maxTempC": 25.0,
       "minHumidityPct": 80,
       "minRainMm": 0.5,
-      "minRainProbPct": 40,
       "weight": 28,
-      "noteBn": "ঠান্ডা ও কুয়াশাচ্ছন্ন আর্দ্র আবহাওয়ায় আলু/টমেটোর ধসা রোগের উচ্চ ঝুঁকি (placeholder rule)",
-      "noteEn": "Cool, humid window strongly favors potato & tomato late blight (placeholder rule)"
+      "noteBn": "ঠান্ডা ও কুয়াশাচ্ছন্ন আর্দ্র আবহাওয়ায় আলু/টমেটোর ধসা রোগের উচ্চ ঝুঁকি (প্রাথমিক অনুমান)",
+      "noteEn": "Cool, humid window strongly favors potato & tomato late blight (early estimate)"
     },
     {
       "id": "wheat_rust_blast",
@@ -48,10 +45,9 @@
       "maxTempC": 29.0,
       "minHumidityPct": 75,
       "minRainMm": 1.0,
-      "minRainProbPct": 45,
       "weight": 25,
-      "noteBn": "আর্দ্র আবহাওয়ায় গমের ব্লাস্ট ও মরিচা রোগের ঝুঁকি (placeholder rule)",
-      "noteEn": "Humid weather favors wheat blast & rust development (placeholder rule)"
+      "noteBn": "আর্দ্র আবহাওয়ায় গমের ব্লাস্ট ও মরিচা রোগের ঝুঁকি (প্রাথমিক অনুমান)",
+      "noteEn": "Humid weather favors wheat blast & rust development (early estimate)"
     },
     {
       "id": "horticulture_anthracnose_mildew",
@@ -61,10 +57,9 @@
       "maxTempC": 33.0,
       "minHumidityPct": 76,
       "minRainMm": 1.5,
-      "minRainProbPct": 50,
       "weight": 22,
-      "noteBn": "উচ্চ আর্দ্রতা ও বৃষ্টিতে অ্যানথ্রাকনোজ/সিগাটোকা বিস্তার ঝুঁকি (placeholder rule)",
-      "noteEn": "Humid rainy spell increases anthracnose & leaf spot pressure (placeholder rule)"
+      "noteBn": "উচ্চ আর্দ্রতা ও বৃষ্টিতে অ্যানথ্রাকনোজ/সিগাটোকা বিস্তার ঝুঁকি (প্রাথমিক অনুমান)",
+      "noteEn": "Humid rainy spell increases anthracnose & leaf spot pressure (early estimate)"
     },
     {
       "id": "jute_stem_rot",
@@ -74,10 +69,9 @@
       "maxTempC": 36.0,
       "minHumidityPct": 78,
       "minRainMm": 2.0,
-      "minRainProbPct": 50,
       "weight": 22,
-      "noteBn": "উষ্ণ ও স্যাঁতসেঁতে আবহাওয়ায় পাটের কাণ্ড পচা ঝুঁকি (placeholder rule)",
-      "noteEn": "Warm wet conditions elevate jute stem rot risk (placeholder rule)"
+      "noteBn": "উষ্ণ ও স্যাঁতসেঁতে আবহাওয়ায় পাটের কাণ্ড পচা ঝুঁকি (প্রাথমিক অনুমান)",
+      "noteEn": "Warm wet conditions elevate jute stem rot risk (early estimate)"
     },
     {
       "id": "general_high_humidity_fungal",
@@ -87,10 +81,18 @@
       "maxTempC": 36.0,
       "minHumidityPct": 82,
       "minRainMm": 2.0,
-      "minRainProbPct": 55,
       "weight": 20,
-      "noteBn": "অতিরিক্ত আর্দ্রতা ও বৃষ্টির কারণে ছত্রাকজনিত সংক্রমণের ঝুঁকি বেশি (placeholder rule)",
-      "noteEn": "High humidity and rain raise fungal spread risk across crops (placeholder rule)"
+      "noteBn": "অতিরিক্ত আর্দ্রতা ও বৃষ্টির কারণে ছত্রাকজনিত সংক্রমণের ঝুঁকি বেশি (প্রাথমিক অনুমান)",
+      "noteEn": "High humidity and rain raise fungal spread risk across crops (early estimate)"
+    },
+    {
+      "id": "general_strong_wind_spray_caution",
+      "crops": ["*"],
+      "diseases": [],
+      "minWindSpeedMs": 5.0,
+      "weight": 14,
+      "noteBn": "দমকা বাতাসে স্প্রে ভেসে যাওয়ার ঝুঁকি রয়েছে; বাতাস কমলে স্প্রে করুন (প্রাথমিক অনুমান)",
+      "noteEn": "Strong wind increases spray drift risk; delay spraying until wind eases (early estimate)"
     },
     {
       "id": "general_moderate_moisture",
@@ -100,10 +102,9 @@
       "maxTempC": 38.0,
       "minHumidityPct": 72,
       "minRainMm": 0.5,
-      "minRainProbPct": 35,
       "weight": 12,
-      "noteBn": "মাঝারি আর্দ্রতায় নিয়মিত পাতা পর্যবেক্ষণ জরুরি (placeholder rule)",
-      "noteEn": "Moderate humidity warrants routine leaf inspection (placeholder rule)"
+      "noteBn": "মাঝারি আর্দ্রতায় নিয়মিত পাতা পর্যবেক্ষণ জরুরি (প্রাথমিক অনুমান)",
+      "noteEn": "Moderate humidity warrants routine leaf inspection (early estimate)"
     }
   ]
 }

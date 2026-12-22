@@ -3,17 +3,29 @@ package com.example.data.offline
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
+import android.util.Log
 import android.util.LruCache
 import androidx.core.graphics.scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.UUID
+
+sealed interface ScanPhotoDecodeResult {
+    data class Success(val bitmap: Bitmap, val rawFileBytes: Long) : ScanPhotoDecodeResult
+    data class Failure(val isOutOfMemory: Boolean, val cause: Throwable? = null) : ScanPhotoDecodeResult
+}
 
 object ScanImageCodec {
+    private const val TAG = "ScanImageCodec"
     private const val MAX_DIM_PX = 420
     private const val MAX_BASE64_CHARS = 140_000
     const val THUMB_MAX_DIM_PX = 200
@@ -21,6 +33,7 @@ object ScanImageCodec {
     const val THUMB_MAX_BASE64_CHARS = 24_000
     const val DISK_CACHE_MAX_BYTES = 50L * 1024L * 1024L
     private const val DISK_CACHE_DIR = "scan_media_cache"
+    private const val DECODE_TMP_DIR = "scan_decode_tmp"
     private const val CACHE_MAX_ENTRIES = 24
     private const val SCAN_ID_CACHE_MAX_ENTRIES = 16
 
@@ -28,33 +41,194 @@ object ScanImageCodec {
     private val scanBitmapById = object : LruCache<String, Bitmap>(SCAN_ID_CACHE_MAX_ENTRIES) {}
     private val diskCacheLock = Any()
 
+    /**
+     * Reads the picked/captured URI completely into a temporary local file before decoding so
+     * cloud-backed Photo Picker URIs never truncate or fail on a second openInputStream,
+     * preserves EXIF orientation (camera + gallery), and retries with higher inSampleSize +
+     * RGB_565 on OutOfMemoryError.
+     */
+    suspend fun decodeScanBitmapFromUri(
+        context: Context,
+        uri: Uri,
+        maxDimPx: Int = 1200
+    ): ScanPhotoDecodeResult = withContext(Dispatchers.IO) {
+        val tmpDir = File(context.applicationContext.cacheDir, DECODE_TMP_DIR).apply { mkdirs() }
+        val tmpFile = File(tmpDir, "pick_${UUID.randomUUID()}.tmp")
+        try {
+            val input = context.contentResolver.openInputStream(uri)
+                ?: return@withContext ScanPhotoDecodeResult.Failure(
+                    isOutOfMemory = false,
+                    cause = IllegalStateException("ContentResolver returned null stream for URI")
+                )
+            var bytesCopied = 0L
+            input.use { src ->
+                FileOutputStream(tmpFile).use { dst ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = src.read(buffer)
+                        if (read < 0) break
+                        if (read > 0) {
+                            dst.write(buffer, 0, read)
+                            bytesCopied += read
+                        }
+                    }
+                    dst.flush()
+                }
+            }
+            if (bytesCopied <= 0L || !tmpFile.exists() || tmpFile.length() <= 0L) {
+                return@withContext ScanPhotoDecodeResult.Failure(
+                    isOutOfMemory = false,
+                    cause = IllegalStateException("Picked photo stream was empty")
+                )
+            }
+            decodeScanBitmapFromFile(tmpFile, maxDimPx = maxDimPx)
+        } catch (oom: OutOfMemoryError) {
+            Log.w(TAG, "OOM buffering scan photo URI", oom)
+            ScanPhotoDecodeResult.Failure(isOutOfMemory = true, cause = oom)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed reading scan photo URI: ${t.javaClass.simpleName}", t)
+            ScanPhotoDecodeResult.Failure(isOutOfMemory = false, cause = t)
+        } finally {
+            runCatching { if (tmpFile.exists()) tmpFile.delete() }
+        }
+    }
+
+    fun decodeScanBitmapFromFile(
+        file: File,
+        maxDimPx: Int = 1200
+    ): ScanPhotoDecodeResult {
+        if (!file.exists() || !file.isFile || file.length() <= 0L) {
+            return ScanPhotoDecodeResult.Failure(
+                isOutOfMemory = false,
+                cause = IllegalStateException("Image file missing or empty")
+            )
+        }
+        val rawBytes = file.length()
+        val safeMaxDim = maxDimPx.coerceIn(256, 2048)
+
+        val exifOrientation = runCatching {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val outW = bounds.outWidth
+        val outH = bounds.outHeight
+        if (outW <= 0 || outH <= 0) {
+            return ScanPhotoDecodeResult.Failure(
+                isOutOfMemory = false,
+                cause = IllegalStateException("Invalid image dimensions ($outW x $outH)")
+            )
+        }
+
+        val maxSide = maxOf(outW, outH)
+        val maxPixels = safeMaxDim.toLong() * safeMaxDim.toLong()
+        var sampleSize = 1
+        while ((maxSide / sampleSize) > safeMaxDim ||
+            ((outW.toLong() / sampleSize) * (outH.toLong() / sampleSize)) > (maxPixels * 2L)
+        ) {
+            sampleSize *= 2
+        }
+
+        var decoded: Bitmap? = null
+        var lastOom: OutOfMemoryError? = null
+        for (attempt in 0 until 4) {
+            val preferredConfig = if (attempt == 0) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = preferredConfig
+            }
+            try {
+                decoded = BitmapFactory.decodeFile(file.absolutePath, opts)
+                if (decoded != null) break
+            } catch (oom: OutOfMemoryError) {
+                lastOom = oom
+                Log.w(TAG, "OOM decoding image at sampleSize=$sampleSize; retrying smaller", oom)
+            }
+            sampleSize *= 2
+        }
+
+        val baseBitmap = decoded ?: return ScanPhotoDecodeResult.Failure(
+            isOutOfMemory = lastOom != null,
+            cause = lastOom ?: IllegalStateException("BitmapFactory.decodeFile returned null")
+        )
+
+        return try {
+            val oriented = applyExifOrientation(baseBitmap, exifOrientation)
+            val scaled = if (oriented.width > safeMaxDim || oriented.height > safeMaxDim) {
+                val resized = scaleDown(oriented, safeMaxDim)
+                if (resized !== oriented && !oriented.isRecycled) {
+                    oriented.recycle()
+                }
+                resized
+            } else {
+                oriented
+            }
+            val softwareBitmap = ensureSoftwareBitmap(scaled)
+            ScanPhotoDecodeResult.Success(bitmap = softwareBitmap, rawFileBytes = rawBytes)
+        } catch (oom: OutOfMemoryError) {
+            Log.w(TAG, "OOM rotating/scaling decoded bitmap; falling back to downscaled original", oom)
+            val emergency = runCatching { scaleDown(baseBitmap, (safeMaxDim / 2).coerceAtLeast(320)) }.getOrNull()
+            if (emergency != null && !emergency.isRecycled) {
+                ScanPhotoDecodeResult.Success(bitmap = ensureSoftwareBitmap(emergency), rawFileBytes = rawBytes)
+            } else {
+                ScanPhotoDecodeResult.Failure(isOutOfMemory = true, cause = oom)
+            }
+        } catch (t: Throwable) {
+            if (!baseBitmap.isRecycled) {
+                ScanPhotoDecodeResult.Success(bitmap = ensureSoftwareBitmap(baseBitmap), rawFileBytes = rawBytes)
+            } else {
+                ScanPhotoDecodeResult.Failure(isOutOfMemory = false, cause = t)
+            }
+        }
+    }
+
     suspend fun decodeDownsampledBitmapFromUri(
         context: Context,
         uri: Uri,
         maxDimPx: Int = 1200
-    ): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            val bounds = context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { opts ->
-                    BitmapFactory.decodeStream(stream, null, opts)
-                }
-            } ?: return@withContext null
+    ): Bitmap? = when (val res = decodeScanBitmapFromUri(context, uri, maxDimPx)) {
+        is ScanPhotoDecodeResult.Success -> res.bitmap
+        is ScanPhotoDecodeResult.Failure -> null
+    }
 
-            val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
-            if (maxSide <= 0) return@withContext null
-            var sampleSize = 1
-            while (maxSide / sampleSize > maxDimPx) {
-                sampleSize *= 2
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        var needsTransform = true
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
             }
-            context.contentResolver.openInputStream(uri)?.use { decodeStream ->
-                BitmapFactory.decodeStream(
-                    decodeStream,
-                    null,
-                    BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                )
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
             }
-        } catch (_: Throwable) {
-            null
+            else -> needsTransform = false
+        }
+        if (!needsTransform) return bitmap
+        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        if (rotated !== bitmap && !bitmap.isRecycled) {
+            bitmap.recycle()
+        }
+        return rotated
+    }
+
+    private fun ensureSoftwareBitmap(bitmap: Bitmap): Bitmap {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            bitmap.config == Bitmap.Config.HARDWARE
+        ) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
+        } else {
+            bitmap
         }
     }
 

@@ -77,7 +77,6 @@ import com.example.ui.components.FreeInteractiveMap
 import com.example.ui.components.SkeletonScanList
 import com.example.ui.components.localizeDigits
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.actionCardBorder
 import com.example.ui.theme.appCardBorder
 import com.example.ui.theme.appFilterChipBorder
@@ -249,7 +248,7 @@ fun NearbyScreen(
                         .testTag("nearby_close_button")
                 ) {
                     Icon(
-                        imageVector = AppIcons.Close,
+                        imageVector = AppIcons.ArrowBack,
                         contentDescription = strings.close,
                         tint = MaterialTheme.colorScheme.onBackground
                     )
@@ -257,7 +256,7 @@ fun NearbyScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = strings.nearbyScreenTitle,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
@@ -270,7 +269,6 @@ fun NearbyScreen(
                     Text(
                         text = subtitleParts.joinToString(" • "),
                         style = MaterialTheme.typography.labelMedium,
-                        fontFamily = PlusJakartaFontFamily,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -415,7 +413,6 @@ fun NearbyScreen(
                                     Text(
                                         text = localizedPlacesCount,
                                         style = MaterialTheme.typography.labelMedium,
-                                        fontFamily = PlusJakartaFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -527,7 +524,6 @@ fun NearbyScreen(
                                     Text(
                                         text = localizedPlacesCount,
                                         style = MaterialTheme.typography.labelMedium,
-                                        fontFamily = PlusJakartaFontFamily,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -791,8 +787,7 @@ private fun NearbyFilterAndRadiusRows(
                 border = appFilterChipBorder(sel),
                 label = {
                     Text(
-                        text = kmText,
-                        fontFamily = PlusJakartaFontFamily
+                        text = kmText
                     )
                 },
                 modifier = Modifier
@@ -918,6 +913,9 @@ private fun NearbyListContent(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val showDirectoryFallback = uiState.filteredPlaces.isEmpty() &&
+        (uiState.usingFallbackOffices || uiState.places.isEmpty() || uiState.selectedTypeFilter == PlaceType.KRISHI_OFFICE)
     when {
         uiState.isLoading && uiState.filteredPlaces.isEmpty() -> {
             SkeletonScanList(
@@ -934,6 +932,23 @@ private fun NearbyListContent(
                 isError = true,
                 onAction = onRetry,
                 modifier = modifier.testTag("nearby_error_card")
+            )
+        }
+        showDirectoryFallback -> {
+            DaeDirectoryFallbackCard(
+                strings = strings,
+                showResetFilters = uiState.places.isNotEmpty() &&
+                    (uiState.selectedTypeFilter != null || uiState.radiusKm < 15),
+                resetFiltersLabel = localizeDigits(strings.nearbyResetFiltersBtn, language),
+                onOpenWebsite = {
+                    val webIntent = Intent(Intent.ACTION_VIEW, "https://dae.gov.bd".toUri()).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(webIntent) }
+                },
+                onCallKrishi = { dialPhone(context, "16123") },
+                onResetFilters = onResetFilters,
+                modifier = modifier
             )
         }
         uiState.filteredPlaces.isEmpty() -> {
@@ -963,6 +978,104 @@ private fun NearbyListContent(
                         onNavigate = { onNavigatePlace(place) },
                         onCall = { phone -> onCallPhone(place, phone) }
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DaeDirectoryFallbackCard(
+    strings: UiStrings,
+    showResetFilters: Boolean,
+    resetFiltersLabel: String,
+    onOpenWebsite: () -> Unit,
+    onCallKrishi: () -> Unit,
+    onResetFilters: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = standardTonalSurfaceColor(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("nearby_dae_directory_fallback_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.AgroOffice,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = strings.nearbyFallbackDirectoryBanner,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            FilledTonalButton(
+                onClick = onOpenWebsite,
+                shape = RoundedCornerShape(14.dp),
+                colors = appTonalButtonColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("nearby_dae_website_btn")
+            ) {
+                Icon(
+                    imageVector = AppIcons.ExternalLink,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.nearbyDaeWebsiteBtn,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            OutlinedButton(
+                onClick = onCallKrishi,
+                shape = RoundedCornerShape(14.dp),
+                colors = appOutlinedButtonColors(),
+                border = appOutlinedButtonBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("nearby_call_krishi_16123_btn")
+            ) {
+                Icon(
+                    imageVector = AppIcons.Phone,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.escalateCallKrishiCenterBtn,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (showResetFilters) {
+                TextButton(
+                    onClick = onResetFilters,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .heightIn(min = 48.dp)
+                        .testTag("nearby_clear_filters_button")
+                ) {
+                    Text(resetFiltersLabel)
                 }
             }
         }
@@ -1026,7 +1139,6 @@ private fun NearbyPlaceCard(
                 Text(
                     text = distanceLabel,
                     style = MaterialTheme.typography.labelLarge,
-                    fontFamily = PlusJakartaFontFamily,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
@@ -1128,8 +1240,7 @@ private fun NearbyPlaceCard(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = place.phone,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = PlusJakartaFontFamily
+                            style = MaterialTheme.typography.labelMedium
                         )
                     }
                 }
@@ -1192,7 +1303,6 @@ private fun SelectedPlaceDetailCard(
                     Text(
                         text = distanceLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        fontFamily = PlusJakartaFontFamily,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
@@ -1305,8 +1415,7 @@ private fun SelectedPlaceDetailCard(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "${strings.nearbyCallBtn}: ${place.phone}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = PlusJakartaFontFamily
+                            style = MaterialTheme.typography.labelMedium
                         )
                     }
                 }

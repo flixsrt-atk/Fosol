@@ -211,11 +211,14 @@ class Phase6QualityAndReleaseTest {
     @Test
     fun `play compliance strings, legal urls, baseline profile, and least-privilege manifest checks pass`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val privacyUrl = context.getString(R.string.privacy_policy_url)
-        val deletionUrl = context.getString(R.string.account_deletion_url)
+        val privacyUrl = BuildConfig.PRIVACY_POLICY_URL
+        val termsUrl = BuildConfig.TERMS_OF_USE_URL
+        val deletionUrl = BuildConfig.ACCOUNT_DELETION_URL
         assertTrue(privacyUrl.startsWith("https://"))
+        assertTrue(termsUrl.startsWith("https://"))
         assertTrue(deletionUrl.startsWith("https://"))
         assertFalse(privacyUrl.contains("example.com"))
+        assertFalse(termsUrl.contains("example.com"))
         assertFalse(deletionUrl.contains("example.com"))
 
         val appName = context.getString(R.string.app_name)
@@ -237,5 +240,9 @@ class Phase6QualityAndReleaseTest {
         assertTrue("Project root found", projectRoot != null)
         assertTrue(File(projectRoot!!, "app/src/main/baseline-prof.txt").exists())
         assertTrue(File(projectRoot, "benchmark/src/main/java/com/example/benchmark/ColdStartAndHistoryBenchmark.kt").exists())
+        assertTrue(File(projectRoot, "index.html").exists())
+        assertTrue(File(projectRoot, "privacy-policy.html").exists())
+        assertTrue(File(projectRoot, "terms.html").exists())
+        assertTrue(File(projectRoot, "account-deletion.html").exists())
     }
 }

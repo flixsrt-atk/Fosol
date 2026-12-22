@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.data.model.NearbyPlace
 import com.example.data.model.PlaceType
+import com.example.data.model.RecommendedProduct
 import org.json.JSONArray
 import kotlin.math.roundToInt
 
@@ -14,8 +15,17 @@ data class UpazilaAgriOfficeEntry(
     val lat: Double,
     val lon: Double,
     val phone: String?,
-    val source: String
+    val source: String,
+    val verified: Boolean = false
 ) {
+    fun isVerifiedDisplaySafe(): Boolean {
+        if (!verified) return false
+        val cleanPhone = phone?.trim().orEmpty()
+        if (name.isBlank() || cleanPhone.isBlank()) return false
+        return listOf(name, upazila, district, cleanPhone, source)
+            .none { RecommendedProduct.containsPlaceholderMarker(it) }
+    }
+
     fun toNearbyPlace(distanceMeters: Int): NearbyPlace {
         val cleanId = "upazila_${upazila}_${district}"
             .lowercase()
@@ -29,7 +39,7 @@ data class UpazilaAgriOfficeEntry(
             longitude = lon,
             distanceMeters = distanceMeters.coerceAtLeast(10),
             address = listOf(upazila, district).filter { it.isNotBlank() }.joinToString(", "),
-            phone = phone,
+            phone = phone?.trim()?.takeIf { it.isNotBlank() && !RecommendedProduct.containsPlaceholderMarker(it) },
             isFallbackReference = true,
             sourceLabel = source
         )
@@ -54,9 +64,7 @@ object UpazilaAgriOfficeCatalog {
         }.onFailure { err ->
             Log.w(TAG, "Failed loading $ASSET_NAME", err)
         }.getOrNull().orEmpty()
-        if (parsed.isNotEmpty()) {
-            cachedEntries = parsed
-        }
+        cachedEntries = parsed
         return parsed
     }
 
@@ -71,24 +79,26 @@ object UpazilaAgriOfficeCatalog {
             val district = obj.optString("district").trim()
             val lat = obj.optDouble("lat", Double.NaN)
             val lon = obj.optDouble("lon", Double.NaN)
+            val verified = obj.optBoolean("verified", false)
             if (name.isEmpty() || lat.isNaN() || lon.isNaN()) continue
             val rawPhone = if (obj.isNull("phone")) "" else obj.optString("phone", "")
             val cleanPhone = rawPhone.trim().takeIf {
-                it.isNotEmpty() && !it.contains("TODO", ignoreCase = true)
+                it.isNotEmpty() && !RecommendedProduct.containsPlaceholderMarker(it)
             }
             val source = obj.optString("source").trim()
-                .ifBlank { "Placeholder Upazila Directory (verify at dae.gov.bd)" }
-            out.add(
-                UpazilaAgriOfficeEntry(
-                    name = name,
-                    upazila = upazila,
-                    district = district,
-                    lat = lat,
-                    lon = lon,
-                    phone = cleanPhone,
-                    source = source
-                )
+            val entry = UpazilaAgriOfficeEntry(
+                name = name,
+                upazila = upazila,
+                district = district,
+                lat = lat,
+                lon = lon,
+                phone = cleanPhone,
+                source = source,
+                verified = verified
             )
+            if (entry.isVerifiedDisplaySafe()) {
+                out.add(entry)
+            }
         }
         return out
     }

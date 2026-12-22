@@ -200,10 +200,11 @@ class Phase1BackendHardeningTest {
                 RecommendedProduct(
                     id = "prod_1",
                     title = "Approved Fungicide",
-                    activeIngredient = "TODO: Verify active ingredient",
+                    activeIngredient = "Tricyclazole 75% WP",
                     doseGuide = "Follow label",
                     waitingPeriod = "14 days",
-                    protectiveGear = "Gloves"
+                    protectiveGear = "Gloves",
+                    verificationRequired = false
                 ).toWireString()
             )
         )

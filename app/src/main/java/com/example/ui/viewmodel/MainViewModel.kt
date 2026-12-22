@@ -8,8 +8,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.analytics.AnalyticsEvents
+import com.example.data.firebase.ScanDiagnosticsTracker
+import com.example.data.firebase.ScanImageSource
 import com.example.data.firebase.currentAppCheckMode
+import com.example.data.legal.ConsentState
+import com.example.data.legal.ConsentTelemetryController
+import com.example.data.legal.ConsentVersions
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.work.WorkManager
@@ -52,6 +58,7 @@ import com.example.data.offline.PerceptualPhotoHash
 import com.example.data.offline.ProcessSyncLock
 import com.example.data.offline.RecoveryTimelineAnalyzer
 import com.example.data.offline.ScanImageCodec
+import com.example.data.offline.ScanPhotoDecodeResult
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
 import com.example.data.repository.LanguageRepository
@@ -87,6 +94,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -110,7 +118,9 @@ sealed interface DiagnosisUiState {
     data class Success(
         val scan: ScanRecord,
         val savedToHistory: Boolean,
-        val agronomistNote: String
+        val agronomistNote: String,
+        val saveErrorMessage: String? = null,
+        val isRetryingSave: Boolean = false
     ) : DiagnosisUiState
 
     data class OfflineQueued(
@@ -195,7 +205,8 @@ data class DuplicateScanPrompt(
     val cropVariety: String?,
     val farmerNotes: String?,
     val selectedFarm: FarmRecord?,
-    val distanceBits: Int
+    val distanceBits: Int,
+    val imageSource: ScanImageSource = ScanImageSource.UNKNOWN
 )
 
 class MainViewModel(
@@ -235,6 +246,15 @@ class MainViewModel(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
                 initialValue = if (languageRepository == null) true else null
+            )
+
+    private val fallbackConsentState = MutableStateFlow<ConsentState?>(null)
+    val consentState: StateFlow<ConsentState?> =
+        (languageRepository?.consentStateFlow?.map<ConsentState, ConsentState?> { it } ?: fallbackConsentState)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = null
             )
 
     private val fallbackDistrictUpazila = MutableStateFlow("")
@@ -514,6 +534,16 @@ class MainViewModel(
     private var lastOfflineBitmap: Bitmap? = null
     private var activeOriginalBitmap: Bitmap? = null
     private var activeActualAfterBitmap: Bitmap? = null
+    private data class PendingSaveRetryPayload(
+        val scan: ScanRecord,
+        val encodedImage: String?,
+        val bitmap: Bitmap,
+        val parentScan: ScanRecord?,
+        val source: ScanImageSource,
+        val lastThrowable: Throwable? = null
+    )
+    @Volatile
+    private var pendingRetrySavePayload: PendingSaveRetryPayload? = null
     private var analyzeJob: Job? = null
     private var followUpJob: Job? = null
     private var retrySyncJob: Job? = null
@@ -570,6 +600,7 @@ class MainViewModel(
         viewModelScope.launch {
             var wasOnline = isOnline.value
             if (wasOnline && !activeSessionCancelled.value) {
+                syncUserConsentRecord(_currentLanguage.value)
                 preloadNearbyIfNeeded(_currentLanguage.value)
                 refreshWeather(_currentLanguage.value, forceRefresh = false)
                 triggerLegacyMediaMigration()
@@ -584,6 +615,7 @@ class MainViewModel(
                     launch(Dispatchers.IO) {
                         runCatching { aiRepository.warmUpAppCheckIfReady() }
                     }
+                    syncUserConsentRecord(_currentLanguage.value)
                     preloadNearbyIfNeeded(_currentLanguage.value)
                     refreshWeather(_currentLanguage.value, forceRefresh = false)
                     triggerLegacyMediaMigration()
@@ -926,10 +958,17 @@ class MainViewModel(
 
             translateActiveJob?.cancel()
 
+            val refreshedSaveErr = if (!activeDiag.savedToHistory && activeDiag.saveErrorMessage != null) {
+                mapFirestoreSaveError(pendingRetrySavePayload?.lastThrowable, language)
+            } else {
+                activeDiag.saveErrorMessage
+            }
+
             if (origScan.languageCode == language.code) {
                 _diagnosisState.value = activeDiag.copy(
                     scan = origScan.mergeMutableMetadataFrom(currentScan),
-                    agronomistNote = origNote
+                    agronomistNote = origNote,
+                    saveErrorMessage = refreshedSaveErr
                 )
                 if (origCompPair != null && ba.activeScanId == key) {
                     _beforeAfterState.value = ba.copy(
@@ -943,7 +982,8 @@ class MainViewModel(
                     _diagnosisState.value = activeDiag.copy(
                         scan = applyTranslationToScan(origScan, cached, language)
                             .mergeMutableMetadataFrom(currentScan),
-                        agronomistNote = cached.agronomistNote
+                        agronomistNote = cached.agronomistNote,
+                        saveErrorMessage = refreshedSaveErr
                     )
                     if (!cached.comparisonSummary.isNullOrBlank() || cached.observedDifferences.isNotEmpty()) {
                         _beforeAfterState.value = _beforeAfterState.value.copy(
@@ -961,7 +1001,8 @@ class MainViewModel(
                     val (fallbackScan, fallbackNote) = applyLocalCatalogFallbackTranslation(origScan, origNote, language)
                     _diagnosisState.value = activeDiag.copy(
                         scan = fallbackScan.mergeMutableMetadataFrom(currentScan),
-                        agronomistNote = fallbackNote
+                        agronomistNote = fallbackNote,
+                        saveErrorMessage = refreshedSaveErr
                     )
                     if (networkMonitor.refresh()) {
                         translateActiveJob = viewModelScope.launch {
@@ -1181,8 +1222,46 @@ class MainViewModel(
     fun refreshNetworkAndSync(language: AppLanguage = _currentLanguage.value) {
         _currentLanguage.value = language
         if (networkMonitor.refresh()) {
+            syncUserConsentRecord(language)
             refreshWeather(language, forceRefresh = false)
             syncSignal.trySend(0L)
+        }
+    }
+
+    fun syncUserConsentRecord(
+        language: AppLanguage = _currentLanguage.value,
+        requiredVersion: Int = ConsentVersions.CURRENT_TERMS_VERSION
+    ) {
+        val langRepo = languageRepository ?: return
+        if (currentUserId.isBlank() || activeSessionCancelled.value) return
+        viewModelScope.launch {
+            if (!networkMonitor.refresh()) return@launch
+            val state = langRepo.consentStateFlow.firstOrNull() ?: return@launch
+            if (!state.isAcceptedForVersion(requiredVersion)) return@launch
+            val syncedVersion = langRepo.getSyncedConsentVersion(currentUserId)
+            if (syncedVersion >= state.termsVersion) return@launch
+            val res = repository.syncUserConsentIfNeeded(
+                userId = currentUserId,
+                termsVersion = state.termsVersion,
+                appVersion = BuildConfig.VERSION_NAME,
+                languageCode = language.code,
+                analyticsEnabled = state.analyticsEnabled
+            )
+            if (res.isSuccess) {
+                runCatching { langRepo.markConsentSynced(currentUserId, state.termsVersion) }
+            }
+        }
+    }
+
+    fun setAnalyticsConsentEnabled(enabled: Boolean) {
+        val langRepo = languageRepository ?: return
+        viewModelScope.launch {
+            langRepo.setConsentAnalytics(enabled)
+            val updatedState = (consentState.value ?: langRepo.consentStateFlow.firstOrNull())
+                ?.copy(analyticsEnabled = enabled)
+            appContext?.let { ctx ->
+                ConsentTelemetryController.sync(ctx, updatedState)
+            }
         }
     }
 
@@ -1210,6 +1289,7 @@ class MainViewModel(
         followUpJob?.cancel()
         translateActiveJob?.cancel()
         lastOfflineBitmap = null
+        pendingRetrySavePayload = null
         _duplicateScanPrompt.value = null
         _diagnosisState.value = DiagnosisUiState.Idle
         _followUpState.value = FollowUpUiState.Idle
@@ -1404,18 +1484,24 @@ class MainViewModel(
         val strings = stringsFor(language)
         beforeAfterCompareJob?.cancel()
         viewModelScope.launch {
-            val decoded = ScanImageCodec.decodeDownsampledBitmapFromUri(context, uri, maxDimPx = 1200)
-            if (decoded == null) {
-                if (_beforeAfterState.value.activeScanId == scanKey || _beforeAfterState.value.activeScanId.isBlank()) {
-                    _beforeAfterState.value = _beforeAfterState.value.copy(
-                        activeScanId = scanKey,
-                        isComparingActual = false,
-                        errorMessage = strings.beforeAfterLoadError
-                    )
+            when (val decodeResult = ScanImageCodec.decodeScanBitmapFromUri(context, uri, maxDimPx = 1200)) {
+                is ScanPhotoDecodeResult.Failure -> {
+                    if (_beforeAfterState.value.activeScanId == scanKey || _beforeAfterState.value.activeScanId.isBlank()) {
+                        _beforeAfterState.value = _beforeAfterState.value.copy(
+                            activeScanId = scanKey,
+                            isComparingActual = false,
+                            errorMessage = if (decodeResult.isOutOfMemory) {
+                                strings.scanPhotoMemoryError
+                            } else {
+                                strings.beforeAfterLoadError
+                            }
+                        )
+                    }
                 }
-                return@launch
+                is ScanPhotoDecodeResult.Success -> {
+                    applyActualAfterBitmap(decodeResult.bitmap, scan, language)
+                }
             }
-            applyActualAfterBitmap(decoded, scan, language)
         }
     }
 
@@ -1799,6 +1885,7 @@ class MainViewModel(
 
     fun refreshFarmWeatherAlerts(language: AppLanguage) {
         val ctx = appContext ?: return
+        val repo = weatherRepository ?: return
         if (!networkMonitor.refresh()) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -1806,7 +1893,8 @@ class MainViewModel(
                     context = ctx,
                     userId = currentUserId,
                     language = language,
-                    notifyUser = false
+                    notifyUser = false,
+                    weatherProvider = com.example.data.weather.MetNorwayWeatherProvider(repo)
                 )
             }
         }
@@ -1968,17 +2056,24 @@ class MainViewModel(
         farmerNotes: String?,
         selectedFarm: FarmRecord?,
         language: AppLanguage,
-        bypassDuplicateCheck: Boolean = false
+        bypassDuplicateCheck: Boolean = false,
+        imageSource: ScanImageSource = ScanImageSource.UNKNOWN
     ) {
         _currentLanguage.value = language
         analyzeJob?.cancel()
         followUpJob?.cancel()
+        pendingRetrySavePayload = null
         _duplicateScanPrompt.value = null
         _followUpState.value = FollowUpUiState.Idle
         val strings = stringsFor(language)
         val cleanVariety = cropVariety?.trim()?.takeIf { it.isNotBlank() }
         val cleanNotes = farmerNotes?.trim()?.takeIf { it.isNotBlank() }
         val activeParentScan = _followUpParentScan.value
+        val effectiveImageSource = if (activeParentScan != null) {
+            ScanImageSource.FOLLOW_UP
+        } else {
+            imageSource
+        }
 
         analyzeJob = viewModelScope.launch {
             val photoHash = withContext(Dispatchers.Default) {
@@ -1994,7 +2089,8 @@ class MainViewModel(
                         cropVariety = cleanVariety,
                         farmerNotes = cleanNotes,
                         selectedFarm = selectedFarm,
-                        distanceBits = duplicateMatch.second
+                        distanceBits = duplicateMatch.second,
+                        imageSource = imageSource
                     )
                     return@launch
                 }
@@ -2071,7 +2167,9 @@ class MainViewModel(
                             language = language,
                             locationLabelHint = quickLocationLabel,
                             parentScan = activeParentScan,
-                            farmContext = selectedFarm
+                            farmContext = selectedFarm,
+                            imageSource = effectiveImageSource,
+                            isOnlineHint = true
                         )
                     }
                     nearbyDeferred.await() to aiDeferred.await()
@@ -2171,12 +2269,38 @@ class MainViewModel(
                                 }
                             }
                         }
+                        val saveThrowable = saveResult.exceptionOrNull()
+                        val saveErrMsg = if (saveResult.isFailure) {
+                            val activeLangForErr = _currentLanguage.value
+                            if (saveThrowable != null) {
+                                ScanDiagnosticsTracker.updateFirestoreSaveError(
+                                    throwable = saveThrowable,
+                                    online = networkMonitor.refresh(),
+                                    source = effectiveImageSource,
+                                    imageSizeBytes = encodedImage?.length?.toLong() ?: 0L
+                                )
+                            }
+                            pendingRetrySavePayload = PendingSaveRetryPayload(
+                                scan = draftScan,
+                                encodedImage = encodedImage,
+                                bitmap = bitmap,
+                                parentScan = activeParentScan,
+                                source = effectiveImageSource,
+                                lastThrowable = saveThrowable
+                            )
+                            mapFirestoreSaveError(saveThrowable, activeLangForErr)
+                        } else {
+                            pendingRetrySavePayload = null
+                            null
+                        }
                         _followUpParentScan.value = null
                         originalScanByKey[scanCacheKey(savedScan)] = savedScan to diagnosis.agronomistNote
                         _diagnosisState.value = DiagnosisUiState.Success(
                             scan = savedScan,
                             savedToHistory = saveResult.isSuccess,
-                            agronomistNote = diagnosis.agronomistNote
+                            agronomistNote = diagnosis.agronomistNote,
+                            saveErrorMessage = saveErrMsg,
+                            isRetryingSave = false
                         )
                         if (!isUserOnScanScreen) {
                             notificationHelper?.notifyBackgroundScanCompleted(
@@ -2218,7 +2342,7 @@ class MainViewModel(
                                 throwable = error
                             )
                             _diagnosisState.value = DiagnosisUiState.Error(
-                                message = error.localizedMessage ?: strings.errorGeneric,
+                                message = aiRepository.resolveUserFacingErrorMessage(error, language),
                                 requiresReauth = authExpired
                             )
                         }
@@ -2232,11 +2356,113 @@ class MainViewModel(
                     reason = AnalyticsEvents.categorizeError(e),
                     throwable = e
                 )
+                val friendlyMsg = aiRepository.resolveUserFacingErrorMessage(e, language)
+                ScanDiagnosticsTracker.recordError(
+                    throwable = e,
+                    online = networkMonitor.refresh(),
+                    imageSizeBytes = 0L,
+                    source = effectiveImageSource,
+                    modelUsed = "none",
+                    executionPath = com.example.data.firebase.AiExecutionPath.NOT_STARTED,
+                    limitedUseTokenUsed = true,
+                    localizedErrorShown = friendlyMsg
+                )
                 _diagnosisState.value = DiagnosisUiState.Error(
-                    message = e.localizedMessage ?: strings.errorGeneric,
+                    message = friendlyMsg,
                     requiresReauth = CropAiRepository.isAuthExpiredError(e)
                 )
             }
+        }
+    }
+
+    fun retrySaveDiagnosis(language: AppLanguage = _currentLanguage.value) {
+        val payload = pendingRetrySavePayload ?: return
+        val current = _diagnosisState.value as? DiagnosisUiState.Success ?: return
+        if (current.isRetryingSave) return
+        _diagnosisState.value = current.copy(isRetryingSave = true)
+
+        viewModelScope.launch {
+            val saveResult = repository.saveScan(
+                userId = currentUserId,
+                scan = payload.scan,
+                fullImageBase64 = payload.encodedImage
+            )
+            if (saveResult.isSuccess) {
+                val savedScan = saveResult.getOrNull() ?: payload.scan
+                pendingRetrySavePayload = null
+                if (savedScan.id.isNotBlank()) {
+                    ScanImageCodec.putCachedBitmapForScan(savedScan.id, payload.bitmap)
+                }
+                prependScanToPagedLists(savedScan)
+                val parentObj = payload.parentScan
+                val parentId = parentObj?.id?.takeIf { it.isNotBlank() }
+                if (parentId != null && savedScan.id.isNotBlank()) {
+                    repository.linkFollowUpScan(currentUserId, parentId, savedScan.id)
+                    AnalyticsEvents.logFollowUpAdded()
+                    val prevPct = parentObj.recoveryProbability?.toInt()
+                    val currPct = savedScan.recoveryProbability?.toInt()
+                    val delta = if (prevPct != null && currPct != null) currPct - prevPct else null
+                    val trend = RecoveryTimelineAnalyzer.classifyTrend(parentObj, savedScan, delta)
+                    launch(Dispatchers.IO) {
+                        runCatching {
+                            treatmentPlanRepository?.recordFollowUpOutcome(
+                                userId = currentUserId,
+                                parentScanId = parentId,
+                                trend = trend,
+                                newRecoveryPercent = currPct
+                            )
+                        }
+                    }
+                }
+                val latest = _diagnosisState.value as? DiagnosisUiState.Success
+                if (latest != null) {
+                    originalScanByKey[scanCacheKey(savedScan)] = savedScan to latest.agronomistNote
+                    _diagnosisState.value = latest.copy(
+                        scan = savedScan,
+                        savedToHistory = true,
+                        saveErrorMessage = null,
+                        isRetryingSave = false
+                    )
+                }
+                _syncStatusMessage.value = stringsFor(language).scanSaveSuccessToast
+            } else {
+                val err = saveResult.exceptionOrNull()
+                if (err != null) {
+                    ScanDiagnosticsTracker.updateFirestoreSaveError(
+                        throwable = err,
+                        online = networkMonitor.refresh(),
+                        source = payload.source,
+                        imageSizeBytes = payload.encodedImage?.length?.toLong() ?: 0L
+                    )
+                }
+                pendingRetrySavePayload = payload.copy(lastThrowable = err)
+                val latest = _diagnosisState.value as? DiagnosisUiState.Success
+                if (latest != null) {
+                    _diagnosisState.value = latest.copy(
+                        savedToHistory = false,
+                        saveErrorMessage = mapFirestoreSaveError(err, _currentLanguage.value),
+                        isRetryingSave = false
+                    )
+                }
+            }
+        }
+    }
+
+    private fun mapFirestoreSaveError(error: Throwable?, language: AppLanguage): String {
+        val strings = stringsFor(language)
+        val firestoreEx = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        val msg = error?.message.orEmpty().lowercase()
+        return if (firestoreEx?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+            firestoreEx?.code == FirebaseFirestoreException.Code.INVALID_ARGUMENT ||
+            firestoreEx?.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION ||
+            msg.contains("permission_denied") ||
+            msg.contains("permission denied")
+        ) {
+            strings.scanSavePermissionDeniedDesc
+        } else {
+            strings.scanSaveGenericDesc
         }
     }
 
@@ -2592,7 +2818,9 @@ class MainViewModel(
             language = language,
             nearbyContext = nearbyContext,
             parentScan = parentScan,
-            farmContext = farmContext
+            farmContext = farmContext,
+            imageSource = ScanImageSource.OFFLINE_SYNC,
+            isOnlineHint = true
         )
         if (first.isSuccess) return first
 
@@ -2608,7 +2836,9 @@ class MainViewModel(
                     language = language,
                     nearbyContext = nearbyContext,
                     parentScan = parentScan,
-                    farmContext = farmContext
+                    farmContext = farmContext,
+                    imageSource = ScanImageSource.OFFLINE_SYNC,
+                    isOnlineHint = true
                 )
             }
         }
@@ -2638,7 +2868,7 @@ class MainViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Follow-up stream failed", e)
                 _followUpState.value = FollowUpUiState.Error(
-                    message = e.localizedMessage ?: stringsFor(language).errorGeneric,
+                    message = aiRepository.resolveUserFacingErrorMessage(e, language),
                     requiresReauth = CropAiRepository.isAuthExpiredError(e)
                 )
             }
@@ -2980,6 +3210,7 @@ class MainViewModel(
                 originalScanByKey.clear()
                 originalComparisonByKey.clear()
                 runCatching { languageRepository?.clearUserDataKeepingLanguage() }
+                runCatching { ConsentTelemetryController.sync(workCtx, ConsentState()) }
             }
 
             // 7. Delete FirebaseAuth user ONLY AFTER all cloud & local data deletion succeeded

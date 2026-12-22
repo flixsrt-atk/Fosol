@@ -66,12 +66,13 @@ class Phase0InfrastructureTest {
         val loginTheme = resolveEffectiveThemePreference(
             saved = AppThemePreference(
                 colorSource = ColorSource.SystemWallpaper,
-                brightnessMode = ThemeBrightnessMode.DARK
+                brightnessMode = ThemeBrightnessMode.DARK,
+                followSystem = false
             ),
             isLoginScreen = true
         )
-        assertEquals(ColorSource.Botanical, loginTheme.colorSource)
-        assertEquals(ThemeBrightnessMode.LIGHT, loginTheme.brightnessMode)
+        assertEquals(ColorSource.SystemWallpaper, loginTheme.colorSource)
+        assertEquals(ThemeBrightnessMode.DARK, loginTheme.brightnessMode)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = LanguageRepository(context)

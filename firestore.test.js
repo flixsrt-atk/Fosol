@@ -1202,3 +1202,104 @@ test("Phase 5.1/5.3 Scan photoHash and qualityStatus enforce 16-char hash and OK
     })
   );
 });
+
+test("Part D UserConsent /users/{uid}/consents/{version} is create-only, strictly validated, and owner-deletable", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const acceptedAt = new Date(Date.now() - 5000);
+
+  const aliceConsentRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("consents")
+    .doc("1");
+
+  // Unauthenticated cannot read or write
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("consents").get()
+  );
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("consents").doc("1").set({
+      termsVersion: 1,
+      acceptedAt,
+      appVersion: "1.0",
+      language: "bn",
+      analytics: false,
+    })
+  );
+
+  // Valid create succeeds
+  await assertSucceeds(
+    aliceConsentRef.set({
+      termsVersion: 1,
+      acceptedAt,
+      appVersion: "1.0",
+      language: "bn",
+      analytics: false,
+    })
+  );
+
+  // Owner get and list succeed
+  await assertSucceeds(aliceConsentRef.get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("consents").get());
+
+  // Update is strictly forbidden (create-only)
+  await assertFails(aliceConsentRef.update({ analytics: true }));
+
+  // Cross-user read/write/delete fail
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("consents").doc("1").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("consents").doc("1").delete());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("consents").doc("2").set({
+      termsVersion: 2,
+      acceptedAt,
+      appVersion: "1.0",
+      language: "en",
+      analytics: true,
+    })
+  );
+
+  // Reject ghost field, version mismatch, bad language, or future timestamp
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("consents").doc("2").set({
+      termsVersion: 2,
+      acceptedAt,
+      appVersion: "1.0",
+      language: "en",
+      analytics: true,
+      extraField: "ghost",
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("consents").doc("2").set({
+      termsVersion: 3,
+      acceptedAt,
+      appVersion: "1.0",
+      language: "en",
+      analytics: true,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("consents").doc("2").set({
+      termsVersion: 2,
+      acceptedAt,
+      appVersion: "1.0",
+      language: "fr",
+      analytics: true,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("consents").doc("2").set({
+      termsVersion: 2,
+      acceptedAt: new Date(Date.now() + 60000),
+      appVersion: "1.0",
+      language: "en",
+      analytics: false,
+    })
+  );
+
+  // Owner delete succeeds (used by account deletion)
+  await assertSucceeds(aliceConsentRef.delete());
+});
+

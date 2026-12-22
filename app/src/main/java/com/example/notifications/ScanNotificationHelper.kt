@@ -257,7 +257,7 @@ class ScanNotificationHelper(private val context: Context) {
             strings.weatherRiskModerate
         }
         val title = String.format(strings.weatherAlertTitleFmt, farmName, riskLabel)
-        val body = "${strings.weatherAlertBodyHint} (${com.example.data.weather.OPEN_METEO_ATTRIBUTION})"
+        val body = "${strings.weatherAlertBodyHint} (${com.example.data.weather.MET_NORWAY_ATTRIBUTION})"
         val notification = NotificationCompat.Builder(appContext, WEATHER_ALERT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_crop)
             .setContentTitle(title)

@@ -9,7 +9,7 @@ This document maps the exact codebase data flows in `সুস্থ ফসল` 
 | Question | Answer | Evidence in Code |
 |---|---|---|
 | Does your app collect or share any of the required user data types? | **Yes** | Google Sign-In, Firestore user records, Gemini AI image analysis, Analytics/Crashlytics, optional coarse location. |
-| Is all of the user data collected by your app encrypted in transit? | **Yes** | All network endpoints use HTTPS/TLS (Firebase SDK, Open-Meteo `https://api.open-meteo.com`, Overpass `https://overpass-api.de`, OSM tiles `https://tile.openstreetmap.org`). |
+| Is all of the user data collected by your app encrypted in transit? | **Yes** | All network endpoints use HTTPS/TLS (Firebase SDK, MET Norway `https://api.met.no`, Overpass `https://overpass-api.de`, OSM tiles `https://tile.openstreetmap.org`). |
 | Which of the following methods of account creation does your app support? | **OAuth (Google Sign-In)** | `CredentialManager` + `GetSignInWithGoogleOption` -> Firebase Authentication (`AuthHelpers.kt`). |
 | Delete account URL (in-app + web link required) | **Yes** (In-app + Web: `https://healthycropping.app/account-deletion.html`) | In-app `"Account & data"` deletes Firestore `/farms`, `/scans` + `/media`, `/reminders`, `/plans`, `/feedback`, Room/DataStore/cache, and Firebase Auth account after re-auth. |
 
@@ -36,7 +36,7 @@ This document maps the exact codebase data flows in `সুস্থ ফসল` 
 ### C. Location
 - **Approximate location** (and optional runtime **Precise location** if farmer grants `ACCESS_FINE_LOCATION` on Nearby screen; coordinates are coarsened via `LocationPrivacy.coarsenLatLon` before persisting or querying weather)
   - **Collected**: Yes (only when user opens Nearby or enables farm weather checks; coarsened to ~1 km)
-  - **Shared**: Coarsened lat/lon sent to **Open-Meteo** (`WeatherRepository.kt`) for forecast and **OpenStreetMap Overpass API** (`NearbyLocatorService.kt`) for nearby agro dealers / DAE offices.
+  - **Shared**: Coarsened lat/lon (max 4 decimal places) sent to **MET Norway** (`https://api.met.no`, `WeatherRepository.kt`) for forecast and **OpenStreetMap Overpass API** (`NearbyLocatorService.kt`) for nearby agro dealers / DAE offices.
   - **Ephemeral**: Weather/nearby queries are ephemeral server calls; coarsened label/coordinates saved only inside user's farm/scan records if user saves a farm/scan.
   - **Required / Optional**: Optional (farmers can manually type District/Upazila without granting GPS permission)
   - **Purposes**: App functionality (Weather spray-risk advisories & nearby agriculture support locator)

@@ -36,6 +36,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+internal fun Context.findHostActivity(): Activity? = findActivity()
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,

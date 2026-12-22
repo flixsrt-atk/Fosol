@@ -43,7 +43,7 @@ data class ScanPageResult(
     val fromOfflineCache: Boolean = false
 )
 
-class FarmAndScanRepository(
+open class FarmAndScanRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
     private val isOnlineProvider: () -> Boolean = { true },
@@ -73,12 +73,13 @@ class FarmAndScanRepository(
     private suspend fun <T> awaitOfflineSafe(
         task: Task<T>,
         operationType: OperationType,
-        docPath: String
+        docPath: String,
+        onlineTimeoutMs: Long = 2500L
     ) {
         task.addOnFailureListener { error ->
             handleFirestoreError(error, operationType, docPath)
         }
-        val waitMillis = if (isOnlineProvider()) 2500L else 150L
+        val waitMillis = if (isOnlineProvider()) onlineTimeoutMs else 150L
         withTimeoutOrNull(waitMillis) {
             task.await()
         }
@@ -104,7 +105,7 @@ class FarmAndScanRepository(
         }
     }
 
-    fun observeFarms(userId: String): Flow<List<FarmRecord>> =
+    open fun observeFarms(userId: String): Flow<List<FarmRecord>> =
         db.collection("users").document(userId).collection("farms")
             .snapshots()
             .map { snapshot ->
@@ -140,7 +141,7 @@ class FarmAndScanRepository(
                 }
             }
 
-    fun observeScans(userId: String): Flow<List<ScanRecord>> =
+    open fun observeScans(userId: String): Flow<List<ScanRecord>> =
         db.collection("users").document(userId).collection("scans")
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(30)
@@ -564,7 +565,7 @@ class FarmAndScanRepository(
         }
     }
 
-    suspend fun saveScan(
+    open suspend fun saveScan(
         userId: String,
         scan: ScanRecord,
         fullImageBase64: String? = scan.imageBase64
@@ -590,7 +591,8 @@ class FarmAndScanRepository(
             awaitOfflineSafe(
                 task = batch.commit(),
                 operationType = OperationType.CREATE,
-                docPath = docPath
+                docPath = docPath,
+                onlineTimeoutMs = 8_000L
             )
             val nowTs = Timestamp.now()
             val saved = cleanScan.copy(
@@ -670,7 +672,7 @@ class FarmAndScanRepository(
         }
     }
 
-    suspend fun linkFollowUpScan(
+    open suspend fun linkFollowUpScan(
         userId: String,
         parentScanId: String,
         followUpScanId: String
@@ -784,7 +786,7 @@ class FarmAndScanRepository(
                 refsToDelete.add(scanDoc.reference)
             }
 
-            for (subcollection in listOf("farms", "reminders", "plans", "feedback")) {
+            for (subcollection in listOf("farms", "reminders", "plans", "feedback", "consents")) {
                 currentPath = "users/$uid/$subcollection"
                 val subSnap = userDocRef.collection(subcollection).get().await()
                 subSnap.documents.forEach { doc ->
@@ -806,6 +808,50 @@ class FarmAndScanRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, currentPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncUserConsentIfNeeded(
+        userId: String,
+        termsVersion: Int,
+        appVersion: String,
+        languageCode: String,
+        analyticsEnabled: Boolean
+    ): Result<Unit> {
+        val docId = termsVersion.toString()
+        val docPath = "users/$userId/consents/$docId"
+        return try {
+            val uid = requireAuthorizedUser(userId)
+            require(termsVersion in 1..999_999) { "termsVersion must be between 1 and 999999" }
+            val safeLang = if (languageCode.trim().lowercase() == "en") "en" else "bn"
+            val safeAppVer = appVersion.trim().ifBlank { "1.0" }.take(40)
+            val consentRef = db.collection("users")
+                .document(uid)
+                .collection("consents")
+                .document(docId)
+
+            val existing = runCatching {
+                val source = if (isOnlineProvider()) Source.SERVER else Source.DEFAULT
+                consentRef.get(source).await()
+            }.getOrNull()
+            if (existing?.exists() == true) {
+                return Result.success(Unit)
+            }
+
+            val payload = mapOf<String, Any>(
+                "termsVersion" to termsVersion,
+                "acceptedAt" to FieldValue.serverTimestamp(),
+                "appVersion" to safeAppVer,
+                "language" to safeLang,
+                "analytics" to analyticsEnabled
+            )
+            awaitOfflineSafe(consentRef.set(payload), OperationType.CREATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)
         }
     }

@@ -57,7 +57,6 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.LocalReduceMotion
-import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.appFilterChipBorder
 import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appOutlinedButtonBorder
@@ -227,7 +226,7 @@ fun OfflinePreliminaryCard(
                         ) {
                             Text(
                                 text = String.format(strings.offlineConfidenceFmt, report.confidencePercent),
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (report.confidencePercent >= 70) healthyColors.content else mildColors.content,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -531,7 +530,7 @@ fun OfflinePreliminaryCard(
                                 ) {
                                     Text(
                                         text = "$confidencePct%",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = confColors.content,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -552,7 +551,7 @@ fun OfflinePreliminaryCard(
                         if (sciName.isNotBlank()) {
                             Text(
                                 text = sciName,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = PlusJakartaFontFamily),
+                                style = MaterialTheme.typography.bodyMedium,
                                 fontStyle = FontStyle.Italic,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1033,7 +1032,7 @@ private fun LeafMetricTile(
         ) {
             Text(
                 text = "$percent%",
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = PlusJakartaFontFamily),
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = accentColor
             )

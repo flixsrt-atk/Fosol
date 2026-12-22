@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -76,6 +75,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.example.data.firebase.ScanImageSource
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.model.CareReminder
 import com.example.data.model.CropType
@@ -91,6 +91,7 @@ import com.example.data.offline.OfflineCropAnalyzer
 import com.example.data.offline.OfflinePreliminaryReport
 import com.example.data.offline.OfflineSymptomAnswers
 import com.example.data.offline.ScanImageCodec
+import com.example.data.offline.ScanPhotoDecodeResult
 import com.example.data.repository.RemoteConfigRepository
 import com.example.data.units.LocalUnitSettings
 import com.example.i18n.AppLanguage
@@ -181,7 +182,9 @@ fun ScanScreen(
     duplicateScanPrompt: DuplicateScanPrompt? = null,
     onViewDuplicateScan: ((DuplicateScanPrompt) -> Unit)? = null,
     onScanAnywayDuplicate: ((DuplicateScanPrompt) -> Unit)? = null,
-    onDismissDuplicatePrompt: () -> Unit = {}
+    onDismissDuplicatePrompt: () -> Unit = {},
+    onAnalyzePhotoWithSource: ((Bitmap, CropType, String?, String?, FarmRecord?, ScanImageSource) -> Unit)? = null,
+    onRetrySaveDiagnosis: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
@@ -190,6 +193,7 @@ fun ScanScreen(
     val varietyOptions = remember(selectedCrop) { CropVarietyCatalog.optionsFor(selectedCrop) }
 
     var capturedBitmap by remember(initialBitmap) { mutableStateOf(initialBitmap) }
+    var capturedImageSource by remember(initialBitmap) { mutableStateOf(ScanImageSource.UNKNOWN) }
     var photoSharpnessScore by remember(initialBitmap) { mutableStateOf<Double?>(null) }
     var reminderTargetPair by remember { mutableStateOf<Pair<ScanRecord, CareReminder?>?>(null) }
     var offlineReminderQueuedState by remember { mutableStateOf<DiagnosisUiState.OfflineQueued?>(null) }
@@ -230,21 +234,48 @@ fun ScanScreen(
         }
     }
 
-    fun loadPhotoAsync(uri: Uri) {
+    fun loadPhotoAsync(uri: Uri, source: ScanImageSource) {
         isDecodingPhoto = true
         mediaMessage = null
         coroutineScope.launch {
-            val bmp = withContext(Dispatchers.IO) {
-                decodeBitmapFromUri(context, uri)
-            }
+            val result = ScanImageCodec.decodeScanBitmapFromUri(context, uri, maxDimPx = 1200)
             isDecodingPhoto = false
-            if (bmp != null) {
-                capturedBitmap = bmp
-                mediaMessage = null
-                onResetScan()
-            } else {
-                mediaMessage = strings.errorGeneric
+            when (result) {
+                is ScanPhotoDecodeResult.Success -> {
+                    capturedBitmap = result.bitmap
+                    capturedImageSource = source
+                    mediaMessage = null
+                    onResetScan()
+                }
+                is ScanPhotoDecodeResult.Failure -> {
+                    mediaMessage = if (result.isOutOfMemory) {
+                        strings.scanPhotoMemoryError
+                    } else {
+                        strings.scanPhotoLoadError
+                    }
+                }
             }
+        }
+    }
+
+    val triggerAnalyze: (Bitmap) -> Unit = { targetBmp ->
+        if (onAnalyzePhotoWithSource != null) {
+            onAnalyzePhotoWithSource(
+                targetBmp,
+                selectedCrop,
+                selectedVariety.takeIf { it.isNotBlank() },
+                farmerNotes.takeIf { it.isNotBlank() },
+                selectedFarm,
+                capturedImageSource
+            )
+        } else {
+            onAnalyzePhoto(
+                targetBmp,
+                selectedCrop,
+                selectedVariety.takeIf { it.isNotBlank() },
+                farmerNotes.takeIf { it.isNotBlank() },
+                selectedFarm
+            )
         }
     }
 
@@ -252,7 +283,7 @@ fun ScanScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            loadPhotoAsync(uri)
+            loadPhotoAsync(uri, ScanImageSource.GALLERY)
         }
     }
 
@@ -261,7 +292,7 @@ fun ScanScreen(
     ) { success ->
         val uri = pendingCameraUri
         if (success && uri != null) {
-            loadPhotoAsync(uri)
+            loadPhotoAsync(uri, ScanImageSource.CAMERA)
         }
     }
 
@@ -318,14 +349,15 @@ fun ScanScreen(
                 .widthIn(max = 720.dp)
                 .fillMaxSize()
                 .testTag("scan_list"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Concise Header
             item {
                 Text(
                     text = strings.scanHeaderTitle,
                     style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -550,17 +582,12 @@ fun ScanScreen(
                                 items(CropType.manualCropEntries) { crop ->
                                     val isSelected = crop == selectedCrop
                                     Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isSelected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outline
-                                        ),
+                                        shape = RoundedCornerShape(50),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                        else standardTonalSurfaceColor(),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
-                                            .clip(RoundedCornerShape(16.dp))
+                                            .clip(RoundedCornerShape(50))
                                             .clickable { onSelectCrop(crop) }
                                             .testTag("scan_crop_${crop.wireName.lowercase()}")
                                     ) {
@@ -572,7 +599,7 @@ fun ScanScreen(
                                             Icon(
                                                 imageVector = cropIconFor(crop),
                                                 contentDescription = null,
-                                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
                                                 else MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -580,7 +607,7 @@ fun ScanScreen(
                                                 text = crop.label(strings),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
                                                 else MaterialTheme.colorScheme.onSurface
                                             )
                                         }
@@ -887,15 +914,7 @@ fun ScanScreen(
 
                         if (bmp != null && !hasReadyResult && diagnosisState !is DiagnosisUiState.Error) {
                             Button(
-                                onClick = {
-                                    onAnalyzePhoto(
-                                        bmp,
-                                        selectedCrop,
-                                        selectedVariety.takeIf { it.isNotBlank() },
-                                        farmerNotes.takeIf { it.isNotBlank() },
-                                        selectedFarm
-                                    )
-                                },
+                                onClick = { triggerAnalyze(bmp) },
                                 enabled = diagnosisState !is DiagnosisUiState.Analyzing,
                                 shape = RoundedCornerShape(18.dp),
                                 colors = appPrimaryButtonColors(),
@@ -1063,15 +1082,7 @@ fun ScanScreen(
                                 if (bmp != null) {
                                     if (diagnosisState.requiresReauth) {
                                         OutlinedButton(
-                                            onClick = {
-                                                onAnalyzePhoto(
-                                                    bmp,
-                                                    selectedCrop,
-                                                    selectedVariety.takeIf { it.isNotBlank() },
-                                                    farmerNotes.takeIf { it.isNotBlank() },
-                                                    selectedFarm
-                                                )
-                                            },
+                                            onClick = { triggerAnalyze(bmp) },
                                             colors = appOutlinedButtonColors(),
                                             border = appOutlinedButtonBorder(),
                                             modifier = Modifier
@@ -1082,15 +1093,7 @@ fun ScanScreen(
                                         }
                                     } else {
                                         Button(
-                                            onClick = {
-                                                onAnalyzePhoto(
-                                                    bmp,
-                                                    selectedCrop,
-                                                    selectedVariety.takeIf { it.isNotBlank() },
-                                                    farmerNotes.takeIf { it.isNotBlank() },
-                                                    selectedFarm
-                                                )
-                                            },
+                                            onClick = { triggerAnalyze(bmp) },
                                             colors = appPrimaryButtonColors(),
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
@@ -1435,7 +1438,10 @@ fun ScanScreen(
                                 { verdict, cropId, diseaseId, consent, reason ->
                                     cb(liveScan, verdict, cropId, diseaseId, consent, reason)
                                 }
-                            }
+                            },
+                            saveErrorMessage = diagnosisState.saveErrorMessage,
+                            isRetryingSave = diagnosisState.isRetryingSave,
+                            onRetrySaveClick = onRetrySaveDiagnosis
                         )
                     }
                     item {
@@ -1648,7 +1654,7 @@ fun ScanScreen(
             followUpGhostBitmap = followUpGhostBitmap,
             onCapturedUri = { uri ->
                 showGuidedCamera = false
-                loadPhotoAsync(uri)
+                loadPhotoAsync(uri, ScanImageSource.CAMERA)
             },
             onFallbackSystemCamera = {
                 showGuidedCamera = false
@@ -1698,28 +1704,5 @@ private fun ScanModeTabButton(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-private fun decodeBitmapFromUri(context: Context, uri: Uri): Bitmap? {
-    return try {
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeStream(stream, null, options)
-            val maxDim = maxOf(options.outWidth, options.outHeight)
-            var sampleSize = 1
-            while (maxDim / sampleSize > 1600) {
-                sampleSize *= 2
-            }
-            context.contentResolver.openInputStream(uri)?.use { decodeStream ->
-                BitmapFactory.decodeStream(
-                    decodeStream,
-                    null,
-                    BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                )
-            }
-        }
-    } catch (_: Exception) {
-        null
     }
 }
