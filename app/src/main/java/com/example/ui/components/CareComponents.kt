@@ -113,10 +113,6 @@ import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.standardTonalSurfaceColor
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
-import com.example.ui.theme.treatedBadgeColors
 import com.example.ui.viewmodel.BeforeAfterUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -320,10 +316,9 @@ fun DiagnosisQuickActionsRow(
         }
 
         if (scan.treatmentStartedAt != null) {
-            val treatedColors = treatedBadgeColors()
             val formattedTime = formatTimestamp(scan.treatmentStartedAt.toDate(), language)
             Surface(
-                color = treatedColors.container,
+                color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -337,13 +332,13 @@ fun DiagnosisQuickActionsRow(
                     Icon(
                         imageVector = AppIcons.CheckCircle,
                         contentDescription = null,
-                        tint = treatedColors.content,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = String.format(strings.treatmentStartedBadgeFmt, formattedTime),
                         style = MaterialTheme.typography.labelLarge,
-                        color = treatedColors.content,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -850,14 +845,7 @@ fun BeforeAfterRecoveryCard(
                 }
 
                 if (resolvedRecoveryPct != null) {
-                    val healthyColors = statusHealthyColors()
-                    val mildColors = statusMildColors()
-                    val severeColors = statusSevereColors()
-                    val barColor = when {
-                        resolvedRecoveryPct >= 80 -> healthyColors.content
-                        resolvedRecoveryPct >= 50 -> mildColors.content
-                        else -> severeColors.content
-                    }
+                    val barColor = MaterialTheme.colorScheme.primary
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -974,9 +962,9 @@ fun BeforeAfterRecoveryCard(
                                 RecoveryTrend.WORSE -> strings.timelineTrendWorse
                             }
                             val trendColor = when (node.trendVsPrevious) {
-                                RecoveryTrend.IMPROVING -> statusHealthyColors().content
-                                RecoveryTrend.WORSE -> statusSevereColors().content
-                                RecoveryTrend.BASELINE, RecoveryTrend.SAME -> MaterialTheme.colorScheme.onSurfaceVariant
+                                RecoveryTrend.IMPROVING -> MaterialTheme.colorScheme.primary
+                                RecoveryTrend.WORSE, RecoveryTrend.BASELINE, RecoveryTrend.SAME ->
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                             }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -1907,11 +1895,9 @@ fun HomeCareRemindersCard(
     val grouped = remember(activeUpcoming, nowMs) {
         activeUpcoming.groupBy { classifyReminderBucket(it.triggerAtEpochMs, nowMs) }
     }
-    val mildColors = statusMildColors()
-
     // Standard surface level: tonal container, no outer border
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = standardTonalSurfaceColor(),
         modifier = modifier
             .fillMaxWidth()
@@ -1985,8 +1971,8 @@ fun HomeCareRemindersCard(
 
             if (!canScheduleExactAlarms && activeUpcoming.isNotEmpty()) {
                 Surface(
-                    color = mildColors.container,
-                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1999,12 +1985,12 @@ fun HomeCareRemindersCard(
                         Text(
                             text = strings.reminderExactAlarmPrompt,
                             style = MaterialTheme.typography.bodySmall,
-                            color = mildColors.content,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(
                             onClick = onRequestExactAlarmPermission,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(50),
                             colors = appOutlinedButtonColors(),
                             border = actionCardBorder(),
                             modifier = Modifier
@@ -2144,7 +2130,7 @@ private fun HomeCareReminderRow(
                     Text(
                         text = timeText,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isDueNow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        color = if (isDueNow) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2157,18 +2143,16 @@ private fun HomeCareReminderRow(
                         )
                     }
                     if (isDueNow) {
-                        val severeColors = statusSevereColors()
                         ReminderBadgePill(
                             text = strings.reminderDueNowBadge,
-                            bg = severeColors.container,
-                            fg = severeColors.content
+                            bg = MaterialTheme.colorScheme.secondaryContainer,
+                            fg = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     } else if (isSnoozed) {
-                        val mildColors = statusMildColors()
                         ReminderBadgePill(
                             text = strings.reminderSnoozedBadge,
-                            bg = mildColors.container,
-                            fg = mildColors.content
+                            bg = MaterialTheme.colorScheme.secondaryContainer,
+                            fg = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }

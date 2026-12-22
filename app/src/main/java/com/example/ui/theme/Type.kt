@@ -79,30 +79,26 @@ private fun buildApi29FallbackFamilies(context: Context): AppFontFamilies {
             .build()
 
         // Register Kalpurush at each target weight so Bangla glyphs render cleanly without fake bold.
-        val kalpurushPlatform = PlatformFontFamily.Builder(
-            PlatformFont.Builder(res, R.font.kalpurush)
-                .setWeight(PlatformFontStyle.FONT_WEIGHT_NORMAL)
+        // Font.Builder(Font) is API 31+; reuse it there and fall back to resource builder on API 29-30.
+        val kalpurushBase = PlatformFont.Builder(res, R.font.kalpurush)
+            .setWeight(PlatformFontStyle.FONT_WEIGHT_NORMAL)
+            .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
+            .build()
+        fun kalpurushWeight(weight: Int): PlatformFont {
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PlatformFont.Builder(kalpurushBase)
+            } else {
+                PlatformFont.Builder(res, R.font.kalpurush)
+            }
+            return builder
+                .setWeight(weight)
                 .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
                 .build()
-        )
-            .addFont(
-                PlatformFont.Builder(res, R.font.kalpurush)
-                    .setWeight(PlatformFontStyle.FONT_WEIGHT_MEDIUM)
-                    .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
-                    .build()
-            )
-            .addFont(
-                PlatformFont.Builder(res, R.font.kalpurush)
-                    .setWeight(PlatformFontStyle.FONT_WEIGHT_SEMI_BOLD)
-                    .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
-                    .build()
-            )
-            .addFont(
-                PlatformFont.Builder(res, R.font.kalpurush)
-                    .setWeight(PlatformFontStyle.FONT_WEIGHT_BOLD)
-                    .setSlant(PlatformFontStyle.FONT_SLANT_UPRIGHT)
-                    .build()
-            )
+        }
+        val kalpurushPlatform = PlatformFontFamily.Builder(kalpurushBase)
+            .addFont(kalpurushWeight(PlatformFontStyle.FONT_WEIGHT_MEDIUM))
+            .addFont(kalpurushWeight(PlatformFontStyle.FONT_WEIGHT_SEMI_BOLD))
+            .addFont(kalpurushWeight(PlatformFontStyle.FONT_WEIGHT_BOLD))
             .build()
 
         fun buildWeight(weight: Int): FontFamily = FontFamily(
@@ -118,6 +114,12 @@ private fun buildApi29FallbackFamilies(context: Context): AppFontFamilies {
             semiBold = buildWeight(PlatformFontStyle.FONT_WEIGHT_SEMI_BOLD),
             bold = buildWeight(PlatformFontStyle.FONT_WEIGHT_BOLD)
         ).also { cachedApi29FallbackFamilies = it }
+    }
+}
+
+fun warmUpAppFonts(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        runCatching { buildApi29FallbackFamilies(context) }
     }
 }
 

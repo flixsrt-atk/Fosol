@@ -63,9 +63,6 @@ import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.standardTonalSurfaceColor
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,21 +79,15 @@ fun TreatmentPlanCard(
     val statusEnum = plan.statusEnum()
     var showEditDaysDialog by remember { mutableStateOf(false) }
 
-    val statusColor = when (statusEnum) {
-        TreatmentPlanStatus.IMPROVING, TreatmentPlanStatus.COMPLETED -> statusHealthyColors()
-        TreatmentPlanStatus.WORSE -> statusSevereColors()
-        TreatmentPlanStatus.ACTIVE, TreatmentPlanStatus.SAME -> statusMildColors()
-    }
-
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = elevatedTonalSurfaceColor(),
         modifier = modifier
             .fillMaxWidth()
             .testTag("treatment_plan_card")
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -124,23 +115,22 @@ fun TreatmentPlanCard(
                 }
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = statusColor.container
+                    color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
                     Text(
                         text = statusEnum.label(strings),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = statusColor.content,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
 
             if (plan.consecutiveWorseCount >= 2L) {
-                val severe = statusSevereColors()
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = severe.container,
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("plan_worse_twice_banner")
@@ -153,14 +143,14 @@ fun TreatmentPlanCard(
                         Icon(
                             imageVector = AppIcons.AlertTriangle,
                             contentDescription = null,
-                            tint = severe.content,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = strings.treatmentPlanWorseEscalateNotice,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = severe.content
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
@@ -319,11 +309,9 @@ fun EscalateOfficerCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val severe = statusSevereColors()
-
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = severe.container.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = modifier
             .fillMaxWidth()
             .testTag("escalate_officer_card")
@@ -339,23 +327,23 @@ fun EscalateOfficerCard(
                 Icon(
                     imageVector = AppIcons.Phone,
                     contentDescription = null,
-                    tint = severe.content,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = strings.escalateSectionTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = severe.content
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
 
             Button(
                 onClick = { dialNumber(context, "16123") },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = severe.content,
-                    contentColor = severe.container
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -406,7 +394,7 @@ fun EscalateOfficerCard(
             Text(
                 text = strings.escalateServiceHoursNote,
                 style = MaterialTheme.typography.bodySmall,
-                color = severe.content.copy(alpha = 0.9f)
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
             )
         }
     }

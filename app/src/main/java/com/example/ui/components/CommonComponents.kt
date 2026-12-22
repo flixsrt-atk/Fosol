@@ -89,11 +89,7 @@ import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
-import com.example.ui.theme.offlineBannerColors
 import com.example.ui.theme.standardTonalSurfaceColor
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -172,17 +168,15 @@ fun NetworkStatusPill(
     onClick: (() -> Unit)? = null,
     compact: Boolean = false
 ) {
-    val healthyColors = statusHealthyColors()
-    val offlineColors = offlineBannerColors()
     val bgColor = when {
         isSyncing -> MaterialTheme.colorScheme.secondaryContainer
-        isOnline -> healthyColors.container
-        else -> offlineColors.container
+        isOnline -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.secondaryContainer
     }
     val fgColor = when {
         isSyncing -> MaterialTheme.colorScheme.onSecondaryContainer
-        isOnline -> healthyColors.content
-        else -> offlineColors.content
+        isOnline -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
     }
     val icon = when {
         isSyncing -> AppIcons.Refresh
@@ -252,14 +246,13 @@ fun ConnectivityStatusStrip(
 ) {
     val visible = !isOnline || isSyncing || pendingCount > 0
     AnimatedVisibility(visible = visible, modifier = modifier) {
-        val offlineColors = offlineBannerColors()
         val bgColor = when {
-            !isOnline -> offlineColors.container
+            !isOnline -> MaterialTheme.colorScheme.secondaryContainer
             isSyncing -> MaterialTheme.colorScheme.secondaryContainer
-            else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            else -> MaterialTheme.colorScheme.primaryContainer
         }
         val fgColor = when {
-            !isOnline -> offlineColors.content
+            !isOnline -> MaterialTheme.colorScheme.onSecondaryContainer
             isSyncing -> MaterialTheme.colorScheme.onSecondaryContainer
             else -> MaterialTheme.colorScheme.onPrimaryContainer
         }
@@ -395,10 +388,12 @@ fun PendingSyncBanner(
                 if (isOnline && !isSyncing) {
                     OutlinedButton(
                         onClick = onSyncNow,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(50),
                         colors = appOutlinedButtonColors(),
                         border = appOutlinedButtonBorder(),
-                        modifier = Modifier.testTag("pending_sync_now_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("pending_sync_now_button")
                     ) {
                         Text(strings.pendingSyncNowButton)
                     }
@@ -435,22 +430,20 @@ fun HealthStatusBadge(
     strings: UiStrings,
     modifier: Modifier = Modifier
 ) {
-    val healthyColors = statusHealthyColors()
-    val mildColors = statusMildColors()
-    val severeColors = statusSevereColors()
-    val (bg, fg, icon) = when (status) {
-        HealthStatus.HEALTHY -> Triple(healthyColors.container, healthyColors.content, AppIcons.CheckCircle)
-        HealthStatus.MILD -> Triple(mildColors.container, mildColors.content, AppIcons.AlertTriangle)
-        HealthStatus.SEVERE -> Triple(severeColors.container, severeColors.content, AppIcons.AlertCircle)
+    val icon = when (status) {
+        HealthStatus.HEALTHY -> AppIcons.CheckCircle
+        HealthStatus.MILD -> AppIcons.AlertTriangle
+        HealthStatus.SEVERE -> AppIcons.AlertCircle
     }
+    val bg = MaterialTheme.colorScheme.secondaryContainer
+    val fg = MaterialTheme.colorScheme.onSecondaryContainer
     Surface(
         color = bg,
         shape = RoundedCornerShape(50),
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.22f)),
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -458,14 +451,173 @@ fun HealthStatusBadge(
                 imageVector = icon,
                 contentDescription = status.label(strings),
                 tint = fg,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = status.label(strings),
                 style = MaterialTheme.typography.labelMedium,
                 color = fg,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
+        }
+    }
+}
+
+@Composable
+fun CropScanActionCard(
+    title: String,
+    subtitle: String,
+    ctaLabel: String,
+    onStartScan: () -> Unit,
+    modifier: Modifier = Modifier,
+    cardTestTag: String = "home_scan_hero_card",
+    buttonTestTag: String = "home_scan_cta_button"
+) {
+    Surface(
+        onClick = onStartScan,
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        tonalElevation = 1.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(cardTestTag)
+    ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+            val useStackedLayout = maxWidth < 480.dp || fontScale >= 1.15f
+
+            if (useStackedLayout) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.FocusScan,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onStartScan,
+                        shape = RoundedCornerShape(50),
+                        colors = appPrimaryButtonColors(),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag(buttonTestTag)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Camera,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = ctaLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.FocusScan,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2
+                        )
+                    }
+                    Button(
+                        onClick = onStartScan,
+                        shape = RoundedCornerShape(50),
+                        colors = appPrimaryButtonColors(),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag(buttonTestTag)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Camera,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = ctaLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -551,14 +703,14 @@ fun DiseaseGuideCard(
         (prevention.isNotBlank() && prevention != (if (isBn) entry.controlBn else entry.controlEn))
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = elevatedTonalSurfaceColor(),
         modifier = modifier
             .fillMaxWidth()
             .testTag("guide_card_${entry.id}")
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -850,7 +1002,7 @@ fun DiseaseGuideCard(
             if (onScanCrop != null) {
                 FilledTonalButton(
                     onClick = onScanCrop,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(50),
                     colors = appTonalButtonColors(),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -951,13 +1103,12 @@ fun AppEmptyOrErrorStateCard(
     isError: Boolean = false,
     onAction: (() -> Unit)? = null
 ) {
-    val severe = statusSevereColors()
-    val containerColor = if (isError) severe.container.copy(alpha = 0.55f) else standardTonalSurfaceColor()
-    val iconContainer = if (isError) severe.container else MaterialTheme.colorScheme.secondaryContainer
-    val iconTint = if (isError) severe.content else MaterialTheme.colorScheme.onSecondaryContainer
+    val containerColor = standardTonalSurfaceColor()
+    val iconContainer = MaterialTheme.colorScheme.secondaryContainer
+    val iconTint = MaterialTheme.colorScheme.onSecondaryContainer
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = containerColor,
         modifier = modifier.fillMaxWidth()
     ) {
@@ -985,13 +1136,13 @@ fun AppEmptyOrErrorStateCard(
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (isError) severe.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isError) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
             if (!actionLabel.isNullOrBlank() && onAction != null) {
                 FilledTonalButton(
                     onClick = onAction,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(50),
                     colors = appTonalButtonColors(),
                     modifier = Modifier
                         .heightIn(min = 48.dp)

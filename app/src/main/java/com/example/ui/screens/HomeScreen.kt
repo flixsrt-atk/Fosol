@@ -82,6 +82,7 @@ import java.util.Locale
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.components.AppEmptyOrErrorStateCard
+import com.example.ui.components.CropScanActionCard
 import com.example.ui.components.HealthStatusBadge
 import com.example.ui.components.HomeCareRemindersCard
 import com.example.ui.components.ReminderBar
@@ -96,11 +97,7 @@ import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
-import com.example.ui.theme.heroGradientColors
 import com.example.ui.theme.standardTonalSurfaceColor
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
 import com.example.ui.viewmodel.UiState
 import java.util.Calendar
 import java.util.Date
@@ -511,11 +508,8 @@ private fun HomeWeatherRiskDialog(
                         WeatherRiskLevel.MODERATE -> strings.weatherRiskLevelModerate
                         WeatherRiskLevel.HIGH -> strings.weatherRiskLevelHigh
                     }
-                    val riskColors = when (weatherReport.riskLevel) {
-                        WeatherRiskLevel.LOW -> statusHealthyColors()
-                        WeatherRiskLevel.MODERATE -> statusMildColors()
-                        WeatherRiskLevel.HIGH -> statusSevereColors()
-                    }
+                    val riskContainerColor = MaterialTheme.colorScheme.secondaryContainer
+                    val riskContentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     val adviceText = when (weatherReport.riskLevel) {
                         WeatherRiskLevel.LOW -> strings.weatherAdviceLowRisk
                         WeatherRiskLevel.MODERATE -> strings.weatherAdviceModerateRisk
@@ -615,14 +609,14 @@ private fun HomeWeatherRiskDialog(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = riskColors.container,
+                        shape = RoundedCornerShape(16.dp),
+                        color = riskContainerColor,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("weather_risk_status_pill")
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
@@ -636,20 +630,20 @@ private fun HomeWeatherRiskDialog(
                                         WeatherRiskLevel.HIGH -> AppIcons.AlertCircle
                                     },
                                     contentDescription = null,
-                                    tint = riskColors.content,
+                                    tint = riskContentColor,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = "$riskWord (${strings.weatherRiskEarlyEstimateLabel}) • $sprayText",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = riskColors.content
+                                    color = riskContentColor
                                 )
                             }
                             Text(
                                 text = adviceText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = riskColors.content
+                                color = riskContentColor
                             )
                         }
                     }
@@ -821,11 +815,9 @@ private fun HomeTodayCard(
     onStartScan: () -> Unit,
     onWeatherRiskClick: () -> Unit = {}
 ) {
-    val mildColors = statusMildColors()
-
     // Standard Elevated Tonal Surface — zero border
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = elevatedTonalSurfaceColor(),
         modifier = Modifier
             .fillMaxWidth()
@@ -834,7 +826,7 @@ private fun HomeTodayCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             FlowRow(
@@ -860,13 +852,8 @@ private fun HomeTodayCard(
                     )
                 }
 
-                // Weather-risk chip backed by live MET Norway telemetry when enabled
-                val chipRiskColors = when {
-                    !weatherAlertsEnabled || weatherReport == null -> null
-                    weatherReport.riskLevel == WeatherRiskLevel.LOW -> statusHealthyColors()
-                    weatherReport.riskLevel == WeatherRiskLevel.MODERATE -> statusMildColors()
-                    else -> statusSevereColors()
-                }
+                // Weather-risk chip backed by live MET Norway telemetry when enabled (uniform M3 tonal pill)
+                val hasLiveWeather = weatherAlertsEnabled && weatherReport != null
                 val weatherChipLabel = when {
                     !weatherAlertsEnabled ->
                         "${strings.homeWeatherRiskCheckLabel}: ${strings.homeWeatherRiskDisabledStatus}"
@@ -891,10 +878,20 @@ private fun HomeTodayCard(
                     else ->
                         "${strings.homeWeatherRiskCheckLabel}: ${strings.homeWeatherRiskTodoStatus}"
                 }
+                val chipContainer = if (hasLiveWeather) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                }
+                val chipContent = if (hasLiveWeather) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 Surface(
                     onClick = onWeatherRiskClick,
                     shape = RoundedCornerShape(50),
-                    color = chipRiskColors?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = chipContainer,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("home_weather_risk_chip")
@@ -906,20 +903,20 @@ private fun HomeTodayCard(
                     ) {
                         Icon(
                             imageVector = when {
-                                chipRiskColors != null && weatherReport?.riskLevel != WeatherRiskLevel.LOW ->
+                                hasLiveWeather && weatherReport?.riskLevel != WeatherRiskLevel.LOW ->
                                     AppIcons.AlertTriangle
-                                chipRiskColors != null -> AppIcons.CloudCheck
+                                hasLiveWeather -> AppIcons.CloudCheck
                                 else -> AppIcons.CloudQueue
                             },
                             contentDescription = strings.homeWeatherRiskCheckLabel,
-                            tint = chipRiskColors?.content ?: MaterialTheme.colorScheme.primary,
+                            tint = if (hasLiveWeather) chipContent else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = weatherChipLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            color = chipRiskColors?.content ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (chipRiskColors != null) FontWeight.SemiBold else FontWeight.Medium,
+                            color = chipContent,
+                            fontWeight = if (hasLiveWeather) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -934,7 +931,7 @@ private fun HomeTodayCard(
                 ) {
                     if (dueTodayCount > 0) {
                         Surface(
-                            color = mildColors.container,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.testTag("home_today_due_pill")
                         ) {
@@ -946,7 +943,7 @@ private fun HomeTodayCard(
                                 Icon(
                                     imageVector = AppIcons.Bell,
                                     contentDescription = null,
-                                    tint = mildColors.content,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
@@ -955,16 +952,15 @@ private fun HomeTodayCard(
                                         language
                                     ),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = mildColors.content,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
                     }
                     if (activeTreatmentsCount > 0) {
-                        val healthyColors = statusHealthyColors()
                         Surface(
-                            color = healthyColors.container,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.testTag("home_today_treatments_pill")
                         ) {
@@ -976,7 +972,7 @@ private fun HomeTodayCard(
                                 Icon(
                                     imageVector = AppIcons.MedicalBag,
                                     contentDescription = null,
-                                    tint = healthyColors.content,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
@@ -988,7 +984,7 @@ private fun HomeTodayCard(
                                         language
                                     ),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = healthyColors.content,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -1091,7 +1087,7 @@ private fun HomeTodayCard(
             }
             FilledTonalButton(
                 onClick = nextClick,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(50),
                 colors = appTonalButtonColors(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 modifier = Modifier
@@ -1121,149 +1117,14 @@ private fun HomeScanHeroCard(
     strings: UiStrings,
     onStartScan: () -> Unit
 ) {
-    val heroColors = heroGradientColors(MaterialTheme.colorScheme.primary)
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        tonalElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_scan_hero_card")
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Brush.linearGradient(colors = heroColors))
-        ) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val w = size.width
-                val h = size.height
-                drawCircle(
-                    color = Color(0x28FFFFFF),
-                    radius = h * 0.44f,
-                    center = Offset(w * 0.89f, h * 0.14f)
-                )
-                drawCircle(
-                    color = Color(0x1EFFFFFF),
-                    radius = h * 0.30f,
-                    center = Offset(w * 0.89f, h * 0.14f),
-                    style = Stroke(width = 2.5f)
-                )
-                val arc1 = Path().apply {
-                    moveTo(0f, h * 0.34f)
-                    cubicTo(w * 0.34f, h * 0.18f, w * 0.68f, h * 0.44f, w, h * 0.24f)
-                }
-                drawPath(
-                    path = arc1,
-                    color = Color(0x28FFFFFF),
-                    style = Stroke(width = 2.5f, cap = StrokeCap.Round)
-                )
-            }
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = Color(0x36FFFFFF),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Sparkles,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = strings.scanModeAutoLens,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Surface(
-                        color = Color(0x2EFFFFFF),
-                        shape = CircleShape,
-                        border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.42f)),
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = AppIcons.Sprout,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(topStart = 28.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = strings.homeHeroTitle,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = strings.homeHeroSubtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        // Single Filled Primary Action on Home
-                        Button(
-                            onClick = onStartScan,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = appPrimaryButtonColors(),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .testTag("home_scan_cta_button")
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Camera,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = strings.homeScanCta,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    CropScanActionCard(
+        title = strings.homeHeroTitle,
+        subtitle = strings.homeHeroSubtitle,
+        ctaLabel = strings.homeScanCta,
+        onStartScan = onStartScan,
+        cardTestTag = "home_scan_hero_card",
+        buttonTestTag = "home_scan_cta_button"
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1278,7 +1139,7 @@ private fun HomeFarmHealthStrip(
 ) {
     // Standard Tonal Surface — zero border
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = standardTonalSurfaceColor(),
         modifier = Modifier
             .fillMaxWidth()
@@ -1287,7 +1148,7 @@ private fun HomeFarmHealthStrip(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1353,10 +1214,9 @@ private fun HomeFarmHealthStrip(
                     }
                 }
                 if (healthyCount > 0) {
-                    val healthyColors = statusHealthyColors()
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = healthyColors.container
+                        color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1366,7 +1226,7 @@ private fun HomeFarmHealthStrip(
                             Icon(
                                 imageVector = AppIcons.CheckCircle,
                                 contentDescription = null,
-                                tint = healthyColors.content,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
@@ -1375,17 +1235,16 @@ private fun HomeFarmHealthStrip(
                                     language
                                 ),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = healthyColors.content,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
                 if (attentionCount > 0) {
-                    val mildColors = statusMildColors()
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = mildColors.container
+                        color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1395,7 +1254,7 @@ private fun HomeFarmHealthStrip(
                             Icon(
                                 imageVector = AppIcons.AlertTriangle,
                                 contentDescription = null,
-                                tint = mildColors.content,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
@@ -1404,7 +1263,7 @@ private fun HomeFarmHealthStrip(
                                     language
                                 ),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = mildColors.content,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -1456,27 +1315,26 @@ private fun HomeAddFirstFarmCard(
 ) {
     // Action Surface Level — outlined strictly because the whole card is tappable
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = actionCardBorder(),
+        shape = RoundedCornerShape(24.dp),
+        color = elevatedTonalSurfaceColor(),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onOpenFarms)
             .testTag("home_add_first_farm_card")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1506,10 +1364,10 @@ private fun HomeAddFirstFarmCard(
             }
             OutlinedButton(
                 onClick = onOpenFarms,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(50),
                 colors = appOutlinedButtonColors(),
                 border = actionCardBorder(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("home_add_first_farm_button")
@@ -1547,13 +1405,12 @@ fun RecentScanCard(
     }
     // Action surface level (tappable scan card)
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = actionCardBorder(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = elevatedTonalSurfaceColor()),
         elevation = appCardElevation(),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .testTag("scan_card_${scan.id}")
     ) {
@@ -1645,12 +1502,11 @@ fun RecentScanCard(
                     onClick = onReminderBarClick
                 )
             } else if (activeReminder != null) {
-                val reminderColors = statusMildColors()
                 val triggerLabel = remember(activeReminder.triggerAtEpochMs, language) {
                     formatTimestamp(Date(activeReminder.triggerAtEpochMs), language)
                 }
                 Surface(
-                    color = reminderColors.container,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.testTag("scan_active_reminder_badge_${scan.id}")
                 ) {
@@ -1662,13 +1518,13 @@ fun RecentScanCard(
                         Icon(
                             imageVector = AppIcons.Bell,
                             contentDescription = null,
-                            tint = reminderColors.content,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = String.format(strings.historyActiveReminderBadgeFmt, triggerLabel),
                             style = MaterialTheme.typography.labelSmall,
-                            color = reminderColors.content,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis

@@ -88,7 +88,7 @@ data class NearbyPlacesSearchResult(
 
 class NearbyLocatorService(
     context: Context,
-    private val httpClient: OkHttpClient = OsmHttpClientProvider.sharedClient(context),
+    private val httpClient: OkHttpClient? = null,
     private val nearbyAgroCacheDao: NearbyAgroCacheDao? = null,
     private val remoteConfigProvider: () -> RemoteConfigSnapshot = { RemoteConfigRepository.shared().current() },
     private val nominatimMinIntervalMs: Long = NOMINATIM_MIN_INTERVAL_MS,
@@ -96,6 +96,9 @@ class NearbyLocatorService(
     private val sleepFn: suspend (Long) -> Unit = { ms -> delay(ms) }
 ) {
     private val appContext = context.applicationContext
+    private val resolvedHttpClient: OkHttpClient by lazy {
+        httpClient ?: OsmHttpClientProvider.sharedClient(appContext)
+    }
     private val fusedClient by lazy { LocationServices.getFusedLocationProviderClient(appContext) }
     private val reverseGeocodeCache = ConcurrentHashMap<String, String>()
     private val forwardGeocodeCache = ConcurrentHashMap<String, Pair<Double, Double>>()
@@ -609,7 +612,7 @@ class NearbyLocatorService(
                 .header("Referer", buildOsmReferer())
                 .get()
                 .build()
-            httpClient.newCall(request).execute().use { response ->
+            resolvedHttpClient.newCall(request).execute().use { response ->
                 if (response.code == 429 || response.code == 403 || response.code == 418) {
                     Log.w(TAG, "Nominatim reverse rejected/throttled HTTP ${response.code}")
                     return null
@@ -685,7 +688,7 @@ class NearbyLocatorService(
                 .header("Referer", buildOsmReferer())
                 .get()
                 .build()
-            httpClient.newCall(request).execute().use { response ->
+            resolvedHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null
                 val body = response.body?.string().orEmpty()
                 if (body.isBlank()) return null
@@ -792,7 +795,7 @@ class NearbyLocatorService(
         val safeRadius = radiusMeters.coerceIn(1_000, 25_000)
         val query = buildOverpassQuery(lat, lon, safeRadius, categories)
 
-        val overpassClient = httpClient.newBuilder()
+        val overpassClient = resolvedHttpClient.newBuilder()
             .readTimeout(9, TimeUnit.SECONDS)
             .callTimeout(11, TimeUnit.SECONDS)
             .build()

@@ -6,8 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,9 +63,6 @@ import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.PureCard
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
 import java.util.Locale
 
 internal data class PaletteOptionItem(
@@ -94,123 +89,6 @@ internal fun argbToHue(argb: Int): Float {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(argb, hsl)
     return hsl[0].coerceIn(0f, 360f)
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ThemeLivePreviewCard(
-    strings: UiStrings,
-    modifier: Modifier = Modifier
-) {
-    val healthy = statusHealthyColors()
-    val mild = statusMildColors()
-    val severe = statusSevereColors()
-
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("theme_live_preview_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Sprout,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = strings.themePreviewTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = strings.themePreviewSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PreviewStatusBadge(
-                    label = strings.resultStatusHealthy,
-                    container = healthy.container,
-                    content = healthy.content,
-                    tag = "theme_preview_badge_healthy"
-                )
-                PreviewStatusBadge(
-                    label = strings.resultStatusMild,
-                    container = mild.container,
-                    content = mild.content,
-                    tag = "theme_preview_badge_mild"
-                )
-                PreviewStatusBadge(
-                    label = strings.resultStatusSevere,
-                    container = severe.container,
-                    content = severe.content,
-                    tag = "theme_preview_badge_severe"
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewStatusBadge(
-    label: String,
-    container: Color,
-    content: Color,
-    tag: String
-) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = container,
-        modifier = Modifier.testTag(tag)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = content,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
-    }
 }
 
 @Composable
@@ -361,11 +239,11 @@ internal fun SegmentedOptionChip(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(50),
         color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(50))
             .selectable(
                 selected = selected,
                 onClick = onClick,
@@ -494,7 +372,6 @@ internal fun CustomColourPickerSection(
             }
         }
 
-        // Hue rainbow track + M3 slider
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
@@ -532,7 +409,6 @@ internal fun CustomColourPickerSection(
             )
         }
 
-        // Hex input + Apply button
         Row(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -565,7 +441,7 @@ internal fun CustomColourPickerSection(
             )
             FilledTonalButton(
                 onClick = { applyHexInput() },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .padding(top = 6.dp)
                     .heightIn(min = 52.dp)

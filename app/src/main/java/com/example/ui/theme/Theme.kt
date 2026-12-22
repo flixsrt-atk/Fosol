@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
@@ -20,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,38 +52,34 @@ val LocalReduceMotion = compositionLocalOf { false }
 
 val ReferenceLightColorScheme: ColorScheme = lightColorScheme(
     primary = ForestEmerald,
-    onPrimary = Color.White,
+    onPrimary = PureCard,
     primaryContainer = SoftSage,
-    onPrimaryContainer = DeepPine,
+    onPrimaryContainer = InkDark,
     inversePrimary = DarkPrimary,
-    secondary = HarvestAmber,
-    onSecondary = Color.White,
-    secondaryContainer = WarmGoldContainer,
-    onSecondaryContainer = DeepAmber,
+    secondary = MutedMoss,
+    onSecondary = PureCard,
+    secondaryContainer = SoftSage,
+    onSecondaryContainer = InkDark,
     tertiary = TealSprout,
-    onTertiary = Color.White,
+    onTertiary = PureCard,
     tertiaryContainer = TealContainer,
-    onTertiaryContainer = DeepPine,
+    onTertiaryContainer = InkDark,
     background = CreamCanvas,
     onBackground = InkDark,
-    surface = PureCard,
+    surface = CreamCanvas,
     onSurface = InkDark,
     surfaceVariant = SageSurfaceVariant,
     onSurfaceVariant = InkMuted,
     surfaceTint = ForestEmerald,
-    inverseSurface = Color(0xFF1F2A22),
+    inverseSurface = LightInverseSurface,
     inverseOnSurface = DarkInk,
     surfaceContainerLowest = PureCard,
     surfaceContainerLow = SoftTintedSurface,
     surfaceContainer = SageSurfaceVariant,
-    surfaceContainerHigh = Color(0xFFDBE7DD),
-    surfaceContainerHighest = Color(0xFFD0DFD2),
+    surfaceContainerHigh = SageSurfaceHigh,
+    surfaceContainerHighest = SageSurfaceHighest,
     outline = OutlineLeaf,
-    outlineVariant = OutlineLeaf,
-    error = StatusSevereFg,
-    onError = Color.White,
-    errorContainer = StatusSevereBg,
-    onErrorContainer = StatusSevereFg
+    outlineVariant = OutlineLeaf
 )
 
 val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
@@ -94,9 +93,9 @@ val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
     secondaryContainer = DarkSecondaryContainer,
     onSecondaryContainer = DarkOnSecondaryContainer,
     tertiary = DarkTertiary,
-    onTertiary = Color(0xFF04201B),
-    tertiaryContainer = Color(0xFF10332C),
-    onTertiaryContainer = Color(0xFFCCFBF1),
+    onTertiary = DarkOnTertiary,
+    tertiaryContainer = DarkTertiaryContainer,
+    onTertiaryContainer = DarkOnTertiaryContainer,
     background = DarkCanvas,
     onBackground = DarkInk,
     surface = DarkSurface,
@@ -104,7 +103,7 @@ val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
     surfaceVariant = DarkSurfaceVariant,
     onSurfaceVariant = DarkInkMuted,
     surfaceTint = DarkPrimary,
-    inverseSurface = SageSurfaceVariant,
+    inverseSurface = DarkInverseSurface,
     inverseOnSurface = InkDark,
     surfaceContainerLowest = DarkCanvas,
     surfaceContainerLow = DarkSurfaceLow,
@@ -112,11 +111,7 @@ val ReferenceDarkColorScheme: ColorScheme = darkColorScheme(
     surfaceContainerHigh = DarkSurfaceHigh,
     surfaceContainerHighest = DarkSurfaceHighest,
     outline = DarkOutline,
-    outlineVariant = DarkOutline,
-    error = StatusSevereDarkFg,
-    onError = Color(0xFF42100E),
-    errorContainer = StatusSevereDarkBg,
-    onErrorContainer = StatusSevereDarkFg
+    outlineVariant = DarkOutline
 )
 
 private val AppShapes = Shapes(
@@ -130,7 +125,7 @@ private val AppShapes = Shapes(
 fun appCardBorder(accent: Boolean = false): BorderStroke = BorderStroke(
     width = if (accent) 1.dp else 0.dp,
     color = if (accent) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (LocalUseDarkTheme.current) 0.40f else 0.35f)
+        MaterialTheme.colorScheme.primary.copy(alpha = if (LocalUseDarkTheme.current) 0.35f else 0.25f)
     } else {
         Color.Transparent
     }
@@ -146,35 +141,35 @@ fun appFilterChipColors(): SelectableChipColors = FilterChipDefaults.filterChipC
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     labelColor = MaterialTheme.colorScheme.onSurface,
     iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-    selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    selectedTrailingIconColor = MaterialTheme.colorScheme.onSecondaryContainer
 )
 
 @Composable
 fun appFilterChipBorder(selected: Boolean): BorderStroke = BorderStroke(
-    width = if (selected) 1.dp else 0.dp,
-    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Transparent
+    width = 0.dp,
+    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else Color.Transparent
 )
 
 @Composable
-fun appAssistChipColors(): ChipColors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
-    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    labelColor = MaterialTheme.colorScheme.onSurface,
-    leadingIconContentColor = MaterialTheme.colorScheme.primary
+fun appAssistChipColors(): ChipColors = AssistChipDefaults.assistChipColors(
+    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+    labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    leadingIconContentColor = MaterialTheme.colorScheme.onSecondaryContainer
 )
 
 @Composable
-fun appOutlinedButtonColors(): ButtonColors = ButtonDefaults.outlinedButtonColors(
+fun appOutlinedButtonColors(): ButtonColors = ButtonDefaults.filledTonalButtonColors(
     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     contentColor = MaterialTheme.colorScheme.primary
 )
 
 @Composable
 fun appOutlinedButtonBorder(): BorderStroke = BorderStroke(
-    width = 1.dp,
-    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    width = 0.dp,
+    color = Color.Transparent
 )
 
 @Composable
@@ -193,15 +188,15 @@ fun appTonalButtonColors(): ButtonColors = ButtonDefaults.filledTonalButtonColor
 @Composable
 fun standardTonalSurfaceColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow
 
-/** Elevated standard surface level (e.g., Today summary): distinct tonal step, no border. */
+/** Elevated standard surface level: crisp lowest-container card sitting on the tonal canvas. */
 @Composable
-fun elevatedTonalSurfaceColor(): Color = MaterialTheme.colorScheme.surfaceContainer
+fun elevatedTonalSurfaceColor(): Color = MaterialTheme.colorScheme.surfaceContainerLowest
 
-/** Action surface level: subtle hairline for tappable tonal cards and controls. */
+/** Action surface level: borderless tonal separation. */
 @Composable
 fun actionCardBorder(): BorderStroke = BorderStroke(
-    width = 0.5.dp,
-    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+    width = 0.dp,
+    color = Color.Transparent
 )
 
 @Composable
@@ -229,6 +224,7 @@ fun HealthyCroppingTheme(
     themePreference: AppThemePreference = AppThemePreference(),
     language: AppLanguage = AppLanguage.BANGLA,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = true,
     autoDarkProvider: () -> Boolean = { com.example.data.repository.isAutoDarkHour() },
     content: @Composable () -> Unit
 ) {
@@ -276,7 +272,8 @@ fun HealthyCroppingTheme(
         }
     }
 
-    val colorScheme = remember(themePreference, useDark, liveWallpaperSeed) {
+    val supportsDynamicColor = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colorScheme = remember(themePreference, useDark, liveWallpaperSeed, supportsDynamicColor, context) {
         when (val source = themePreference.colorSource) {
             ColorSource.Botanical -> {
                 if (useDark) ReferenceDarkColorScheme else ReferenceLightColorScheme
@@ -292,6 +289,8 @@ fun HealthyCroppingTheme(
             ColorSource.SystemWallpaper -> {
                 val seed = liveWallpaperSeed
                 when {
+                    supportsDynamicColor && useDark -> dynamicDarkColorScheme(context)
+                    supportsDynamicColor -> dynamicLightColorScheme(context)
                     seed != null && useDark -> buildDarkColorSchemeFromSeed(seed)
                     seed != null -> buildLightColorSchemeFromSeed(seed)
                     useDark -> ReferenceDarkColorScheme

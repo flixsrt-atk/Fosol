@@ -462,7 +462,7 @@ private fun AboutFarmsSection(
                             )
                         }
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Text(
@@ -508,7 +508,7 @@ private fun AboutFarmsSection(
                             )
                             Button(
                                 onClick = onAddFarm,
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(50),
                                 colors = appPrimaryButtonColors(),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)

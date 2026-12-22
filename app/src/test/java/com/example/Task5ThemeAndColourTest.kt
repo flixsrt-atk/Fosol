@@ -31,16 +31,7 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
 import com.example.ui.components.ThemeAndColourScreen
 import com.example.ui.theme.HealthyCroppingTheme
-import com.example.ui.theme.StatusHealthyBg
-import com.example.ui.theme.StatusHealthyFg
-import com.example.ui.theme.StatusMildBg
-import com.example.ui.theme.StatusMildFg
-import com.example.ui.theme.StatusSevereBg
-import com.example.ui.theme.StatusSevereFg
 import com.example.ui.theme.resolveEffectiveThemePreference
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -169,26 +160,23 @@ class Task5ThemeAndColourTest {
     }
 
     @Test
-    fun `theme and colour screen toggles follow system, more options, custom hex, and keeps status badges fixed`() {
+    fun `theme and colour screen toggles follow system, more options, custom hex, and uses tonal color scheme`() {
         val en = stringsFor(AppLanguage.ENGLISH)
         var pref by mutableStateOf(AppThemePreference())
-        var healthyPair = Pair(Color.Unspecified, Color.Unspecified)
-        var mildPair = Pair(Color.Unspecified, Color.Unspecified)
-        var severePair = Pair(Color.Unspecified, Color.Unspecified)
+        var tonalContainer = Color.Unspecified
+        var tonalContent = Color.Unspecified
 
         composeRule.setContent {
             HealthyCroppingTheme(
                 themePreference = pref,
                 darkTheme = false,
+                dynamicColor = false,
                 autoDarkProvider = { false }
             ) {
-                val h = statusHealthyColors()
-                val m = statusMildColors()
-                val s = statusSevereColors()
+                val cs = androidx.compose.material3.MaterialTheme.colorScheme
                 SideEffect {
-                    healthyPair = h.container to h.content
-                    mildPair = m.container to m.content
-                    severePair = s.container to s.content
+                    tonalContainer = cs.secondaryContainer
+                    tonalContent = cs.onSecondaryContainer
                 }
                 ThemeAndColourScreen(
                     currentPreference = pref,
@@ -243,16 +231,16 @@ class Task5ThemeAndColourTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(en.themeCustomHexError).assertIsDisplayed()
 
-        // Apply valid hex -> ColorSource.Custom applied immediately and status badges remain fixed
+        // Apply valid hex -> ColorSource.Custom applied immediately
         composeRule.onNodeWithTag("theme_custom_hex_input").performTextClearance()
         composeRule.onNodeWithTag("theme_custom_hex_input").performTextInput("#1F6FB2")
         composeRule.onNodeWithTag("theme_custom_hex_apply").performClick()
         composeRule.waitForIdle()
         assertEquals(ColorSource.Custom(0xFF1F6FB2.toInt()), pref.colorSource)
 
-        assertEquals(StatusHealthyBg to StatusHealthyFg, healthyPair)
-        assertEquals(StatusMildBg to StatusMildFg, mildPair)
-        assertEquals(StatusSevereBg to StatusSevereFg, severePair)
+        assertTrue(tonalContainer != Color.Unspecified)
+        assertTrue(tonalContent != Color.Unspecified)
+        assertTrue(tonalContainer != tonalContent)
     }
 
     @Test

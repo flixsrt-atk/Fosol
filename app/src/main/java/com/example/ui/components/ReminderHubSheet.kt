@@ -68,9 +68,6 @@ import com.example.ui.theme.appFilterChipColors
 import com.example.ui.theme.appOutlinedButtonBorder
 import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
 import java.util.Date
 
 enum class ReminderHubFilter {
@@ -89,22 +86,17 @@ fun ReminderBar(
     modifier: Modifier = Modifier
 ) {
     val hasReminder = activeReminder != null
-    val mildColors = statusMildColors()
     val containerColor = if (hasReminder) {
-        mildColors.container
+        MaterialTheme.colorScheme.secondaryContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
     val contentColor = if (hasReminder) {
-        mildColors.content
+        MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val borderStroke = if (hasReminder) {
-        BorderStroke(1.dp, mildColors.content.copy(alpha = 0.30f))
-    } else {
-        appCardBorder()
-    }
+    val borderStroke = appCardBorder()
     val leftLabel = if (activeReminder != null) {
         val formattedTime = remember(activeReminder.triggerAtEpochMs, language) {
             formatTimestamp(Date(activeReminder.triggerAtEpochMs), language)
@@ -405,13 +397,19 @@ fun ReminderHubSheet(
                             backgroundContent = {
                                 val direction = dismissState.dismissDirection
                                 val isDoneSwipe = direction == SwipeToDismissBoxValue.StartToEnd
-                                val healthyColors = statusHealthyColors()
-                                val severeColors = statusSevereColors()
-                                val bg = if (isDoneSwipe) healthyColors.container else severeColors.container
-                                val fg = if (isDoneSwipe) healthyColors.content else severeColors.content
+                                val bg = if (isDoneSwipe) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                }
+                                val fg = if (isDoneSwipe) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                }
                                 Surface(
                                     color = bg,
-                                    shape = RoundedCornerShape(18.dp),
+                                    shape = RoundedCornerShape(24.dp),
                                     modifier = Modifier.fillMaxSize()
                                 ) {
                                     Row(
@@ -469,27 +467,24 @@ private fun ReminderHubCard(
     onDelete: () -> Unit,
     onOpenScan: () -> Unit
 ) {
-    val healthyColors = statusHealthyColors()
-    val mildColors = statusMildColors()
-    val severeColors = statusSevereColors()
     val isDueNow = isUpcoming && reminder.triggerAtEpochMs <= System.currentTimeMillis()
     val timeText = remember(reminder.triggerAtEpochMs, language) {
         formatTimestamp(Date(reminder.triggerAtEpochMs), language)
     }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = appCardBorder(),
         elevation = appCardElevation(),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onEdit)
             .testTag("reminder_hub_card_${reminder.id}")
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -512,49 +507,49 @@ private fun ReminderHubCard(
                     Text(
                         text = timeText,
                         style = MaterialTheme.typography.labelLarge,
-                        color = when {
-                            !isUpcoming -> MaterialTheme.colorScheme.onSurfaceVariant
-                            isDueNow -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.primary
+                        color = if (!isUpcoming) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
                         }
                     )
                 }
 
                 when {
                     !isUpcoming -> Surface(
-                        color = healthyColors.container,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
                             text = strings.reminderCompletedBadge,
                             style = MaterialTheme.typography.labelSmall,
-                            color = healthyColors.content,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                     isDueNow -> Surface(
-                        color = severeColors.container,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
                             text = strings.reminderDueNowBadge,
                             style = MaterialTheme.typography.labelSmall,
-                            color = severeColors.content,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                     reminder.statusEnum() == ReminderStatus.SNOOZED -> Surface(
-                        color = mildColors.container,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
                             text = strings.reminderSnoozedBadge,
                             style = MaterialTheme.typography.labelSmall,
-                            color = mildColors.content,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }

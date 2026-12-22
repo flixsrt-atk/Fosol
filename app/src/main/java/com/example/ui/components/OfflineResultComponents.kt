@@ -65,9 +65,6 @@ import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.standardTonalSurfaceColor
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -88,9 +85,6 @@ fun OfflinePreliminaryCard(
     onRetakePhotoClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val healthyColors = statusHealthyColors()
-    val mildColors = statusMildColors()
-    val severeColors = statusSevereColors()
     val isBn = language == AppLanguage.BANGLA
     var showSignalsGrid by remember { mutableStateOf(false) }
 
@@ -220,15 +214,15 @@ fun OfflinePreliminaryCard(
                     }
                     if (!report.requiresRetake) {
                         Surface(
-                            color = if (report.confidencePercent >= 70) healthyColors.container else mildColors.container,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.testTag("offline_confidence_pill")
                         ) {
                             Text(
                                 text = String.format(strings.offlineConfidenceFmt, report.confidencePercent),
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (report.confidencePercent >= 70) healthyColors.content else mildColors.content,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
@@ -252,25 +246,25 @@ fun OfflinePreliminaryCard(
 
                 if (report.looksHealthy && !report.requiresRetake) {
                     Surface(
-                        color = healthyColors.container,
-                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 imageVector = AppIcons.CheckCircle,
                                 contentDescription = null,
-                                tint = healthyColors.content,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = strings.offlineHealthyLikelyBadge,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = healthyColors.content,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -279,15 +273,15 @@ fun OfflinePreliminaryCard(
 
                 if (report.lowLightWarning) {
                     Surface(
-                        color = mildColors.container,
-                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = strings.offlineLowLightHint,
                             style = MaterialTheme.typography.bodySmall,
-                            color = mildColors.content,
-                            modifier = Modifier.padding(10.dp)
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
@@ -350,19 +344,19 @@ fun OfflinePreliminaryCard(
                                 LeafMetricTile(
                                     label = strings.offlineMetricGreen,
                                     percent = report.greenHealthyPct,
-                                    accentColor = healthyColors.content,
+                                    accentColor = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.weight(1f)
                                 )
                                 LeafMetricTile(
                                     label = strings.offlineMetricYellow,
                                     percent = report.yellowChlorosisPct,
-                                    accentColor = mildColors.content,
+                                    accentColor = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.weight(1f)
                                 )
                                 LeafMetricTile(
                                     label = strings.offlineMetricDark,
                                     percent = report.darkLesionPct,
-                                    accentColor = severeColors.content,
+                                    accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -385,7 +379,7 @@ fun OfflinePreliminaryCard(
                                 LeafMetricTile(
                                     label = strings.offlineMetricWilting,
                                     percent = report.wiltingRiskPct,
-                                    accentColor = mildColors.content,
+                                    accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -444,7 +438,7 @@ fun OfflinePreliminaryCard(
         } else {
             if (report.isLowConfidence) {
                 Surface(
-                    color = severeColors.container,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -458,14 +452,14 @@ fun OfflinePreliminaryCard(
                         Icon(
                             imageVector = AppIcons.AlertTriangle,
                             contentDescription = null,
-                            tint = severeColors.content,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = strings.offlineLowConfidenceBanner,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = severeColors.content
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
@@ -491,21 +485,15 @@ fun OfflinePreliminaryCard(
                     if (isBn) it.alternativeDiseasesBn else it.alternativeDiseasesEn
                 }.orEmpty()
 
-                val confColors = when {
-                    confidencePct >= 70 -> healthyColors
-                    confidencePct >= 45 -> mildColors
-                    else -> severeColors
-                }
-
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = elevatedTonalSurfaceColor(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("offline_primary_match_card")
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -524,16 +512,16 @@ fun OfflinePreliminaryCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    color = confColors.container,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
                                     shape = RoundedCornerShape(50),
                                     modifier = Modifier.testTag("offline_primary_confidence_badge")
                                 ) {
                                     Text(
                                         text = "$confidencePct%",
                                         style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = confColors.content,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
                                 HealthStatusBadge(status = status, strings = strings)

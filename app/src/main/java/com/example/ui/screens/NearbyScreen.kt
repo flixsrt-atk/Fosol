@@ -87,8 +87,6 @@ import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.standardTonalSurfaceColor
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
 import com.example.ui.viewmodel.NearbyPlacesUiState
 
 enum class NearbyViewMode {
@@ -697,8 +695,8 @@ private fun NearbyStatusBanners(
         NearbyStatusBanner(
             icon = AppIcons.AlertTriangle,
             text = strings.nearbyApproxLocationBanner,
-            containerColor = statusMildColors().container,
-            contentColor = statusMildColors().content,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             tag = "nearby_approximate_banner"
         )
     }
@@ -718,8 +716,8 @@ private fun NearbyStatusBanners(
         NearbyStatusBanner(
             icon = AppIcons.AlertTriangle,
             text = strings.nearbyFallbackDirectoryBanner,
-            containerColor = statusMildColors().container,
-            contentColor = statusMildColors().content,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             tag = "nearby_fallback_directory_banner"
         )
     }
@@ -1465,15 +1463,11 @@ private fun ViewModeChip(
 }
 
 @Composable
-private fun placeBadgeColors(type: PlaceType): Pair<Color, Color> {
-    val healthy = statusHealthyColors()
-    val mild = statusMildColors()
-    return when (type) {
-        PlaceType.PESTICIDE -> healthy.container to healthy.content
-        PlaceType.KRISHI_OFFICE ->
-            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-        PlaceType.SEED, PlaceType.MARKET -> mild.container to mild.content
-    }
+private fun placeBadgeColors(type: PlaceType): Pair<Color, Color> = when (type) {
+    PlaceType.KRISHI_OFFICE ->
+        MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+    PlaceType.PESTICIDE, PlaceType.SEED, PlaceType.MARKET ->
+        MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
 }
 
 private fun placeTypeLabel(type: PlaceType, strings: UiStrings): String = when (type) {

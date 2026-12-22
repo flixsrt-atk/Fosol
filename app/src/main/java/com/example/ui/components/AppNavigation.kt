@@ -144,12 +144,8 @@ fun AppBottomNavigationBar(
                     },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = if (tab.isPrimaryAction) {
-                            Color.Transparent
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
+                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
@@ -206,12 +202,8 @@ fun AppNavigationRail(
                     },
                     colors = NavigationRailItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = if (tab.isPrimaryAction) {
-                            Color.Transparent
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
+                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
@@ -237,42 +229,13 @@ private fun NavTabIcon(
     tab: NavTab,
     selected: Boolean
 ) {
-    if (tab.isPrimaryAction) {
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = if (selected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.primaryContainer
-            },
-            border = null,
-            modifier = Modifier
-                .defaultMinSize(minWidth = 60.dp, minHeight = 32.dp)
-                .testTag("nav_scan_pill")
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            ) {
-                Icon(
-                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                    contentDescription = tab.accessibilityLabel,
-                    tint = if (selected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    },
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-    } else {
-        Icon(
-            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-            contentDescription = tab.accessibilityLabel,
-            modifier = Modifier.size(24.dp)
-        )
-    }
+    Icon(
+        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+        contentDescription = tab.accessibilityLabel,
+        modifier = Modifier
+            .size(24.dp)
+            .then(if (tab.isPrimaryAction) Modifier.testTag("nav_scan_pill") else Modifier)
+    )
 }
 
 @Composable
@@ -284,7 +247,7 @@ private fun NavTabLabel(
     Text(
         text = tab.label,
         style = MaterialTheme.typography.labelMedium,
-        fontWeight = if (selected || tab.isPrimaryAction) FontWeight.Bold else FontWeight.Medium,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Ellipsis,

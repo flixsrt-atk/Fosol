@@ -634,13 +634,10 @@ class ExampleRobolectricTest {
                 "Expected >= 4.5 contrast for onPrimaryContainer vs primaryContainer",
                 contrastRatio(scheme.onPrimaryContainer, scheme.primaryContainer) >= 4.5
             )
-            val heroStops = com.example.ui.theme.heroGradientColors(scheme.primary)
-            heroStops.forEach { stop ->
-                assertTrue(
-                    "Expected >= 4.5 contrast for white text on hero gradient",
-                    contrastRatio(androidx.compose.ui.graphics.Color.White, stop) >= 4.5
-                )
-            }
+            assertTrue(
+                "Expected >= 4.5 contrast for onSecondaryContainer vs secondaryContainer",
+                contrastRatio(scheme.onSecondaryContainer, scheme.secondaryContainer) >= 4.5
+            )
         }
     }
 }

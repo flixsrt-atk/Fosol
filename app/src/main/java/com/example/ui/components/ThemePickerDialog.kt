@@ -71,6 +71,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Full-screen Material You "Theme & colour" screen.
+ * Keeps Botanical green as the default theme while preserving full colour customization options.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -278,7 +279,7 @@ fun ThemeAndColourScreen(
                 ) {
                     Button(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(50),
                         colors = appPrimaryButtonColors(),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
@@ -309,9 +310,6 @@ fun ThemeAndColourScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Live preview card demonstrating dynamic accent + fixed status badges
-                ThemeLivePreviewCard(strings = strings)
-
                 // A) Appearance card: "Follow system" switch + conditional Light / Dark / Auto
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -363,7 +361,7 @@ fun ThemeAndColourScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(50),
                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -447,7 +445,7 @@ fun ThemeAndColourScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -495,7 +493,7 @@ fun ThemeAndColourScreen(
                     }
                 }
 
-                // B) Core 6 Material You round colour swatches
+                // B) Core 6 colour swatches (Botanical green default + 5 optional accents)
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -569,7 +567,6 @@ fun ThemeAndColourScreen(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                                 )
 
-                                // Additional seed colours: red, green, teal, indigo, pink, yellow
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(
                                         text = strings.themeAdditionalColorsLabel,
@@ -603,7 +600,6 @@ fun ThemeAndColourScreen(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                                 )
 
-                                // Custom colour picker (hue slider + hex input)
                                 CustomColourPickerSection(
                                     currentColorSource = currentPreference.colorSource,
                                     strings = strings,
@@ -621,7 +617,6 @@ fun ThemeAndColourScreen(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
                                 )
 
-                                // From wallpaper (Android 8.1+ / WallpaperColorExtractor)
                                 val wallpaperAvailable = supportsSystemWallpaper && wallpaperSeed != null
                                 val wallpaperSelected = currentPreference.colorSource == ColorSource.SystemWallpaper
                                 ThemeOptionRowCard(
@@ -646,7 +641,6 @@ fun ThemeAndColourScreen(
                                     tag = "theme_mode_system_wallpaper"
                                 )
 
-                                // From a photo (Photo Picker + Palette)
                                 val photoSelected = photoSeed != null
                                 ThemeOptionRowCard(
                                     title = strings.themePickPhotoTitle,

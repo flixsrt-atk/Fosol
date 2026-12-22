@@ -128,9 +128,6 @@ import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
 import com.example.ui.theme.standardTonalSurfaceColor
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
 import com.example.ui.viewmodel.BeforeAfterUiState
 import com.example.ui.viewmodel.UiState
 import java.text.SimpleDateFormat
@@ -1210,20 +1207,17 @@ private fun FarmCard(
                             }
 
                             if (matchingScans.isNotEmpty()) {
-                                val healthyColors = statusHealthyColors()
-                                val mildColors = statusMildColors()
-                                val severeColors = statusSevereColors()
-                                val (riskLabel, riskIcon, riskPalette) = when {
+                                val (riskLabel, riskIcon) = when {
                                     severeCount > 0 || latestScan?.statusEnum() == HealthStatus.SEVERE ->
-                                        Triple(strings.farmRiskHigh, AppIcons.AlertTriangle, severeColors)
+                                        strings.farmRiskHigh to AppIcons.AlertTriangle
                                     mildCount > 0 || openPlansCount > 0 || latestScan?.statusEnum() == HealthStatus.MILD ->
-                                        Triple(strings.farmRiskMedium, AppIcons.Info, mildColors)
+                                        strings.farmRiskMedium to AppIcons.Info
                                     else ->
-                                        Triple(strings.farmRiskLow, AppIcons.ShieldCheck, healthyColors)
+                                        strings.farmRiskLow to AppIcons.ShieldCheck
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = riskPalette.container,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
                                     modifier = Modifier
                                         .semantics(mergeDescendants = true) {}
                                         .testTag("farm_risk_chip_${farm.id}")
@@ -1236,14 +1230,14 @@ private fun FarmCard(
                                         Icon(
                                             imageVector = riskIcon,
                                             contentDescription = riskLabel,
-                                            tint = riskPalette.content,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = riskLabel,
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = riskPalette.content
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
                                     }
                                 }
@@ -1254,10 +1248,9 @@ private fun FarmCard(
             }
 
             if (phiConflict != null) {
-                val severe = statusSevereColors()
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = severe.container,
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("farm_phi_conflict_${farm.id}")
@@ -1270,7 +1263,7 @@ private fun FarmCard(
                         Icon(
                             imageVector = AppIcons.AlertTriangle,
                             contentDescription = null,
-                            tint = severe.content,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
@@ -1284,7 +1277,7 @@ private fun FarmCard(
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = severe.content
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
@@ -1306,11 +1299,6 @@ private fun FarmCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (weatherReport != null) {
-                                val riskColors = when (weatherReport.riskLevel) {
-                                    WeatherRiskLevel.LOW -> statusHealthyColors()
-                                    WeatherRiskLevel.MODERATE -> statusMildColors()
-                                    WeatherRiskLevel.HIGH -> statusSevereColors()
-                                }
                                 val riskWord = when (weatherReport.riskLevel) {
                                     WeatherRiskLevel.LOW -> strings.weatherRiskLevelLow
                                     WeatherRiskLevel.MODERATE -> strings.weatherRiskLevelModerate
@@ -1318,7 +1306,7 @@ private fun FarmCard(
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = riskColors.container
+                                    color = MaterialTheme.colorScheme.secondaryContainer
                                 ) {
                                     val baseChipText = localizeDigits(
                                         String.format(
@@ -1332,7 +1320,7 @@ private fun FarmCard(
                                         text = "$baseChipText (${strings.weatherRiskEarlyEstimateLabel})",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = riskColors.content,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }

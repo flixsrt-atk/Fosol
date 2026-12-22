@@ -365,7 +365,7 @@ fun OnboardingScreen(
                                 step += 1
                             }
                         },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(50),
                         colors = appPrimaryButtonColors(),
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                         modifier = Modifier
@@ -429,7 +429,7 @@ private fun OnboardingLanguageCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
@@ -437,7 +437,7 @@ private fun OnboardingLanguageCard(
         },
         modifier = modifier
             .heightIn(min = 64.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {

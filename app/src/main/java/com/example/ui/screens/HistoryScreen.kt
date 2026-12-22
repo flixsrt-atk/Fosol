@@ -448,7 +448,7 @@ fun HistoryScreen(
                                             )
                                             Button(
                                                 onClick = onStartScan,
-                                                shape = RoundedCornerShape(16.dp),
+                                                shape = RoundedCornerShape(50),
                                                 colors = appPrimaryButtonColors(),
                                                 modifier = Modifier
                                                     .fillMaxWidth()

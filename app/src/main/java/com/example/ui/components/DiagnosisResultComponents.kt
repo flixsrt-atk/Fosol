@@ -108,11 +108,7 @@ import com.example.ui.theme.appOutlinedButtonColors
 import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.appTonalButtonColors
 import com.example.ui.theme.elevatedTonalSurfaceColor
-import com.example.ui.theme.heroGradientColors
 import com.example.ui.theme.standardTonalSurfaceColor
-import com.example.ui.theme.statusHealthyColors
-import com.example.ui.theme.statusMildColors
-import com.example.ui.theme.statusSevereColors
 import com.example.ui.viewmodel.FollowUpUiState
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -364,7 +360,7 @@ fun DiagnosisDetailContent(
                             .height(215.dp)
                     )
                     Surface(
-                        color = Color(0xCC1E301B),
+                        color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f),
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -378,13 +374,13 @@ fun DiagnosisDetailContent(
                             Icon(
                                 imageVector = AppIcons.CloudCheck,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.inverseOnSurface,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
                                 text = strings.scanPhotoSavedServerBadge,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -445,54 +441,51 @@ fun DiagnosisDetailContent(
                 }
             }
         } else {
-            val heroColors = heroGradientColors(MaterialTheme.colorScheme.primary)
             Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 2.dp,
+                shape = RoundedCornerShape(24.dp),
+                color = elevatedTonalSurfaceColor(),
+                tonalElevation = 1.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("diagnosis_verdict_hero_card")
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Brush.linearGradient(colors = heroColors))
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             HealthStatusBadge(status = status, strings = strings)
                             if (scan.confidencePercent > 0) {
                                 Surface(
-                                    color = Color(0x36FFFFFF),
-                                    shape = RoundedCornerShape(50),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.44f))
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = RoundedCornerShape(50)
                                 ) {
                                     Text(
                                         text = "${strings.resultConfidence}: ${scan.confidencePercent}%",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
                             }
                         }
+                    }
 
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(topStart = 28.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Surface(
+                        color = elevatedTonalSurfaceColor(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
                                     text = scan.diseaseName,
@@ -537,7 +530,6 @@ fun DiagnosisDetailContent(
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                            }
                         }
                     }
                 }
@@ -688,10 +680,9 @@ fun DiagnosisDetailContent(
             )
         } else if (status != HealthStatus.HEALTHY) {
             val isSevere = status == HealthStatus.SEVERE
-            val severeColors = statusSevereColors()
-            val cardColor = if (isSevere) severeColors.container else standardTonalSurfaceColor()
-            val textColor = if (isSevere) severeColors.content else MaterialTheme.colorScheme.onSurface
-            val iconColor = if (isSevere) severeColors.content else MaterialTheme.colorScheme.primary
+            val cardColor = if (isSevere) MaterialTheme.colorScheme.secondaryContainer else standardTonalSurfaceColor()
+            val textColor = if (isSevere) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+            val iconColor = if (isSevere) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary
             val calloutMessage = if (isSevere) {
                 "${strings.resultSevereConsultOfficer} ${strings.resultAskOfficerProduct}"
             } else {
@@ -699,7 +690,7 @@ fun DiagnosisDetailContent(
             }
             Surface(
                 color = cardColor,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("diagnosis_consult_officer_callout")
@@ -981,7 +972,7 @@ fun DiagnosisDetailContent(
         if (onAskFollowUp != null) {
             FilledTonalButton(
                 onClick = { showAgronomistSheet = true },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(50),
                 colors = appTonalButtonColors(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1648,40 +1639,14 @@ fun TrustLevelBadge(
     strings: UiStrings,
     modifier: Modifier = Modifier
 ) {
-    val healthyColors = statusHealthyColors()
-    val mildColors = statusMildColors()
-    val severeColors = statusSevereColors()
-    val (bg, fg, icon, label) = when (trustLevel) {
-        TrustLevel.HIGH -> Quadruple(
-            healthyColors.container,
-            healthyColors.content,
-            AppIcons.ShieldCheck,
-            strings.trustLevelHighLabel
-        )
-        TrustLevel.MEDIUM -> Quadruple(
-            mildColors.container,
-            mildColors.content,
-            AppIcons.Info,
-            strings.trustLevelMediumLabel
-        )
-        TrustLevel.LOW -> Quadruple(
-            severeColors.container,
-            severeColors.content,
-            AppIcons.AlertTriangle,
-            strings.trustLevelLowLabel
-        )
-        TrustLevel.RETAKE_REQUIRED -> Quadruple(
-            severeColors.container,
-            severeColors.content,
-            AppIcons.Camera,
-            strings.trustLevelRetakeLabel
-        )
-        TrustLevel.PRELIMINARY -> Quadruple(
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer,
-            AppIcons.Flask,
-            strings.trustLevelPreliminaryLabel
-        )
+    val bg = MaterialTheme.colorScheme.secondaryContainer
+    val fg = MaterialTheme.colorScheme.onSecondaryContainer
+    val (icon, label) = when (trustLevel) {
+        TrustLevel.HIGH -> AppIcons.ShieldCheck to strings.trustLevelHighLabel
+        TrustLevel.MEDIUM -> AppIcons.Info to strings.trustLevelMediumLabel
+        TrustLevel.LOW -> AppIcons.AlertTriangle to strings.trustLevelLowLabel
+        TrustLevel.RETAKE_REQUIRED -> AppIcons.Camera to strings.trustLevelRetakeLabel
+        TrustLevel.PRELIMINARY -> AppIcons.Flask to strings.trustLevelPreliminaryLabel
     }
     Surface(
         color = bg,
@@ -1719,7 +1684,6 @@ fun RetakePhotoCard(
     trustLevel: TrustLevel = TrustLevel.RETAKE_REQUIRED,
     onRetakeClick: (() -> Unit)? = null
 ) {
-    val severeColors = statusSevereColors()
     val tipText = when (issue) {
         ImageIssue.TOO_BLURRY -> strings.imageIssueBlurryTip
         ImageIssue.TOO_DARK -> strings.imageIssueTooDarkTip
@@ -1733,14 +1697,14 @@ fun RetakePhotoCard(
         }
     }
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = severeColors.container,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = modifier
             .fillMaxWidth()
             .testTag("retake_photo_card")
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1750,14 +1714,14 @@ fun RetakePhotoCard(
                 Icon(
                     imageVector = AppIcons.Camera,
                     contentDescription = strings.retakeCardTitle,
-                    tint = severeColors.content,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
                     text = strings.retakeCardTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = severeColors.content
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
             Text(
@@ -1768,14 +1732,11 @@ fun RetakePhotoCard(
             if (onRetakeClick != null) {
                 Button(
                     onClick = onRetakeClick,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = severeColors.content,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
+                    shape = RoundedCornerShape(50),
+                    colors = appPrimaryButtonColors(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 50.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("retake_photo_action_button")
                 ) {
                     Icon(
@@ -1803,7 +1764,6 @@ fun CandidateDiseasesCard(
     modifier: Modifier = Modifier,
     isLowTrust: Boolean = false
 ) {
-    val mildColors = statusMildColors()
     var expanded by remember(isLowTrust) { mutableStateOf(!isLowTrust) }
     val cardTitle = if (isLowTrust) {
         strings.candidateDiseasesLowTrustTitle
@@ -1812,7 +1772,7 @@ fun CandidateDiseasesCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = standardTonalSurfaceColor(),
         modifier = modifier
             .fillMaxWidth()
@@ -1850,7 +1810,7 @@ fun CandidateDiseasesCard(
                         Text(
                             text = strings.trustLevelLowLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = mildColors.content
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1898,14 +1858,14 @@ fun CandidateDiseasesCard(
                                     )
                                     if (candidate.confidencePercent > 0) {
                                         Surface(
-                                            color = mildColors.container,
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
                                             shape = RoundedCornerShape(50)
                                         ) {
                                             Text(
                                                 text = localizeDigits("${candidate.confidencePercent}%", language),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = mildColors.content,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
@@ -1945,16 +1905,15 @@ fun RecommendedProductsCard(
 ) {
     val safeProducts = remember(products) { products.filter { it.isVerifiedDisplaySafe() } }
     if (safeProducts.isEmpty()) return
-    val mildColors = statusMildColors()
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = standardTonalSurfaceColor(),
         modifier = modifier
             .fillMaxWidth()
             .testTag("recommended_products_card")
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1998,14 +1957,14 @@ fun RecommendedProductsCard(
                             )
                             if (product.verificationRequired) {
                                 Surface(
-                                    color = mildColors.container,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
                                     shape = RoundedCornerShape(50)
                                 ) {
                                     Text(
                                         text = strings.recommendedProductsVerifyBadge,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = mildColors.content,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -2071,8 +2030,8 @@ fun RecommendedProductsCard(
                 }
             }
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = mildColors.container,
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("diagnosis_safety_line")
@@ -2085,13 +2044,13 @@ fun RecommendedProductsCard(
                     Icon(
                         imageVector = AppIcons.ShieldCheck,
                         contentDescription = null,
-                        tint = mildColors.content,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = strings.resultSafetyLine,
                         style = MaterialTheme.typography.labelMedium,
-                        color = mildColors.content,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -2136,8 +2095,7 @@ fun DiagnosisFeedbackCard(
         }
     }
 
-    val healthyColors = statusHealthyColors()
-    val mildColors = statusMildColors()
+
     val isEnabled = onSubmitFeedback != null || onSubmitStructuredFeedback != null
 
     Surface(
@@ -2243,7 +2201,7 @@ fun DiagnosisFeedbackCard(
                         Icon(
                             imageVector = if (isPositive) AppIcons.CheckCircle else AppIcons.Info,
                             contentDescription = null,
-                            tint = if (isPositive) healthyColors.content else mildColors.content,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(

@@ -79,9 +79,8 @@ private fun ensureContainerContrast(containerArgb: Int, preferredLightContainer:
     val best = if (preferredLightContainer) {
         if (darkContrast >= 4.55 || darkContrast >= whiteContrast) NeutralDarkOnColor else NeutralLightOnColor
     } else {
-        val brightInk = Color(0xFFF1F7F3)
-        val brightContrast = contrastRatioBetween(brightInk.toArgb(), containerArgb)
-        if (brightContrast >= 4.55) brightInk else bestOnColor(containerArgb)
+        val brightContrast = contrastRatioBetween(DarkBrightInk.toArgb(), containerArgb)
+        if (brightContrast >= 4.55) DarkBrightInk else bestOnColor(containerArgb)
     }
     return best
 }
@@ -92,23 +91,6 @@ fun normalizeAccentForLightTheme(argb: Int): Int {
     hsl[1] = hsl[1].coerceIn(0.30f, 0.70f)
     hsl[2] = 0.29f
     return enforceOnColorContrastLight(hsl).first
-}
-
-fun heroGradientColors(primary: Color): List<Color> {
-    val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(primary.toArgb(), hsl)
-    val sat = hsl[1].coerceIn(0.30f, 0.65f)
-    val startHsl = floatArrayOf(hsl[0], sat, 0.29f)
-    var startArgb = ColorUtils.HSLToColor(startHsl)
-    var guard = 0
-    while (contrastRatioBetween(android.graphics.Color.WHITE, startArgb) < 4.55 && startHsl[2] > 0.14f && guard < 10) {
-        startHsl[2] = (startHsl[2] - 0.025f).coerceAtLeast(0.14f)
-        startArgb = ColorUtils.HSLToColor(startHsl)
-        guard++
-    }
-    val endHsl = floatArrayOf(hsl[0], sat, (startHsl[2] - 0.08f).coerceAtLeast(0.12f))
-    val endArgb = ColorUtils.HSLToColor(endHsl)
-    return listOf(Color(startArgb), Color(endArgb))
 }
 
 /**
@@ -282,24 +264,20 @@ fun buildLightColorSchemeFromSeed(seedArgb: Int): ColorScheme {
         onTertiaryContainer = onTertiaryContainer,
         background = background,
         onBackground = InkDark,
-        surface = PureCard,
+        surface = background,
         onSurface = InkDark,
         surfaceVariant = surfaceContainer,
         onSurfaceVariant = InkMuted,
         surfaceTint = primaryColor,
         inverseSurface = inverseSurface,
-        inverseOnSurface = Color(0xFFF5FAF6),
+        inverseOnSurface = DarkInk,
         surfaceContainerLowest = PureCard,
         surfaceContainerLow = surfaceLow,
         surfaceContainer = surfaceContainer,
         surfaceContainerHigh = surfaceHigh,
         surfaceContainerHighest = surfaceHighest,
         outline = outline,
-        outlineVariant = outline,
-        error = StatusSevereFg,
-        onError = Color.White,
-        errorContainer = StatusSevereBg,
-        onErrorContainer = StatusSevereFg
+        outlineVariant = outline
     )
 }
 
@@ -366,7 +344,7 @@ fun buildDarkColorSchemeFromSeed(seedArgb: Int): ColorScheme {
         surfaceVariant = surfaceContainer,
         onSurfaceVariant = DarkInkMuted,
         surfaceTint = darkPrimary,
-        inverseSurface = Color(0xFFE6EFE7),
+        inverseSurface = DarkInverseSurface,
         inverseOnSurface = InkDark,
         surfaceContainerLowest = canvas,
         surfaceContainerLow = surfaceLow,
@@ -374,10 +352,6 @@ fun buildDarkColorSchemeFromSeed(seedArgb: Int): ColorScheme {
         surfaceContainerHigh = surfaceHigh,
         surfaceContainerHighest = surfaceHighest,
         outline = outline,
-        outlineVariant = outline,
-        error = StatusSevereDarkFg,
-        onError = Color(0xFF42100E),
-        errorContainer = StatusSevereDarkBg,
-        onErrorContainer = StatusSevereDarkFg
+        outlineVariant = outline
     )
 }

@@ -58,9 +58,14 @@ data class WeatherReport(
 )
 
 class WeatherRepository(
-    private val httpClient: OkHttpClient = defaultHttpClient(cacheDir = null),
-    private val clockMs: () -> Long = { System.currentTimeMillis() }
+    httpClient: OkHttpClient? = null,
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val clientProvider: () -> OkHttpClient = {
+        httpClient ?: defaultHttpClient(cacheDir = null)
+    }
 ) {
+    private val resolvedHttpClient: OkHttpClient by lazy { clientProvider() }
+
     suspend fun fetchLiveWeather(
         latitude: Double,
         longitude: Double,
@@ -74,7 +79,7 @@ class WeatherRepository(
                 .header("User-Agent", buildUserAgent())
                 .get()
                 .build()
-            httpClient.newCall(request).execute().use { response ->
+            resolvedHttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
                         IllegalStateException("Weather HTTP ${response.code}")
@@ -122,12 +127,16 @@ class WeatherRepository(
         private var sharedClient: OkHttpClient? = null
 
         fun create(context: Context): WeatherRepository {
-            val client = sharedClient ?: synchronized(this) {
-                sharedClient ?: defaultHttpClient(
-                    cacheDir = File(context.applicationContext.cacheDir, "met_norway_http_cache")
-                ).also { sharedClient = it }
-            }
-            return WeatherRepository(httpClient = client)
+            val appCtx = context.applicationContext
+            return WeatherRepository(
+                clientProvider = {
+                    sharedClient ?: synchronized(this) {
+                        sharedClient ?: defaultHttpClient(
+                            cacheDir = File(appCtx.cacheDir, "met_norway_http_cache")
+                        ).also { sharedClient = it }
+                    }
+                }
+            )
         }
 
         fun buildUserAgent(contactEmail: String = BuildConfig.OSM_CONTACT_EMAIL): String {

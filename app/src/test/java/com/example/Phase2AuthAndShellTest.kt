@@ -188,7 +188,7 @@ class Phase2AuthAndShellTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("theme_swatch_botanical").assertIsSelected()
+        composeRule.onNodeWithTag("theme_swatch_botanical").performScrollTo().assertIsSelected()
         composeRule.onNodeWithTag("theme_brightness_dark").assertDoesNotExist()
         composeRule.onNodeWithTag("theme_follow_system_switch").performClick()
         composeRule.waitForIdle()

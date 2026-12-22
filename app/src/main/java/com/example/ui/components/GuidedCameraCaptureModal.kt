@@ -197,7 +197,11 @@ fun GuidedCameraCaptureModal(
             }
 
             // Leaf framing bracket overlay
-            val bracketColor = if (quality.isAcceptable) Color(0xFF4ADE80) else Color(0xFFFBBF24)
+            val bracketColor = if (quality.isAcceptable) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.secondaryContainer
+            }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val frameW = size.width * 0.72f
                 val frameH = size.height * 0.44f
@@ -280,7 +284,7 @@ fun GuidedCameraCaptureModal(
                     Text(
                         text = strings.guidedCaptureGhostHint,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFBAE6FD),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
                         textAlign = TextAlign.Center
                     )
                 }

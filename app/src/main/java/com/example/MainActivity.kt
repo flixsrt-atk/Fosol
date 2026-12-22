@@ -102,6 +102,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -188,6 +189,7 @@ import com.example.ui.theme.HealthyCroppingTheme
 import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.resolveEffectiveThemePreference
+import com.example.ui.theme.warmUpAppFonts
 import com.example.ui.viewmodel.AccountDeletionUiState
 import com.example.ui.viewmodel.DiagnosisUiState
 import com.example.ui.viewmodel.MainViewModel
@@ -229,7 +231,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        PlaceholderUiAudit.assertNoPlaceholdersInDebug(applicationContext)
+        if (BuildConfig.DEBUG) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                PlaceholderUiAudit.assertNoPlaceholdersInDebug(applicationContext)
+            }
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            warmUpAppFonts(applicationContext)
+        }
 
         // STEP 1: Configure App Check with launch intent before any UI or Firebase operations
         configureAppCheck(this, intent)

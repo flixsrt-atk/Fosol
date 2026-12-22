@@ -470,14 +470,14 @@ fun ScanScreen(
             // 3. Step 1: Crop & Detection Mode (AUTO default)
             item {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = standardTonalSurfaceColor(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("scan_crop_section")
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
@@ -758,7 +758,7 @@ fun ScanScreen(
                             if (bmp == null) {
                                 Button(
                                     onClick = handleTakePhotoClick,
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(50),
                                     colors = appPrimaryButtonColors(),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                                     modifier = Modifier
@@ -783,7 +783,7 @@ fun ScanScreen(
                             } else {
                                 OutlinedButton(
                                     onClick = handleTakePhotoClick,
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(50),
                                     colors = appOutlinedButtonColors(),
                                     border = appOutlinedButtonBorder(),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
@@ -813,7 +813,7 @@ fun ScanScreen(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(50),
                                 colors = appOutlinedButtonColors(),
                                 border = appOutlinedButtonBorder(),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
@@ -916,7 +916,7 @@ fun ScanScreen(
                             Button(
                                 onClick = { triggerAnalyze(bmp) },
                                 enabled = diagnosisState !is DiagnosisUiState.Analyzing,
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(50),
                                 colors = appPrimaryButtonColors(),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                                 modifier = Modifier
@@ -985,7 +985,7 @@ fun ScanScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(24.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1016,7 +1016,7 @@ fun ScanScreen(
                             }
                         }
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(24.dp),
                             color = standardTonalSurfaceColor(),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1036,7 +1036,7 @@ fun ScanScreen(
                 is DiagnosisUiState.Error -> item {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("scan_error_card")
@@ -1120,7 +1120,7 @@ fun ScanScreen(
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = standardTonalSurfaceColor(),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1344,7 +1344,7 @@ fun ScanScreen(
                                 capturedBitmap = null
                                 onResetScan()
                             },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(50),
                             colors = appOutlinedButtonColors(),
                             border = appOutlinedButtonBorder(),
                             modifier = Modifier
@@ -1450,7 +1450,7 @@ fun ScanScreen(
                                 capturedBitmap = null
                                 onResetScan()
                             },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(50),
                             colors = appOutlinedButtonColors(),
                             border = appOutlinedButtonBorder(),
                             modifier = Modifier
