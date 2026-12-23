@@ -14,11 +14,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -63,7 +62,6 @@ import com.example.data.repository.ThemeBrightnessMode
 import com.example.data.repository.ThemePreset
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.ForestEmerald
 import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.extractSeedFromUri
 import com.example.ui.theme.readSystemWallpaperSeedArgb
@@ -73,7 +71,6 @@ import kotlinx.coroutines.launch
  * Full-screen Material You "Theme & colour" screen.
  * Keeps Botanical green as the default theme while preserving full colour customization options.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThemeAndColourScreen(
     currentPreference: AppThemePreference,
@@ -138,37 +135,61 @@ fun ThemeAndColourScreen(
             PaletteOptionItem(
                 source = ColorSource.Botanical,
                 label = strings.themePresetBotanical,
-                swatchColor = ForestEmerald,
+                swatchColors = TriSwatchColors(
+                    topHalf = Color(0xFF63D987),
+                    bottomLeft = Color(0xFF1A3A24),
+                    bottomRight = Color(0xFFFFC069)
+                ),
                 tag = "theme_swatch_botanical"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.OCEAN),
                 label = strings.themePresetOcean,
-                swatchColor = Color(ThemePreset.OCEAN.seedArgb),
+                swatchColors = TriSwatchColors(
+                    topHalf = Color(0xFF6ECFFF),
+                    bottomLeft = Color(0xFF193545),
+                    bottomRight = Color(0xFFFF9FB0)
+                ),
                 tag = "theme_swatch_ocean"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.AMBER),
                 label = strings.themePresetAmber,
-                swatchColor = Color(ThemePreset.AMBER.seedArgb),
+                swatchColors = TriSwatchColors(
+                    topHalf = Color(0xFFFFB28A),
+                    bottomLeft = Color(0xFF4B2B18),
+                    bottomRight = Color(0xFFD0B4FF)
+                ),
                 tag = "theme_swatch_amber"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.BERRY),
                 label = strings.themePresetBerry,
-                swatchColor = Color(ThemePreset.BERRY.seedArgb),
+                swatchColors = TriSwatchColors(
+                    topHalf = Color(0xFFFFA6CE),
+                    bottomLeft = Color(0xFF43232D),
+                    bottomRight = Color(0xFFD6FFF6)
+                ),
                 tag = "theme_swatch_berry"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.VIOLET),
                 label = strings.themePresetViolet,
-                swatchColor = Color(ThemePreset.VIOLET.seedArgb),
+                swatchColors = TriSwatchColors(
+                    topHalf = Color(0xFFC5C7FF),
+                    bottomLeft = Color(0xFF2B2D47),
+                    bottomRight = Color(0xFFECFFC8)
+                ),
                 tag = "theme_swatch_violet"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.SLATE),
                 label = strings.themePresetSlate,
-                swatchColor = Color(ThemePreset.SLATE.seedArgb),
+                swatchColors = TriSwatchColors(
+                    topHalf = Color(0xFFAEC5D6),
+                    bottomLeft = Color(0xFF22303B),
+                    bottomRight = Color(0xFFF3E2C7)
+                ),
                 tag = "theme_swatch_slate"
             )
         )
@@ -179,37 +200,37 @@ fun ThemeAndColourScreen(
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.RED),
                 label = strings.themePresetRed,
-                swatchColor = Color(ThemePreset.RED.seedArgb),
+                swatchColors = deriveTriSwatchColors(ThemePreset.RED.seedArgb),
                 tag = "theme_swatch_red"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.GREEN),
                 label = strings.themePresetGreen,
-                swatchColor = Color(ThemePreset.GREEN.seedArgb),
+                swatchColors = deriveTriSwatchColors(ThemePreset.GREEN.seedArgb),
                 tag = "theme_swatch_green"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.TEAL),
                 label = strings.themePresetTeal,
-                swatchColor = Color(ThemePreset.TEAL.seedArgb),
+                swatchColors = deriveTriSwatchColors(ThemePreset.TEAL.seedArgb),
                 tag = "theme_swatch_teal"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.INDIGO),
                 label = strings.themePresetIndigo,
-                swatchColor = Color(ThemePreset.INDIGO.seedArgb),
+                swatchColors = deriveTriSwatchColors(ThemePreset.INDIGO.seedArgb),
                 tag = "theme_swatch_indigo"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.PINK),
                 label = strings.themePresetPink,
-                swatchColor = Color(ThemePreset.PINK.seedArgb),
+                swatchColors = deriveTriSwatchColors(ThemePreset.PINK.seedArgb),
                 tag = "theme_swatch_pink"
             ),
             PaletteOptionItem(
                 source = ColorSource.Preset(ThemePreset.YELLOW),
                 label = strings.themePresetYellow,
-                swatchColor = Color(ThemePreset.YELLOW.seedArgb),
+                swatchColors = deriveTriSwatchColors(ThemePreset.YELLOW.seedArgb),
                 tag = "theme_swatch_yellow"
             )
         )
@@ -509,15 +530,17 @@ fun ThemeAndColourScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.SemiBold
                         )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
                             corePaletteOptions.forEach { option ->
                                 PaletteSwatchOption(
                                     label = option.label,
-                                    swatchColor = option.swatchColor,
+                                    swatchColors = option.swatchColors,
                                     selected = currentPreference.colorSource == option.source,
                                     onClick = {
                                         onSelectPreference(
@@ -574,23 +597,30 @@ fun ThemeAndColourScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    FlowRow(
+                                    Column(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        extraPaletteOptions.forEach { option ->
-                                            PaletteSwatchOption(
-                                                label = option.label,
-                                                swatchColor = option.swatchColor,
-                                                selected = currentPreference.colorSource == option.source,
-                                                onClick = {
-                                                    onSelectPreference(
-                                                        currentPreference.copy(colorSource = option.source)
+                                        extraPaletteOptions.chunked(3).forEach { rowOptions ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                rowOptions.forEach { option ->
+                                                    PaletteSwatchOption(
+                                                        label = option.label,
+                                                        swatchColors = option.swatchColors,
+                                                        selected = currentPreference.colorSource == option.source,
+                                                        onClick = {
+                                                            onSelectPreference(
+                                                                currentPreference.copy(colorSource = option.source)
+                                                            )
+                                                        },
+                                                        tag = option.tag
                                                     )
-                                                },
-                                                tag = option.tag
-                                            )
+                                                }
+                                            }
                                         }
                                     }
                                 }

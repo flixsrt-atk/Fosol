@@ -228,6 +228,25 @@ fun ScanScreen(
         }
     }
 
+    LaunchedEffect(diagnosisState) {
+        if (diagnosisState is DiagnosisUiState.Success && diagnosisState.scan.isNonPlant()) {
+            capturedBitmap = null
+            val staleUri = pendingCameraUri
+            pendingCameraUri = null
+            if (staleUri != null) {
+                withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.delete(staleUri, null, null) }
+                    staleUri.lastPathSegment?.let { name ->
+                        runCatching {
+                            val candidate = File(File(context.cacheDir, "scans"), name)
+                            if (candidate.exists()) candidate.delete()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(selectedCrop) {
         if (selectedCrop != CropType.AUTO) {
             lastManualCrop = selectedCrop
@@ -660,6 +679,14 @@ fun ScanScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
+                        val handleTakePhotoClick: () -> Unit = {
+                            if (!cameraRationaleShown) {
+                                showCameraRationaleDialog = true
+                            } else {
+                                openGuidedOrSystemCamera()
+                            }
+                        }
+
                         if (isDecodingPhoto) {
                             Box(
                                 modifier = Modifier
@@ -718,19 +745,22 @@ fun ScanScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.padding(24.dp)
                                 ) {
-                                    Box(
+                                    Surface(
+                                        onClick = handleTakePhotoClick,
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
                                         modifier = Modifier
                                             .size(56.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(MaterialTheme.colorScheme.primaryContainer),
-                                        contentAlignment = Alignment.Center
+                                            .testTag("scan_viewfinder_icon_button")
                                     ) {
-                                        Icon(
-                                            imageVector = AppIcons.FocusScan,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(28.dp)
-                                        )
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = AppIcons.FocusScan,
+                                                contentDescription = strings.scanTakePhoto,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                        }
                                     }
                                     Text(
                                         text = strings.scanPhotoPlaceholder,
@@ -744,13 +774,6 @@ fun ScanScreen(
 
                         // Capture Buttons: Take Photo is filled primary ONLY when no photo is loaded yet;
                         // once a photo is ready, Analyze becomes the single filled CTA.
-                        val handleTakePhotoClick: () -> Unit = {
-                            if (!cameraRationaleShown) {
-                                showCameraRationaleDialog = true
-                            } else {
-                                openGuidedOrSystemCamera()
-                            }
-                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)

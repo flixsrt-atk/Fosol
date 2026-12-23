@@ -51,12 +51,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.legal.LegalDocType
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
@@ -291,8 +293,6 @@ private fun AuthTitleSection(strings: UiStrings) {
 private fun AuthIllustration(modifier: Modifier = Modifier) {
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val tertiaryContainer = MaterialTheme.colorScheme.tertiaryContainer
-    val primary = MaterialTheme.colorScheme.primary
-    val onPrimary = MaterialTheme.colorScheme.onPrimary
 
     Box(
         modifier = modifier
@@ -322,20 +322,12 @@ private fun AuthIllustration(modifier: Modifier = Modifier) {
                     center = c
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = AppIcons.Sprout,
-                    contentDescription = null,
-                    tint = onPrimary,
-                    modifier = Modifier.size(38.dp)
-                )
-            }
+            Icon(
+                painter = painterResource(id = R.drawable.ic_brand_rice),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(72.dp)
+            )
         }
     }
 }
@@ -411,10 +403,10 @@ private fun AuthTopBrandBar(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = AppIcons.Sprout,
+                    painter = painterResource(id = R.drawable.ic_brand_rice),
                     contentDescription = strings.appTitle,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(28.dp)
                 )
             }
             Text(

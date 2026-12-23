@@ -567,13 +567,8 @@ class FeatureUpgradeRobolectricTest {
             HealthyCroppingTheme {
                 Column {
                     MainTopBarActions(
-                        isOnline = true,
-                        pendingCount = 0,
-                        isSyncingPending = false,
                         upcomingReminderCount = 4,
                         strings = strings,
-                        compactStatus = false,
-                        onSyncClick = {},
                         onOpenReminderHub = { openedReminders = true }
                     )
                     AppNavigationDrawerSheet(

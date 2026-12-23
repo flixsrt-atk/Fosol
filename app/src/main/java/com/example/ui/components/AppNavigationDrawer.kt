@@ -73,7 +73,6 @@ fun AppNavigationDrawerSheet(
     onOpenAccountDeletion: () -> Unit,
     onOpenAbout: () -> Unit,
     onSignOutClick: () -> Unit,
-    onOpenDebugLastError: (() -> Unit)? = null,
     onOpenDebugClassifierEval: (() -> Unit)? = null
 ) {
     ModalDrawerSheet(
@@ -141,42 +140,36 @@ fun AppNavigationDrawerSheet(
                 tag = "menu_item_theme"
             )
 
-            // 5. Language (বাংলা / English toggle)
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            // 5. Language (বাংলা / English inline toggle bar)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                    .testTag("drawer_language_row")
+                    .heightIn(min = 56.dp)
+                    .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
+                    .testTag("drawer_language_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Languages,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Text(
-                            text = strings.drawerLanguageTitle,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    LanguageTogglePill(
-                        currentLanguage = currentLanguage,
-                        strings = strings,
-                        onSelectLanguage = onSelectLanguage
-                    )
-                }
+                Icon(
+                    imageVector = AppIcons.Languages,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = strings.drawerLanguageTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                LanguageTogglePill(
+                    currentLanguage = currentLanguage,
+                    strings = strings,
+                    onSelectLanguage = onSelectLanguage,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                )
             }
 
             // Legacy three-dot action preserved: Local units & sprayer
@@ -247,31 +240,19 @@ fun AppNavigationDrawerSheet(
                 tag = "sign_out_button"
             )
 
-            // 12. Last error (debug builds only) + preserved debug ML eval harness
-            if (BuildConfig.DEBUG && (onOpenDebugLastError != null || onOpenDebugClassifierEval != null)) {
+            // 12. Preserved debug ML eval harness (debug builds only)
+            if (BuildConfig.DEBUG && onOpenDebugClassifierEval != null) {
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 )
-                if (onOpenDebugLastError != null) {
-                    DrawerActionItem(
-                        icon = AppIcons.AlertTriangle,
-                        label = strings.debugLastErrorMenuTitle,
-                        onClick = onOpenDebugLastError,
-                        tag = "menu_item_debug_last_error",
-                        tint = MaterialTheme.colorScheme.error,
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (onOpenDebugClassifierEval != null) {
-                    DrawerActionItem(
-                        icon = AppIcons.Flask,
-                        label = "ML Eval Harness (Debug)",
-                        onClick = onOpenDebugClassifierEval,
-                        tag = "menu_item_debug_ml_eval",
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                DrawerActionItem(
+                    icon = AppIcons.Flask,
+                    label = "ML Eval Harness (Debug)",
+                    onClick = onOpenDebugClassifierEval,
+                    tag = "menu_item_debug_ml_eval",
+                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

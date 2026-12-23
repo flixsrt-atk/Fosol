@@ -67,6 +67,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -81,10 +84,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -169,7 +174,6 @@ import com.example.ui.components.NAV_ROUTE_HISTORY
 import com.example.ui.components.NAV_ROUTE_HOME
 import com.example.ui.components.NAV_ROUTE_NEARBY
 import com.example.ui.components.NAV_ROUTE_SCAN
-import com.example.ui.components.NetworkStatusPill
 import com.example.ui.components.QuickReminderScanPickerDialog
 import com.example.ui.components.ReminderHubSheet
 import com.example.ui.components.SetCareReminderDialog
@@ -199,12 +203,15 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val ROUTE_HOME = NAV_ROUTE_HOME
 private const val ROUTE_SCAN = NAV_ROUTE_SCAN
@@ -745,6 +752,47 @@ private fun AuthenticatedShell(
         viewModel.setUserOnScanScreen(currentRoute == ROUTE_SCAN)
     }
 
+    val pullToRefreshState = rememberPullToRefreshState()
+    var isPullRefreshing by remember { mutableStateOf(false) }
+    var pullRefreshJob by remember { mutableStateOf<Job?>(null) }
+    val isPullToRefreshEnabled = currentRoute == ROUTE_HOME ||
+        currentRoute == ROUTE_SCAN ||
+        currentRoute == ROUTE_HISTORY ||
+        currentRoute == ROUTE_FARMS_GUIDE ||
+        currentRoute == ROUTE_FARMS_GUIDE_PATTERN
+
+    val haptic = LocalHapticFeedback.current
+    val triggerPullToRefresh: () -> Unit = {
+        if (pullRefreshJob?.isActive != true) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            pullRefreshJob = scope.launch {
+                isPullRefreshing = true
+                try {
+                    viewModel.refreshNetworkAndSync(language)
+                    viewModel.retryLoadData()
+                    if (
+                        currentRoute == ROUTE_HOME ||
+                        currentRoute == ROUTE_FARMS_GUIDE ||
+                        currentRoute == ROUTE_FARMS_GUIDE_PATTERN
+                    ) {
+                        viewModel.refreshWeather(language, forceRefresh = true)
+                    }
+                    launch(Dispatchers.IO) {
+                        RemoteConfigRepository.shared().fetchAndActivateNonBlocking()
+                    }
+                    delay(650L)
+                    withTimeoutOrNull(3350L) {
+                        while (viewModel.isSyncingPending.value || viewModel.weatherUiState.value.isLoading) {
+                            delay(100L)
+                        }
+                    }
+                } finally {
+                    isPullRefreshing = false
+                }
+            }
+        }
+    }
+
     val allScans = (scansState as? com.example.ui.viewmodel.UiState.Success)?.data.orEmpty()
     val liveHistorySelectedScan = historySelectedScan?.let { selected ->
         val remote = allScans.firstOrNull { it.id.isNotBlank() && it.id == selected.id }
@@ -782,8 +830,6 @@ private fun AuthenticatedShell(
     }
     var debugEvalReport by remember { mutableStateOf<ClassifierEvalReport?>(null) }
     var isRunningDebugEval by remember { mutableStateOf(false) }
-    var showDebugLastErrorSheet by remember { mutableStateOf(false) }
-    val lastDiagnosticError by ScanDiagnosticsTracker.lastError.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val triggerInPlaceReauth: () -> Unit = {
@@ -868,7 +914,6 @@ private fun AuthenticatedShell(
         onConsumeFollowUpOpen()
     }
 
-    val haptic = LocalHapticFeedback.current
     val privacyPolicyUrl = BuildConfig.PRIVACY_POLICY_URL
     val termsOfUseUrl = BuildConfig.TERMS_OF_USE_URL
     val isThemeFullScreen = currentRoute == ROUTE_THEME || currentRoute == ROUTE_ABOUT
@@ -934,12 +979,6 @@ private fun AuthenticatedShell(
                     scope.launch { drawerState.close() }
                     showSignOutConfirm = true
                 },
-                onOpenDebugLastError = if (BuildConfig.DEBUG) {
-                    {
-                        scope.launch { drawerState.close() }
-                        showDebugLastErrorSheet = true
-                    }
-                } else null,
                 onOpenDebugClassifierEval = if (BuildConfig.DEBUG) {
                     {
                         scope.launch { drawerState.close() }
@@ -957,7 +996,6 @@ private fun AuthenticatedShell(
     ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
-        val isCompactTopBar = maxWidth < 430.dp
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -994,13 +1032,8 @@ private fun AuthenticatedShell(
                             },
                             actions = {
                                 MainTopBarActions(
-                                    isOnline = isOnline,
-                                    pendingCount = pendingScans.size,
-                                    isSyncingPending = isSyncingPending,
                                     upcomingReminderCount = upcomingReminders.size,
                                     strings = strings,
-                                    compactStatus = isCompactTopBar,
-                                    onSyncClick = { viewModel.refreshNetworkAndSync(language) },
                                     onOpenReminderHub = { showReminderHub = true }
                                 )
                             },
@@ -1065,7 +1098,19 @@ private fun AuthenticatedShell(
                         )
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clipToBounds()
+                            .pullToRefresh(
+                                state = pullToRefreshState,
+                                isRefreshing = isPullRefreshing,
+                                enabled = isPullToRefreshEnabled,
+                                onRefresh = triggerPullToRefresh
+                            )
+                            .testTag("main_pull_to_refresh_container")
+                    ) {
                     NavHost(
                         navController = navController,
                         startDestination = ROUTE_HOME,
@@ -1545,6 +1590,15 @@ private fun AuthenticatedShell(
                             )
                         }
                     }
+                    PullToRefreshDefaults.Indicator(
+                        state = pullToRefreshState,
+                        isRefreshing = isPullRefreshing,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .testTag("main_pull_to_refresh_indicator")
+                    )
                 }
             }
         }
@@ -1858,113 +1912,15 @@ private fun AuthenticatedShell(
             }
         )
     }
-    if (BuildConfig.DEBUG && showDebugLastErrorSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showDebugLastErrorSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .testTag("debug_last_error_sheet"),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = strings.debugLastErrorSheetTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                ) {
-                    SelectionContainer {
-                        Text(
-                            text = lastDiagnosticError?.formatReport() ?: strings.debugLastErrorEmpty,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp)
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (lastDiagnosticError != null) {
-                        OutlinedButton(
-                            onClick = { ScanDiagnosticsTracker.clear() },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("debug_last_error_clear_button")
-                        ) {
-                            Text(strings.debugLastErrorClearBtn)
-                        }
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    TextButton(
-                        onClick = { showDebugLastErrorSheet = false },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text(strings.close)
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
 internal fun MainTopBarActions(
-    isOnline: Boolean,
-    pendingCount: Int,
-    isSyncingPending: Boolean,
     upcomingReminderCount: Int,
     strings: UiStrings,
-    compactStatus: Boolean,
-    onSyncClick: () -> Unit,
     onOpenReminderHub: () -> Unit
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        NetworkStatusPill(
-            isOnline = isOnline,
-            pendingCount = pendingCount,
-            isSyncing = isSyncingPending,
-            strings = strings,
-            compact = compactStatus,
-            onClick = onSyncClick
-        )
-        IconButton(
-            onClick = onSyncClick,
-            enabled = !isSyncingPending,
-            modifier = Modifier
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .testTag("top_bar_sync_button")
-        ) {
-            if (isSyncingPending) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else {
-                Icon(
-                    imageVector = AppIcons.Refresh,
-                    contentDescription = strings.syncNowDesc,
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
         IconButton(
             onClick = onOpenReminderHub,
             modifier = Modifier

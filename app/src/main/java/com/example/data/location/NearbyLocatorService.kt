@@ -1100,7 +1100,7 @@ class NearbyLocatorService(
         private fun toLegacyFormattedString(place: NearbyPlace, language: AppLanguage): String {
             val categoryLabel = defaultCategoryLabel(place.type, language)
             val distStr = formatDistanceMeters(place.distanceMeters, language)
-            val cleanText = "${place.name} — $categoryLabel ($distStr)".take(140)
+            val cleanText = "${place.name} - $categoryLabel ($distStr)".take(140)
             return "$cleanText|${String.format(Locale.US, "%.5f,%.5f", place.latitude, place.longitude)}"
         }
 
@@ -1231,9 +1231,9 @@ class NearbyLocatorService(
         fun parseNearbyPlaceEntry(raw: String): NearbyPlaceEntry {
             val idx = raw.lastIndexOf('|')
             if (idx <= 0 || idx >= raw.lastIndex) {
-                return NearbyPlaceEntry(displayText = raw.trim())
+                return NearbyPlaceEntry(displayText = raw.trim().replace('—', '-'))
             }
-            val display = raw.substring(0, idx).trim()
+            val display = raw.substring(0, idx).trim().replace('—', '-')
             val coords = raw.substring(idx + 1).split(',')
             val lat = coords.getOrNull(0)?.toDoubleOrNull()
             val lon = coords.getOrNull(1)?.toDoubleOrNull()

@@ -459,7 +459,9 @@ fun BeforeAfterRecoveryCard(
     val resolvedBeforeImage = beforeAfterState.originalImage ?: beforeFallbackBitmap?.asImageBitmap()
     val resolvedActualAfterImage = beforeAfterState.actualAfterImage
         ?: if (!beforeAfterState.hasRemovedAfter) afterFallbackBitmap?.asImageBitmap() else null
+    val isNonPlantScan = scan.isNonPlant()
     val resolvedRecoveryPct = when {
+        isNonPlantScan -> null
         beforeAfterState.hasRemovedAfter && beforeAfterState.actualAfterImage == null -> null
         beforeAfterState.recoveryProbability != null -> beforeAfterState.recoveryProbability.coerceIn(0, 100)
         else -> (followUpScan?.recoveryProbability ?: scan.recoveryProbability)?.toInt()?.coerceIn(0, 100)
@@ -1020,7 +1022,11 @@ fun BeforeAfterRecoveryCard(
                                                 MaterialTheme.colorScheme.onSurface
                                             }
                                         )
-                                        val displayPct = node.smoothedRecoveryPct ?: item.recoveryProbability?.toInt()
+                                        val displayPct = if (item.isNonPlant()) {
+                                            null
+                                        } else {
+                                            node.smoothedRecoveryPct ?: item.recoveryProbability?.toInt()
+                                        }
                                         displayPct?.takeIf { it != resolvedRecoveryPct }?.let { pct ->
                                             Text(
                                                 text = localizeDigits("$pct% · ${strings.recoveryEstimateLabel}", language),

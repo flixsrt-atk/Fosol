@@ -42,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -65,10 +67,28 @@ import com.example.ui.theme.InkDark
 import com.example.ui.theme.PureCard
 import java.util.Locale
 
+internal data class TriSwatchColors(
+    val topHalf: Color,
+    val bottomLeft: Color,
+    val bottomRight: Color
+)
+
+internal fun deriveTriSwatchColors(seedArgb: Int): TriSwatchColors {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(seedArgb, hsl)
+    val hue = hsl[0]
+    val sat = hsl[1].coerceAtLeast(0.18f)
+    val top = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat.coerceIn(0.28f, 0.85f), 0.75f)))
+    val bottomLeft = Color(ColorUtils.HSLToColor(floatArrayOf(hue, (sat * 0.55f).coerceIn(0.18f, 0.45f), 0.17f)))
+    val accentHue = (hue + 135f) % 360f
+    val bottomRight = Color(ColorUtils.HSLToColor(floatArrayOf(accentHue, (sat * 0.85f).coerceIn(0.24f, 0.80f), 0.82f)))
+    return TriSwatchColors(topHalf = top, bottomLeft = bottomLeft, bottomRight = bottomRight)
+}
+
 internal data class PaletteOptionItem(
     val source: ColorSource,
     val label: String,
-    val swatchColor: Color,
+    val swatchColors: TriSwatchColors,
     val tag: String
 )
 
@@ -163,16 +183,16 @@ internal fun ThemeSettingsSwitchRow(
 @Composable
 internal fun PaletteSwatchOption(
     label: String,
-    swatchColor: Color,
+    swatchColors: TriSwatchColors,
     selected: Boolean,
     onClick: () -> Unit,
     tag: String
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
-            .width(78.dp)
+            .width(74.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(
                 if (selected) MaterialTheme.colorScheme.primaryContainer
@@ -183,40 +203,83 @@ internal fun PaletteSwatchOption(
                 onClick = onClick,
                 role = Role.RadioButton
             )
-            .padding(horizontal = 4.dp, vertical = 8.dp)
+            .padding(horizontal = 4.dp, vertical = 10.dp)
             .testTag(tag)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(swatchColor)
+                .size(56.dp)
                 .then(
                     if (selected) {
-                        Modifier.border(
-                            width = 2.5.dp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f),
-                            shape = CircleShape
-                        )
+                        Modifier
+                            .border(
+                                width = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = CircleShape
+                            )
+                            .padding(3.dp)
                     } else {
                         Modifier
                     }
                 )
         ) {
-            if (selected) {
-                val checkTint = if (swatchColor.luminance() > 0.45f) InkDark else PureCard
-                Icon(
-                    imageVector = AppIcons.Check,
-                    contentDescription = label,
-                    tint = checkTint,
-                    modifier = Modifier.size(22.dp)
+            Canvas(
+                modifier = Modifier
+                    .size(if (selected) 50.dp else 56.dp)
+                    .clip(CircleShape)
+            ) {
+                val diameter = size.minDimension
+                val arcSize = Size(diameter, diameter)
+                val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+                // Top semicircle (180°..360°)
+                drawArc(
+                    color = swatchColors.topHalf,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = topLeft,
+                    size = arcSize
                 )
+                // Bottom-left quarter (90°..180°)
+                drawArc(
+                    color = swatchColors.bottomLeft,
+                    startAngle = 90f,
+                    sweepAngle = 90f,
+                    useCenter = true,
+                    topLeft = topLeft,
+                    size = arcSize
+                )
+                // Bottom-right quarter (0°..90°)
+                drawArc(
+                    color = swatchColors.bottomRight,
+                    startAngle = 0f,
+                    sweepAngle = 90f,
+                    useCenter = true,
+                    topLeft = topLeft,
+                    size = arcSize
+                )
+            }
+            if (selected) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Check,
+                        contentDescription = label,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
         }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = if (selected) {
                 MaterialTheme.colorScheme.onPrimaryContainer
             } else {
@@ -224,7 +287,7 @@ internal fun PaletteSwatchOption(
             },
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }

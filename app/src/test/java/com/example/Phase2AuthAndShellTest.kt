@@ -107,19 +107,13 @@ class Phase2AuthAndShellTest {
         var openedTheme = false
         var openedNearby = false
         var openedReminders = false
-        var synced = false
 
         composeRule.setContent {
             HealthyCroppingTheme(themePreference = pref) {
                 androidx.compose.foundation.layout.Column {
                     MainTopBarActions(
-                        isOnline = true,
-                        pendingCount = 2,
-                        isSyncingPending = false,
                         upcomingReminderCount = 1,
                         strings = strings,
-                        compactStatus = true,
-                        onSyncClick = { synced = true },
                         onOpenReminderHub = { openedReminders = true }
                     )
                     AppNavigationDrawerSheet(
@@ -147,10 +141,8 @@ class Phase2AuthAndShellTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("top_bar_more_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("top_bar_sync_button")
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
-        assertTrue(synced)
+        composeRule.onNodeWithTag("top_bar_sync_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("network_status_pill").assertDoesNotExist()
 
         composeRule.onNodeWithTag("top_bar_reminders_button")
             .assertHeightIsAtLeast(48.dp)

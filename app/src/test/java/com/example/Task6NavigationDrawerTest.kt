@@ -34,7 +34,6 @@ class Task6NavigationDrawerTest {
         var lang by mutableStateOf(AppLanguage.ENGLISH)
         var aboutClicks = 0
         var signOutClicks = 0
-        var lastErrorClicks = 0
         var deleteAccountClicks = 0
 
         composeRule.setContent {
@@ -57,8 +56,7 @@ class Task6NavigationDrawerTest {
                     onOpenTermsOfUse = {},
                     onOpenAccountDeletion = { deleteAccountClicks++ },
                     onOpenAbout = { aboutClicks++ },
-                    onSignOutClick = { signOutClicks++ },
-                    onOpenDebugLastError = { lastErrorClicks++ }
+                    onSignOutClick = { signOutClicks++ }
                 )
             }
         }
@@ -80,7 +78,6 @@ class Task6NavigationDrawerTest {
             add("menu_item_account_data")
             add("menu_item_about")
             add("sign_out_button")
-            if (BuildConfig.DEBUG) add("menu_item_debug_last_error")
         }
 
         val topPositions = orderedTags.map { tag ->
@@ -110,9 +107,6 @@ class Task6NavigationDrawerTest {
         composeRule.onNodeWithTag("sign_out_button").performScrollTo().performClick()
         assertEquals(1, signOutClicks)
 
-        if (BuildConfig.DEBUG) {
-            composeRule.onNodeWithTag("menu_item_debug_last_error").performScrollTo().performClick()
-            assertEquals(1, lastErrorClicks)
-        }
+        composeRule.onNodeWithTag("menu_item_debug_last_error").assertDoesNotExist()
     }
 }

@@ -706,7 +706,7 @@ class CropAiRepository internal constructor(
                 $allowedProductsBlock
 
                 SAFETY & GROUNDING RULES:
-                1. Inspect photo quality first: set imageIssue to NONE only if leaves/symptoms are clearly visible. If not a plant or too blurry/dark/far/glare, set imageIssue to NOT_A_PLANT, TOO_BLURRY, TOO_DARK, TOO_FAR, or GLARE, lower confidencePercent (< 45), and advise retaking a clear daylight photo.
+                1. Inspect photo quality first: set imageIssue to NONE only if leaves/symptoms are clearly visible. If not a plant or non-living object, set imageIssue to NOT_A_PLANT, set recoveryProbability to null, lower confidencePercent (< 45), and advise retaking a clear daylight photo of a plant. If too blurry/dark/far/glare, set TOO_BLURRY, TOO_DARK, TOO_FAR, or GLARE, lower confidencePercent (< 45), and advise retaking a clear daylight photo.
                 2. In immediateActions, ALWAYS list cultural, sanitation, drainage, airflow, and Integrated Pest Management (IPM) steps FIRST before any chemical option.
                 3. If diagnosis is not 100% certain, populate candidateDiseases with up to 3 plausible differential conditions and a short distinguishingHint for each.
                 4. Name chemicals in recommendedProducts ONLY using an exact id from the APPROVED CHEMICAL/INPUT ALLOWLIST above; if none fits or plant is HEALTHY, leave recommendedProducts empty and advise consulting the nearest Upazila Agriculture Office (DAE).
@@ -755,24 +755,10 @@ class CropAiRepository internal constructor(
             }
 
             val parsedStatus = HealthStatus.fromWire(json.optString("healthStatus", "MILD"))
-            val rawRecovery = if (json.has("recoveryProbability") && !json.isNull("recoveryProbability")) {
-                json.optInt("recoveryProbability", -1)
-            } else {
-                -1
-            }
-            val resolvedRecovery = if (rawRecovery in 0..100) {
-                rawRecovery
-            } else {
-                when (parsedStatus) {
-                    HealthStatus.HEALTHY -> 95
-                    HealthStatus.MILD -> 72
-                    HealthStatus.SEVERE -> 42
-                }
-            }
-
             val parsedDiseaseName = json.optString("diseaseName").ifBlank {
                 if (language == AppLanguage.BANGLA) "প্রাথমিক পর্যবেক্ষণ" else "Initial Observation"
             }
+            val detectedCropNameText = json.optString("detectedCropName", "").trim()
             val parsedScientific = json.optString("scientificName", "")
             val parsedConfidence = json.optInt("confidencePercent", 75).coerceIn(0, 100)
             val parsedIssue = ImageIssue.fromWire(json.optString("imageIssue", "NONE"))
@@ -782,10 +768,31 @@ class CropAiRepository internal constructor(
                     config = rcSnapshot.toImageQualityConfig()
                 )
             }
-            val effectiveIssue = when {
+            val rawEffectiveIssue = when {
                 parsedIssue != ImageIssue.NONE -> parsedIssue
                 qualityResult.status == ImageQualityStatus.POOR -> qualityResult.toPrimaryImageIssue()
                 else -> ImageIssue.NONE
+            }
+            val isNotPlant = rawEffectiveIssue == ImageIssue.NOT_A_PLANT ||
+                com.example.data.model.ScanRecord.isNonPlantText(detectedCropNameText) ||
+                com.example.data.model.ScanRecord.isNonPlantText(parsedDiseaseName)
+            val effectiveIssue = if (isNotPlant) ImageIssue.NOT_A_PLANT else rawEffectiveIssue
+
+            val rawRecovery = if (json.has("recoveryProbability") && !json.isNull("recoveryProbability")) {
+                json.optInt("recoveryProbability", -1)
+            } else {
+                -1
+            }
+            val resolvedRecovery = if (isNotPlant) {
+                null
+            } else if (rawRecovery in 0..100) {
+                rawRecovery
+            } else {
+                when (parsedStatus) {
+                    HealthStatus.HEALTHY -> 95
+                    HealthStatus.MILD -> 72
+                    HealthStatus.SEVERE -> 42
+                }
             }
             val parsedCandidates = parseCandidateDiseases(json.optJSONArray("candidateDiseases"))
             val aiRecommendedProducts = parseRecommendedProductInputs(json.optJSONArray("recommendedProducts"))
@@ -917,6 +924,17 @@ class CropAiRepository internal constructor(
         scan: ScanRecord,
         language: AppLanguage
     ): Result<BeforeAfterComparisonResult> {
+        if (scan.isNonPlant()) {
+            return Result.failure(
+                IllegalArgumentException(
+                    if (language == AppLanguage.BANGLA) {
+                        "এটি কোনো গাছের ছবি নয়—তাই পুনরুদ্ধারের অনুমান করা হয়নি।"
+                    } else {
+                        "No plant detected—recovery estimation is only available for plants."
+                    }
+                )
+            )
+        }
         return try {
             val scaledBefore = scaleBitmapForAi(originalBitmap, maxDim = 800)
             val scaledAfter = scaleBitmapForAi(actualAfterBitmap, maxDim = 800)

@@ -38,6 +38,7 @@ import com.example.data.model.FeedbackReason
 import com.example.data.model.FeedbackSubmission
 import com.example.data.model.GrowthStage
 import com.example.data.model.HealthStatus
+import com.example.data.model.ImageIssue
 import com.example.data.model.NearbyPlace
 import com.example.data.model.PlaceType
 import com.example.data.model.RepeatRule
@@ -431,7 +432,18 @@ class MainViewModel(
                 flowOf(UiState.Success(emptyList()))
             } else {
                 repository.observeScans(currentUserId)
-                    .map<List<ScanRecord>, UiState<List<ScanRecord>>> { UiState.Success(it) }
+                    .map<List<ScanRecord>, UiState<List<ScanRecord>>> { scans ->
+                        val (nonPlantScans, plantScans) = scans.partition { it.isNonPlant() }
+                        nonPlantScans.forEach { bad ->
+                            val badId = bad.id
+                            if (badId.isNotBlank() && autoDeletedNonPlantScanIds.add(badId)) {
+                                viewModelScope.launch(Dispatchers.IO) {
+                                    runCatching { repository.deleteScan(currentUserId, badId) }
+                                }
+                            }
+                        }
+                        UiState.Success(plantScans)
+                    }
                     .catch { error ->
                         val firestoreError = generateSequence(error) { it.cause }
                             .filterIsInstance<FirebaseFirestoreException>()
@@ -448,6 +460,8 @@ class MainViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = UiState.Loading
         )
+
+    private val autoDeletedNonPlantScanIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private val _selectedCrop = MutableStateFlow(CropType.AUTO)
     val selectedCrop: StateFlow<CropType> = _selectedCrop.asStateFlow()
@@ -1512,6 +1526,13 @@ class MainViewModel(
     ) {
         val scanKey = beforeAfterScanKey(scan)
         val strings = stringsFor(language)
+        if (scan.isNonPlant()) {
+            _beforeAfterState.value = _beforeAfterState.value.copy(
+                recoveryProbability = null,
+                isComparingActual = false
+            )
+            return
+        }
         beforeAfterCompareJob?.cancel()
 
         beforeAfterCompareJob = viewModelScope.launch {
@@ -2236,6 +2257,32 @@ class MainViewModel(
                             photoHash = photoHash,
                             qualityStatus = qualityResult.status.name
                         )
+                        val isNonPlantResult = diagnosis.imageIssue == ImageIssue.NOT_A_PLANT || draftScan.isNonPlant()
+                        if (isNonPlantResult) {
+                            val nonPlantScan = draftScan.copy(
+                                imageBase64 = null,
+                                thumbBase64 = null,
+                                recoveryProbability = null,
+                                imageIssue = ImageIssue.NOT_A_PLANT.wireName
+                            )
+                            pendingRetrySavePayload = null
+                            _followUpParentScan.value = null
+                            originalScanByKey[scanCacheKey(nonPlantScan)] = nonPlantScan to diagnosis.agronomistNote
+                            _diagnosisState.value = DiagnosisUiState.Success(
+                                scan = nonPlantScan,
+                                savedToHistory = false,
+                                agronomistNote = diagnosis.agronomistNote,
+                                saveErrorMessage = null,
+                                isRetryingSave = false
+                            )
+                            if (!isUserOnScanScreen) {
+                                notificationHelper?.notifyBackgroundScanCompleted(
+                                    scan = nonPlantScan,
+                                    language = _currentLanguage.value
+                                )
+                            }
+                            return@launch
+                        }
                         val saveResult = repository.saveScan(
                             userId = currentUserId,
                             scan = draftScan,
@@ -2720,6 +2767,28 @@ class MainViewModel(
                                 photoHash = itemPhotoHash,
                                 qualityStatus = itemQualityStatus
                             )
+                            val isNonPlantItem = diagnosis.imageIssue == ImageIssue.NOT_A_PLANT || draftScan.isNonPlant()
+                            if (isNonPlantItem) {
+                                val nonPlantScan = draftScan.copy(
+                                    imageBase64 = null,
+                                    thumbBase64 = null,
+                                    recoveryProbability = null,
+                                    imageIssue = ImageIssue.NOT_A_PLANT.wireName
+                                )
+                                pendingQueue.remove(item.id)
+                                val currentDiag = _diagnosisState.value
+                                if (currentDiag is DiagnosisUiState.OfflineQueued &&
+                                    currentDiag.pendingItemId == item.id
+                                ) {
+                                    originalScanByKey[scanCacheKey(nonPlantScan)] = nonPlantScan to diagnosis.agronomistNote
+                                    _diagnosisState.value = DiagnosisUiState.Success(
+                                        scan = nonPlantScan,
+                                        savedToHistory = false,
+                                        agronomistNote = diagnosis.agronomistNote
+                                    )
+                                }
+                                continue
+                            }
                             val saveResult = repository.saveScan(
                                 userId = currentUserId,
                                 scan = draftScan,

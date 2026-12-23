@@ -1290,67 +1290,59 @@ private fun FarmCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (weatherReport != null) {
-                                val riskWord = when (weatherReport.riskLevel) {
-                                    WeatherRiskLevel.LOW -> strings.weatherRiskLevelLow
-                                    WeatherRiskLevel.MODERATE -> strings.weatherRiskLevelModerate
-                                    WeatherRiskLevel.HIGH -> strings.weatherRiskLevelHigh
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.secondaryContainer
-                                ) {
-                                    val baseChipText = localizeDigits(
-                                        String.format(
-                                            strings.weatherChipLiveFmt,
-                                            WeatherRepository.formatRoundedTemp(weatherReport.temperatureC),
-                                            riskWord
-                                        ),
-                                        language
-                                    )
-                                    Text(
-                                        text = "$baseChipText (${strings.weatherRiskEarlyEstimateLabel})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            } else {
+                        if (weatherReport != null) {
+                            val riskWord = when (weatherReport.riskLevel) {
+                                WeatherRiskLevel.LOW -> strings.weatherRiskLevelLow
+                                WeatherRiskLevel.MODERATE -> strings.weatherRiskLevelModerate
+                                WeatherRiskLevel.HIGH -> strings.weatherRiskLevelHigh
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                val baseChipText = localizeDigits(
+                                    String.format(
+                                        strings.weatherChipLiveFmt,
+                                        WeatherRepository.formatRoundedTemp(weatherReport.temperatureC),
+                                        riskWord
+                                    ),
+                                    language
+                                )
                                 Text(
-                                    text = strings.weatherAlertsMuteLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "$baseChipText (${strings.weatherRiskEarlyEstimateLabel})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
-                            if (onToggleWeatherMute != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = if (farm.weatherAlertsMuted) {
-                                            strings.weatherAlertsMutedBadge
-                                        } else {
-                                            strings.weatherAlertsMuteLabel
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Switch(
-                                        checked = !farm.weatherAlertsMuted,
-                                        onCheckedChange = { alertsOn -> onToggleWeatherMute(!alertsOn) },
-                                        modifier = Modifier.testTag("farm_weather_mute_switch_${farm.id}")
-                                    )
-                                }
+                        }
+                        if (onToggleWeatherMute != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (farm.weatherAlertsMuted) {
+                                        strings.weatherAlertsMutedBadge
+                                    } else {
+                                        strings.weatherAlertsMuteLabel
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp)
+                                )
+                                Switch(
+                                    checked = !farm.weatherAlertsMuted,
+                                    onCheckedChange = { alertsOn -> onToggleWeatherMute(!alertsOn) },
+                                    modifier = Modifier.testTag("farm_weather_mute_switch_${farm.id}")
+                                )
                             }
                         }
                         if (weatherReport != null) {
@@ -1893,7 +1885,9 @@ private fun BeforeAfterComparisonSection(
     onLoadFullPhoto: (suspend (ScanRecord) -> Bitmap?)? = null,
     aiImagePreviewEnabled: Boolean = false
 ) {
-    if (allScans.isEmpty()) {
+    val plantScans = remember(allScans) { allScans.filterNot { it.isNonPlant() } }
+    val plantLookupScans = remember(allScansForFollowUp) { allScansForFollowUp.filterNot { it.isNonPlant() } }
+    if (plantScans.isEmpty()) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = standardTonalSurfaceColor(),
@@ -1955,17 +1949,17 @@ private fun BeforeAfterComparisonSection(
     }
 
     var localStripLimit by rememberSaveable { mutableIntStateOf(20) }
-    val stripScans = remember(allScans, externalPagination, localStripLimit) {
-        if (externalPagination) allScans else allScans.take(localStripLimit)
+    val stripScans = remember(plantScans, externalPagination, localStripLimit) {
+        if (externalPagination) plantScans else plantScans.take(localStripLimit)
     }
     val canLoadMore = if (externalPagination) {
         hasMoreComparisonScans && onLoadMoreComparisonScans != null
     } else {
-        allScans.size > localStripLimit
+        plantScans.size > localStripLimit
     }
 
-    val lookupPool = remember(allScans, allScansForFollowUp) {
-        (allScans + allScansForFollowUp).distinctBy { it.id.ifBlank { it.hashCode().toString() } }
+    val lookupPool = remember(plantScans, plantLookupScans) {
+        (plantScans + plantLookupScans).distinctBy { it.id.ifBlank { it.hashCode().toString() } }
     }
     val selectedScan = lookupPool.firstOrNull { it.id == selectedScanId } ?: stripScans.first()
     val resolvedFollowUp = remember(selectedScan, lookupPool) {

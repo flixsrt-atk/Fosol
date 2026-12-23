@@ -397,6 +397,10 @@ data class ScanRecord(
     fun imageIssueEnum(): ImageIssue = ImageIssue.fromWire(imageIssue)
     fun trustLevelEnum(): TrustLevel = TrustLevel.fromWire(trustLevel)
     fun feedbackReasonEnum(): FeedbackReason? = FeedbackReason.fromWire(feedbackReason)
+    fun isNonPlant(): Boolean =
+        imageIssueEnum() == ImageIssue.NOT_A_PLANT ||
+            isNonPlantText(cropDisplayName) ||
+            isNonPlantText(diseaseName)
     fun effectiveThumbBase64(): String? =
         thumbBase64?.takeIf { it.isNotBlank() } ?: imageBase64?.takeIf { it.isNotBlank() }
     fun parsedCandidateDiseases(): List<CandidateDisease> =
@@ -468,9 +472,33 @@ data class ScanRecord(
         )
     }
 
-    private companion object {
-        val VALID_DOC_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
-        val VALID_QUALITY_STATUSES = setOf("OK", "FAIR", "POOR")
+    companion object {
+        private val VALID_DOC_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
+        private val VALID_QUALITY_STATUSES = setOf("OK", "FAIR", "POOR")
+        private val NON_PLANT_MARKERS = listOf(
+            "not a plant",
+            "no plant",
+            "non-plant",
+            "non plant",
+            "not a crop",
+            "no crop",
+            "non-living",
+            "non living",
+            "গাছ নয়",
+            "গাছ নয়",
+            "উদ্ভিদ নয়",
+            "উদ্ভিদ নয়",
+            "কোনো গাছ নেই",
+            "কোন গাছ নেই",
+            "ফসল নয়",
+            "ফসল নয়"
+        )
+
+        fun isNonPlantText(text: String?): Boolean {
+            if (text.isNullOrBlank()) return false
+            val normalized = text.trim().lowercase()
+            return NON_PLANT_MARKERS.any { normalized.contains(it) }
+        }
     }
 }
 

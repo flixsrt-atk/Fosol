@@ -100,11 +100,12 @@ fun LanguageTogglePill(
     currentLanguage: AppLanguage,
     strings: UiStrings,
     onSelectLanguage: (AppLanguage) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    containerColor: Color = standardTonalSurfaceColor()
 ) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = standardTonalSurfaceColor(),
+        color = containerColor,
         tonalElevation = 0.dp,
         modifier = modifier.testTag("language_toggle_pill")
     ) {
