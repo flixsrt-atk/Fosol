@@ -202,7 +202,7 @@ class ScanNotificationHelper(private val context: Context) {
 
         val title = String.format(strings.reminderNotifTitleFmt, reminder.cropDisplayName)
         val body = reminder.note?.takeIf { it.isNotBlank() }?.let { noteText ->
-            "${reminder.diseaseName} — $noteText"
+            "${reminder.diseaseName} - $noteText"
         } ?: String.format(strings.reminderNotifDefaultBodyFmt, reminder.diseaseName)
 
         val notification = NotificationCompat.Builder(appContext, REMINDER_CHANNEL_ID)
@@ -244,6 +244,7 @@ class ScanNotificationHelper(private val context: Context) {
         val strings = stringsFor(language)
         val openIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_FEED, true)
         }
         val contentIntent = PendingIntent.getActivity(
             appContext,
@@ -277,6 +278,46 @@ class ScanNotificationHelper(private val context: Context) {
         }
     }
 
+    fun notifyFeedRiskAlert(
+        alertId: String,
+        title: String,
+        body: String,
+        isHighRisk: Boolean,
+        language: AppLanguage
+    ) {
+        if (!hasNotificationPermission()) return
+        ensureChannel(language)
+        val openIntent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_FEED, true)
+        }
+        val contentIntent = PendingIntent.getActivity(
+            appContext,
+            (alertId.hashCode() and 0x0FFFFFFF) + 800_000,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(appContext, WEATHER_ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_crop)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(
+                if (isHighRisk) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
+            )
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .build()
+        try {
+            NotificationManagerCompat.from(appContext).notify(
+                FEED_RISK_ALERT_ID_BASE + (alertId.hashCode() and 0x0FFF),
+                notification
+            )
+        } catch (se: SecurityException) {
+            Log.w(TAG, "SecurityException posting feed risk alert", se)
+        }
+    }
+
     private fun reminderNotificationId(reminderId: String): Int =
         REMINDER_NOTIFICATION_ID_BASE + (reminderId.hashCode() and 0x0FFF)
 
@@ -288,8 +329,10 @@ class ScanNotificationHelper(private val context: Context) {
         private const val NOTIFICATION_ID_BASE = 4100
         private const val REMINDER_NOTIFICATION_ID_BASE = 5100
         private const val WEATHER_ALERT_ID_BASE = 6100
+        private const val FEED_RISK_ALERT_ID_BASE = 7100
         const val EXTRA_OPEN_HISTORY = "extra_open_history"
         const val EXTRA_OPEN_SCAN_ID = "extra_open_scan_id"
         const val EXTRA_FOLLOW_UP_PARENT_SCAN_ID = "extra_follow_up_parent_scan_id"
+        const val EXTRA_OPEN_FEED = "extra_open_feed"
     }
 }

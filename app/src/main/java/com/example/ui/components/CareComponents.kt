@@ -944,7 +944,7 @@ fun BeforeAfterRecoveryCard(
                             val shortDate = remember(item.createdAt, locale) {
                                 item.createdAt?.toDate()?.let { date ->
                                     localizeDigits(SimpleDateFormat("dd MMM", locale).format(date), language)
-                                } ?: "—"
+                                } ?: " - "
                             }
                             val thumbRaw = item.effectiveThumbBase64()
                             val nodeThumb by produceState(

@@ -584,7 +584,7 @@ class OfflineCropAnalyzer(
                 scientificName = "",
                 confidencePercent = topConfidence,
                 healthStatus = HealthStatus.HEALTHY,
-                possibleCauseBn = "গাছের পাতা সবুজ ও প্রাণবন্ত — দৃশ্যমান কোনো প্রধান রোগের দাগ পাওয়া যায়নি।",
+                possibleCauseBn = "গাছের পাতা সবুজ ও প্রাণবন্ত - দৃশ্যমান কোনো প্রধান রোগের দাগ পাওয়া যায়নি।",
                 possibleCauseEn = "Healthy green chlorophyll with no strong lesion, mildew, or wilt signatures.",
                 symptomsBn = topEntry.symptomsBn,
                 symptomsEn = topEntry.symptomsEn,

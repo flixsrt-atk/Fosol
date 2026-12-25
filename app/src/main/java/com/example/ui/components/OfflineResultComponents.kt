@@ -428,7 +428,7 @@ fun OfflinePreliminaryCard(
                                 .testTag("offline_apply_suggested_crop_button")
                         ) {
                             Text(
-                                text = "${String.format(strings.offlineAutoDetectedCropFmt, suggested.label(strings))} — ${strings.offlineDetectedCropApplyBtn}",
+                                text = "${String.format(strings.offlineAutoDetectedCropFmt, suggested.label(strings))} - ${strings.offlineDetectedCropApplyBtn}",
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }

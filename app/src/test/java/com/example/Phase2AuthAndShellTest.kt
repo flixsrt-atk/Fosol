@@ -108,13 +108,14 @@ class Phase2AuthAndShellTest {
         var openedNearby = false
         var openedReminders = false
 
+        var openedFeed = false
         composeRule.setContent {
             HealthyCroppingTheme(themePreference = pref) {
                 androidx.compose.foundation.layout.Column {
                     MainTopBarActions(
-                        upcomingReminderCount = 1,
+                        unreadFeedCount = 1,
                         strings = strings,
-                        onOpenReminderHub = { openedReminders = true }
+                        onOpenFeed = { openedFeed = true }
                     )
                     AppNavigationDrawerSheet(
                         userName = "Rahim Uddin",
@@ -129,9 +130,6 @@ class Phase2AuthAndShellTest {
                         onOpenThemeAndColour = { openedTheme = true },
                         onOpenLocalUnits = {},
                         onOpenTermsAndPrivacy = {},
-                        onOpenPrivacyPolicy = {},
-                        onOpenTermsOfUse = {},
-                        onOpenAccountDeletion = {},
                         onOpenAbout = {},
                         onSignOutClick = {}
                     )
@@ -143,13 +141,12 @@ class Phase2AuthAndShellTest {
         composeRule.onNodeWithTag("top_bar_more_button").assertDoesNotExist()
         composeRule.onNodeWithTag("top_bar_sync_button").assertDoesNotExist()
         composeRule.onNodeWithTag("network_status_pill").assertDoesNotExist()
+        composeRule.onNodeWithTag("top_bar_reminders_button").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("top_bar_reminders_button")
+        composeRule.onNodeWithTag("top_bar_feed_button")
             .assertHeightIsAtLeast(48.dp)
             .performClick()
-        assertTrue(openedReminders)
-
-        openedReminders = false
+        assertTrue(openedFeed)
         composeRule.onNodeWithTag("menu_item_nearby").performScrollTo().performClick()
         assertTrue(openedNearby)
 

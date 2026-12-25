@@ -56,7 +56,7 @@ data class LocalUnitSettings(
 
 object LocalUnitsConverter {
     private val PER_LITER_RANGE_REGEX = Regex(
-        """(\d+(?:\.\d+)?)\s*(?:[-–to]+\s*(\d+(?:\.\d+)?))?\s*(ml|m\.?l\.?|লি\.?|মি\.?লি\.?|g|gm|grams?|গ্রাম|কেজি|kg)\s*(?:/|per|প্রতি)\s*(?:1\s*)?(?:l|liter|litre|লিটার)""",
+        """(\d+(?:\.\d+)?)\s*(?:[--to]+\s*(\d+(?:\.\d+)?))?\s*(ml|m\.?l\.?|লি\.?|মি\.?লি\.?|g|gm|grams?|গ্রাম|কেজি|kg)\s*(?:/|per|প্রতি)\s*(?:1\s*)?(?:l|liter|litre|লিটার)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -150,7 +150,7 @@ object LocalUnitsConverter {
         val scaledMin = formatCompactDecimal(minVal * tankLiters)
         val amountStr = if (maxVal != null && maxVal > minVal) {
             val scaledMax = formatCompactDecimal(maxVal * tankLiters)
-            "$scaledMin–$scaledMax $unitText"
+            "$scaledMin-$scaledMax $unitText"
         } else {
             "$scaledMin $unitText"
         }

@@ -68,9 +68,6 @@ fun AppNavigationDrawerSheet(
     onOpenThemeAndColour: () -> Unit,
     onOpenLocalUnits: () -> Unit,
     onOpenTermsAndPrivacy: () -> Unit,
-    onOpenPrivacyPolicy: () -> Unit,
-    onOpenTermsOfUse: () -> Unit,
-    onOpenAccountDeletion: () -> Unit,
     onOpenAbout: () -> Unit,
     onSignOutClick: () -> Unit,
     onOpenDebugClassifierEval: (() -> Unit)? = null
@@ -193,33 +190,7 @@ fun AppNavigationDrawerSheet(
                 tag = "menu_item_terms_and_privacy"
             )
 
-            // 7. Privacy Policy
-            DrawerActionItem(
-                icon = AppIcons.Info,
-                label = strings.menuPrivacyPolicy,
-                onClick = onOpenPrivacyPolicy,
-                tag = "menu_item_privacy_policy"
-            )
-
-            // 8. Terms of Use
-            DrawerActionItem(
-                icon = AppIcons.BookOpen,
-                label = strings.menuTermsOfUse,
-                onClick = onOpenTermsOfUse,
-                tag = "menu_item_terms_of_use"
-            )
-
-            // 9. Account & data (delete account)
-            DrawerActionItem(
-                icon = AppIcons.Trash,
-                label = strings.menuAccountAndData,
-                onClick = onOpenAccountDeletion,
-                tag = "menu_item_account_data",
-                tint = MaterialTheme.colorScheme.error,
-                labelColor = MaterialTheme.colorScheme.error
-            )
-
-            // 10. About (wired for Task 7 About screen)
+            // 7. About
             DrawerActionItem(
                 icon = AppIcons.Info,
                 label = strings.menuAbout,

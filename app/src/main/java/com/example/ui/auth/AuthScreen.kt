@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -55,37 +52,28 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.R
-import com.example.data.legal.LegalDocType
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
-import com.example.openExternalWebUrl
 import com.example.ui.components.LanguageTogglePill
-import com.example.ui.components.LegalDocumentDialog
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.appPrimaryButtonColors
 import com.example.ui.theme.standardTonalSurfaceColor
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
     language: AppLanguage,
     strings: UiStrings,
     onLanguageChange: (AppLanguage) -> Unit,
     onAuthSuccess: () -> Unit,
-    modifier: Modifier = Modifier,
-    onOpenPrivacyPolicy: (() -> Unit)? = null,
-    onOpenTermsOfUse: (() -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { androidx.credentials.CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
     var isDisposed by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
@@ -190,15 +178,6 @@ fun AuthScreen(
                             ) {
                                 AuthFeaturesCard(strings = strings)
                                 AuthErrorBanner(errorMessage = errorMessage)
-                                AuthLegalLinksRow(
-                                    strings = strings,
-                                    onPrivacyClick = {
-                                        if (onOpenPrivacyPolicy != null) onOpenPrivacyPolicy() else activeLegalDoc = LegalDocType.PRIVACY_POLICY
-                                    },
-                                    onTermsClick = {
-                                        if (onOpenTermsOfUse != null) onOpenTermsOfUse() else activeLegalDoc = LegalDocType.TERMS_OF_USE
-                                    }
-                                )
                             }
                         }
                     } else {
@@ -206,15 +185,6 @@ fun AuthScreen(
                         AuthIllustration(modifier = Modifier.fillMaxWidth())
                         AuthFeaturesCard(strings = strings)
                         AuthErrorBanner(errorMessage = errorMessage)
-                        AuthLegalLinksRow(
-                            strings = strings,
-                            onPrivacyClick = {
-                                if (onOpenPrivacyPolicy != null) onOpenPrivacyPolicy() else activeLegalDoc = LegalDocType.PRIVACY_POLICY
-                            },
-                            onTermsClick = {
-                                if (onOpenTermsOfUse != null) onOpenTermsOfUse() else activeLegalDoc = LegalDocType.TERMS_OF_USE
-                            }
-                        )
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -250,21 +220,6 @@ fun AuthScreen(
                 }
             }
         }
-    }
-
-    activeLegalDoc?.let { docType ->
-        val webUrl = when (docType) {
-            LegalDocType.PRIVACY_POLICY -> BuildConfig.PRIVACY_POLICY_URL
-            LegalDocType.TERMS_OF_USE -> BuildConfig.TERMS_OF_USE_URL
-        }
-        LegalDocumentDialog(
-            docType = docType,
-            initialLanguage = language,
-            strings = strings,
-            webUrl = webUrl,
-            onOpenWebUrl = { url -> openExternalWebUrl(context, url) },
-            onDismiss = { activeLegalDoc = null }
-        )
     }
 }
 
@@ -327,53 +282,6 @@ private fun AuthIllustration(modifier: Modifier = Modifier) {
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(72.dp)
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AuthLegalLinksRow(
-    strings: UiStrings,
-    onPrivacyClick: () -> Unit,
-    onTermsClick: () -> Unit
-) {
-    FlowRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("auth_legal_links_row"),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        TextButton(
-            onClick = onPrivacyClick,
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("auth_privacy_link_button")
-        ) {
-            Text(
-                text = strings.menuPrivacyPolicy,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    textDecoration = TextDecoration.Underline,
-                    fontWeight = FontWeight.SemiBold
-                )
-            )
-        }
-        TextButton(
-            onClick = onTermsClick,
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("auth_terms_link_button")
-        ) {
-            Text(
-                text = strings.menuTermsOfUse,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    textDecoration = TextDecoration.Underline,
-                    fontWeight = FontWeight.SemiBold
-                )
             )
         }
     }

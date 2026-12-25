@@ -557,19 +557,20 @@ class FeatureUpgradeRobolectricTest {
     }
 
     @Test
-    fun `top bar actions show reminder badge and drawer invokes navigation callbacks`() {
+    fun `top bar actions show feed badge and drawer invokes navigation callbacks`() {
         val strings = stringsFor(AppLanguage.ENGLISH)
         var openedNearby = false
         var openedReminders = false
         var openedTheme = false
+        var openedFeed = false
 
         composeRule.setContent {
             HealthyCroppingTheme {
                 Column {
                     MainTopBarActions(
-                        upcomingReminderCount = 4,
+                        unreadFeedCount = 4,
                         strings = strings,
-                        onOpenReminderHub = { openedReminders = true }
+                        onOpenFeed = { openedFeed = true }
                     )
                     AppNavigationDrawerSheet(
                         userName = "Farmer",
@@ -584,9 +585,6 @@ class FeatureUpgradeRobolectricTest {
                         onOpenThemeAndColour = { openedTheme = true },
                         onOpenLocalUnits = {},
                         onOpenTermsAndPrivacy = {},
-                        onOpenPrivacyPolicy = {},
-                        onOpenTermsOfUse = {},
-                        onOpenAccountDeletion = {},
                         onOpenAbout = {},
                         onSignOutClick = {}
                     )
@@ -598,8 +596,10 @@ class FeatureUpgradeRobolectricTest {
         composeRule.onNodeWithTag("top_bar_more_button").assertDoesNotExist()
         composeRule.onNodeWithTag("top_bar_nearby_button").assertDoesNotExist()
         composeRule.onNodeWithTag("theme_picker_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("top_bar_reminders_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("top_bar_reminders_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("top_bar_reminders_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("top_bar_feed_button").assertIsDisplayed().performClick()
+        assertTrue(openedFeed)
+        composeRule.onNodeWithTag("top_bar_feed_badge", useUnmergedTree = true).assertIsDisplayed()
 
         composeRule.onNodeWithTag("menu_item_nearby").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("menu_item_reminders").performScrollTo().assertIsDisplayed()

@@ -9,10 +9,14 @@ import android.content.pm.PackageManager
 import android.location.Address
 import android.location.Geocoder
 import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import androidx.core.net.toUri
 import com.example.BuildConfig
 import com.example.data.local.NearbyAgroCacheDao
@@ -23,6 +27,11 @@ import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.data.repository.RemoteConfigRepository
 import com.example.data.repository.RemoteConfigSnapshot
 import com.example.i18n.AppLanguage
+import com.google.android.gms.location.CurrentLocationRequest
+import com.google.android.gms.location.Granularity
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -75,6 +84,14 @@ data class NearbyContextReport(
     val lookupAttemptedOnline: Boolean = false
 )
 
+enum class LocationIssueReason {
+    NONE,
+    PERMISSION_DENIED,
+    APPROXIMATE_PERMISSION_ONLY,
+    SYSTEM_LOCATION_OFF,
+    WEAK_OR_UNAVAILABLE_SIGNAL
+}
+
 data class NearbyPlacesSearchResult(
     val places: List<NearbyPlace> = emptyList(),
     val locationLabel: String? = null,
@@ -83,7 +100,10 @@ data class NearbyPlacesSearchResult(
     val isApproximateLocation: Boolean = false,
     val fromOfflineCache: Boolean = false,
     val usingFallbackOffices: Boolean = false,
-    val cachedAtEpochMs: Long? = null
+    val cachedAtEpochMs: Long? = null,
+    val locationIssue: LocationIssueReason = LocationIssueReason.NONE,
+    val isSystemLocationEnabled: Boolean = true,
+    val isApproximatePermissionOnly: Boolean = false
 )
 
 class NearbyLocatorService(
@@ -124,6 +144,16 @@ class NearbyLocatorService(
     fun isApproximateLocationOnly(): Boolean =
         hasCoarseLocationPermission() && !hasFineLocationPermission()
 
+    fun isSystemLocationEnabled(): Boolean {
+        val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        return runCatching { LocationManagerCompat.isLocationEnabled(lm) }.getOrDefault(false)
+    }
+
+    private fun isLocationConsideredApproximate(location: Location): Boolean {
+        if (isApproximateLocationOnly()) return true
+        return location.hasAccuracy() && location.accuracy > APPROXIMATE_ACCURACY_THRESHOLD_METERS
+    }
+
     /**
      * Captures GPS/network coordinates cleanly without blocking scan flow (4s max).
      * Works both online and offline (falls back to farmLocationHint if permission denied or GPS unavailable).
@@ -133,15 +163,15 @@ class NearbyLocatorService(
         language: AppLanguage
     ): LocationSnapshot {
         val cleanHint = farmLocationHint?.trim()?.takeIf { it.isNotBlank() }?.take(140)
-        if (!hasLocationPermission()) {
+        if (!hasLocationPermission() || !isSystemLocationEnabled()) {
             return LocationSnapshot(locationLabel = cleanHint, isApproximate = true)
         }
-        val location = getCurrentOrLastLocation() ?: return LocationSnapshot(
+        val location = getCurrentOrLastLocation(timeoutMs = LOCATION_TIMEOUT_MS) ?: return LocationSnapshot(
             locationLabel = cleanHint,
             isApproximate = true
         )
         val accuracy = if (location.hasAccuracy()) location.accuracy else null
-        val approx = isApproximateLocationOnly() || (accuracy != null && accuracy > APPROXIMATE_ACCURACY_THRESHOLD_METERS)
+        val approx = isLocationConsideredApproximate(location)
         val resolvedLabel = reverseGeocode(location.latitude, location.longitude, language)
             ?: cleanHint
         return LocationSnapshot(
@@ -162,12 +192,11 @@ class NearbyLocatorService(
         language: AppLanguage
     ): LocationSnapshot = withContext(Dispatchers.IO) {
         val cleanHint = locationHint?.trim()?.takeIf { it.isNotBlank() }?.take(140)
-        if (hasLocationPermission()) {
-            val loc = getCurrentOrLastLocation()
+        if (hasLocationPermission() && isSystemLocationEnabled()) {
+            val loc = getCurrentOrLastLocation(timeoutMs = WEATHER_LOCATION_TIMEOUT_MS)
             if (loc != null) {
                 val acc = if (loc.hasAccuracy()) loc.accuracy else null
-                val approx = isApproximateLocationOnly() ||
-                    (acc != null && acc > APPROXIMATE_ACCURACY_THRESHOLD_METERS)
+                val approx = isLocationConsideredApproximate(loc)
                 val label = reverseGeocode(loc.latitude, loc.longitude, language) ?: cleanHint
                 return@withContext LocationSnapshot(
                     latitude = loc.latitude,
@@ -211,15 +240,38 @@ class NearbyLocatorService(
         var lon: Double? = null
         var approxLocation = false
 
-        if (hasLocationPermission()) {
-            val loc = getCurrentOrLastLocation()
+        val hasPerm = hasLocationPermission()
+        val approxPermOnly = isApproximateLocationOnly()
+        val sysLocEnabled = isSystemLocationEnabled()
+        var locationIssue = when {
+            !hasPerm -> LocationIssueReason.PERMISSION_DENIED
+            !sysLocEnabled -> LocationIssueReason.SYSTEM_LOCATION_OFF
+            approxPermOnly -> LocationIssueReason.APPROXIMATE_PERMISSION_ONLY
+            else -> LocationIssueReason.NONE
+        }
+
+        if (hasPerm && sysLocEnabled) {
+            val loc = getCurrentOrLastLocation(timeoutMs = NEARBY_LOCATION_TIMEOUT_MS)
             if (loc != null) {
                 lat = loc.latitude
                 lon = loc.longitude
-                val acc = if (loc.hasAccuracy()) loc.accuracy else null
-                approxLocation = isApproximateLocationOnly() ||
-                    (acc != null && acc > APPROXIMATE_ACCURACY_THRESHOLD_METERS)
+                val isCoarseReading = loc.hasAccuracy() && loc.accuracy > APPROXIMATE_ACCURACY_THRESHOLD_METERS
+                approxLocation = approxPermOnly || isCoarseReading
+                locationIssue = when {
+                    approxPermOnly -> LocationIssueReason.APPROXIMATE_PERMISSION_ONLY
+                    isCoarseReading -> LocationIssueReason.WEAK_OR_UNAVAILABLE_SIGNAL
+                    else -> LocationIssueReason.NONE
+                }
+            } else {
+                approxLocation = true
+                locationIssue = if (approxPermOnly) {
+                    LocationIssueReason.APPROXIMATE_PERMISSION_ONLY
+                } else {
+                    LocationIssueReason.WEAK_OR_UNAVAILABLE_SIGNAL
+                }
             }
+        } else {
+            approxLocation = true
         }
 
         if ((lat == null || lon == null) && !cleanHint.isNullOrBlank()) {
@@ -228,6 +280,9 @@ class NearbyLocatorService(
                 lat = geocoded.first
                 lon = geocoded.second
                 approxLocation = true
+                if (locationIssue == LocationIssueReason.NONE) {
+                    locationIssue = LocationIssueReason.WEAK_OR_UNAVAILABLE_SIGNAL
+                }
             }
         }
 
@@ -247,10 +302,13 @@ class NearbyLocatorService(
                         locationLabel = cachedLatest.locationLabel ?: cleanHint,
                         latitude = cachedLatest.latitude,
                         longitude = cachedLatest.longitude,
-                        isApproximateLocation = cachedLatest.isApproximateLocation || !hasFineLocationPermission(),
+                        isApproximateLocation = cachedLatest.isApproximateLocation || approxLocation,
                         fromOfflineCache = true,
                         usingFallbackOffices = cachedRich.all { it.isFallbackReference },
-                        cachedAtEpochMs = cachedLatest.cachedAtEpochMs
+                        cachedAtEpochMs = cachedLatest.cachedAtEpochMs,
+                        locationIssue = locationIssue,
+                        isSystemLocationEnabled = sysLocEnabled,
+                        isApproximatePermissionOnly = approxPermOnly
                     )
                 }
             }
@@ -267,7 +325,10 @@ class NearbyLocatorService(
                 longitude = cachedLatest?.longitude,
                 isApproximateLocation = true,
                 fromOfflineCache = true,
-                usingFallbackOffices = true
+                usingFallbackOffices = true,
+                locationIssue = locationIssue,
+                isSystemLocationEnabled = sysLocEnabled,
+                isApproximatePermissionOnly = approxPermOnly
             )
         }
 
@@ -312,7 +373,10 @@ class NearbyLocatorService(
                     isApproximateLocation = approxLocation,
                     fromOfflineCache = false,
                     usingFallbackOffices = cachedWithinRadius.all { it.isFallbackReference },
-                    cachedAtEpochMs = candidateCache.cachedAtEpochMs
+                    cachedAtEpochMs = candidateCache.cachedAtEpochMs,
+                    locationIssue = locationIssue,
+                    isSystemLocationEnabled = sysLocEnabled,
+                    isApproximatePermissionOnly = approxPermOnly
                 )
             }
         }
@@ -364,7 +428,10 @@ class NearbyLocatorService(
                     isApproximateLocation = approxLocation,
                     fromOfflineCache = false,
                     usingFallbackOffices = !hasLivePlaces,
-                    cachedAtEpochMs = nowMs
+                    cachedAtEpochMs = nowMs,
+                    locationIssue = locationIssue,
+                    isSystemLocationEnabled = sysLocEnabled,
+                    isApproximatePermissionOnly = approxPermOnly
                 )
             }
 
@@ -380,7 +447,10 @@ class NearbyLocatorService(
                     isApproximateLocation = approxLocation,
                     fromOfflineCache = true,
                     usingFallbackOffices = cachedFallback.all { it.isFallbackReference },
-                    cachedAtEpochMs = candidateCache?.cachedAtEpochMs
+                    cachedAtEpochMs = candidateCache?.cachedAtEpochMs,
+                    locationIssue = locationIssue,
+                    isSystemLocationEnabled = sysLocEnabled,
+                    isApproximatePermissionOnly = approxPermOnly
                 )
             }
 
@@ -397,7 +467,10 @@ class NearbyLocatorService(
                 longitude = lon,
                 isApproximateLocation = approxLocation,
                 fromOfflineCache = false,
-                usingFallbackOffices = true
+                usingFallbackOffices = true,
+                locationIssue = locationIssue,
+                isSystemLocationEnabled = sysLocEnabled,
+                isApproximatePermissionOnly = approxPermOnly
             )
         }
 
@@ -414,7 +487,10 @@ class NearbyLocatorService(
                 isApproximateLocation = approxLocation,
                 fromOfflineCache = true,
                 usingFallbackOffices = cachedPlaces.all { it.isFallbackReference },
-                cachedAtEpochMs = candidateCache?.cachedAtEpochMs
+                cachedAtEpochMs = candidateCache?.cachedAtEpochMs,
+                locationIssue = locationIssue,
+                isSystemLocationEnabled = sysLocEnabled,
+                isApproximatePermissionOnly = approxPermOnly
             )
         }
 
@@ -431,7 +507,10 @@ class NearbyLocatorService(
             longitude = lon,
             isApproximateLocation = approxLocation,
             fromOfflineCache = true,
-            usingFallbackOffices = true
+            usingFallbackOffices = true,
+            locationIssue = locationIssue,
+            isSystemLocationEnabled = sysLocEnabled,
+            isApproximatePermissionOnly = approxPermOnly
         )
     }
 
@@ -452,14 +531,12 @@ class NearbyLocatorService(
         var approx = snapshot?.isApproximate ?: false
 
         if (lat == null || lon == null) {
-            if (hasLocationPermission()) {
-                val loc = getCurrentOrLastLocation()
+            if (hasLocationPermission() && isSystemLocationEnabled()) {
+                val loc = getCurrentOrLastLocation(timeoutMs = LOCATION_TIMEOUT_MS)
                 if (loc != null) {
                     lat = loc.latitude
                     lon = loc.longitude
-                    val acc = if (loc.hasAccuracy()) loc.accuracy else null
-                    approx = isApproximateLocationOnly() ||
-                        (acc != null && acc > APPROXIMATE_ACCURACY_THRESHOLD_METERS)
+                    approx = isLocationConsideredApproximate(loc)
                 }
             }
         }
@@ -524,33 +601,100 @@ class NearbyLocatorService(
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun getCurrentOrLastLocation(): Location? {
-        if (!hasLocationPermission()) return null
+    private suspend fun getCurrentOrLastLocation(
+        timeoutMs: Long = LOCATION_TIMEOUT_MS
+    ): Location? {
+        if (!hasLocationPermission() || !isSystemLocationEnabled()) return null
         return try {
-            val priority = if (hasFineLocationPermission()) {
+            val hasFine = hasFineLocationPermission()
+            val primaryPriority = if (hasFine) {
                 Priority.PRIORITY_HIGH_ACCURACY
             } else {
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY
             }
-            val cts = CancellationTokenSource()
-            val fresh = withTimeoutOrNull(LOCATION_TIMEOUT_MS) {
-                fusedClient.getCurrentLocation(priority, cts.token).await()
+            val granularity = if (hasFine) {
+                Granularity.GRANULARITY_FINE
+            } else {
+                Granularity.GRANULARITY_COARSE
             }
-            if (fresh != null) return fresh
-            cts.cancel()
 
-            val last = withTimeoutOrNull(1_000L) {
+            val candidates = mutableListOf<Location>()
+
+            // Quick check for a very fresh, accurate cached fix from Play Services first
+            val lastFused = withTimeoutOrNull(1_000L) {
                 fusedClient.lastLocation.await()
             }
-            if (last != null) return last
-
-            val fallbackCts = CancellationTokenSource()
-            val balanced = withTimeoutOrNull(2_000L) {
-                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, fallbackCts.token)
-                    .await()
+            if (lastFused != null) {
+                candidates.add(lastFused)
+                val age = locationAgeMs(lastFused)
+                if (age <= FRESH_LAST_LOCATION_MAX_AGE_MS &&
+                    lastFused.hasAccuracy() &&
+                    lastFused.accuracy <= GOOD_ACCURACY_METERS
+                ) {
+                    return lastFused
+                }
             }
-            if (balanced == null) fallbackCts.cancel()
-            balanced
+
+            // Primary fresh location request with realistic cold-start duration
+            val freshCts = CancellationTokenSource()
+            val fresh = try {
+                val request = CurrentLocationRequest.Builder()
+                    .setPriority(primaryPriority)
+                    .setGranularity(granularity)
+                    .setMaxUpdateAgeMillis(60_000L)
+                    .setDurationMillis(timeoutMs)
+                    .build()
+                withTimeoutOrNull(timeoutMs + 500L) {
+                    fusedClient.getCurrentLocation(request, freshCts.token).await()
+                }
+            } finally {
+                freshCts.cancel()
+            }
+            if (fresh != null) {
+                candidates.add(fresh)
+                if (!fresh.hasAccuracy() || fresh.accuracy <= APPROXIMATE_ACCURACY_THRESHOLD_METERS) {
+                    return fresh
+                }
+            }
+
+            // Live single-update fallback handles newly toggled GPS on Android 12-15 OEMs
+            // where getCurrentLocation() can return null while the GNSS chipset initializes.
+            if (hasFine && timeoutMs >= 6_000L) {
+                val singleFix = requestSingleLocationUpdate(
+                    priority = Priority.PRIORITY_HIGH_ACCURACY,
+                    timeoutMs = 3_500L
+                )
+                if (singleFix != null) {
+                    candidates.add(singleFix)
+                    if (!singleFix.hasAccuracy() || singleFix.accuracy <= APPROXIMATE_ACCURACY_THRESHOLD_METERS) {
+                        return singleFix
+                    }
+                }
+            }
+
+            // Balanced Wi-Fi/cell fallback when high-accuracy satellite lock is unavailable indoors
+            if (hasFine) {
+                val fallbackCts = CancellationTokenSource()
+                val balanced = try {
+                    val balancedRequest = CurrentLocationRequest.Builder()
+                        .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+                        .setGranularity(Granularity.GRANULARITY_PERMISSION_LEVEL)
+                        .setMaxUpdateAgeMillis(120_000L)
+                        .setDurationMillis(3_000L)
+                        .build()
+                    withTimeoutOrNull(3_500L) {
+                        fusedClient.getCurrentLocation(balancedRequest, fallbackCts.token).await()
+                    }
+                } finally {
+                    fallbackCts.cancel()
+                }
+                if (balanced != null) candidates.add(balanced)
+            }
+
+            // Inspect Android LocationManager providers as a final backup
+            candidates.addAll(getLastKnownLocationFromManager())
+
+            chooseBestLocation(candidates)
         } catch (ce: CancellationException) {
             throw ce
         } catch (se: SecurityException) {
@@ -559,6 +703,94 @@ class NearbyLocatorService(
         } catch (e: Exception) {
             Log.w(TAG, "Unable to read fused location", e)
             null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun requestSingleLocationUpdate(
+        priority: Int,
+        timeoutMs: Long
+    ): Location? = withTimeoutOrNull(timeoutMs + 400L) {
+        suspendCancellableCoroutine { cont ->
+            val request = LocationRequest.Builder(priority, 1_000L)
+                .setMinUpdateIntervalMillis(500L)
+                .setMaxUpdates(1)
+                .setWaitForAccurateLocation(false)
+                .setDurationMillis(timeoutMs)
+                .build()
+            val callback = object : LocationCallback() {
+                override fun onLocationResult(result: LocationResult) {
+                    fusedClient.removeLocationUpdates(this)
+                    if (cont.isActive) {
+                        cont.resume(result.lastLocation)
+                    }
+                }
+            }
+            cont.invokeOnCancellation {
+                fusedClient.removeLocationUpdates(callback)
+            }
+            try {
+                fusedClient.requestLocationUpdates(request, callback, Looper.getMainLooper())
+                    .addOnFailureListener {
+                        fusedClient.removeLocationUpdates(callback)
+                        if (cont.isActive) cont.resume(null)
+                    }
+            } catch (_: Exception) {
+                if (cont.isActive) cont.resume(null)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun getLastKnownLocationFromManager(): List<Location> {
+        val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return emptyList()
+        val providers = buildList {
+            if (hasFineLocationPermission()) add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            add(LocationManager.PASSIVE_PROVIDER)
+        }
+        return providers.mapNotNull { provider ->
+            runCatching {
+                if (lm.isProviderEnabled(provider)) lm.getLastKnownLocation(provider) else null
+            }.getOrNull()
+        }
+    }
+
+    private fun locationAgeMs(location: Location): Long {
+        val elapsedNowNanos = runCatching { SystemClock.elapsedRealtimeNanos() }.getOrDefault(0L)
+        val elapsedLocNanos = runCatching { location.elapsedRealtimeNanos }.getOrDefault(0L)
+        if (elapsedNowNanos > 0L && elapsedLocNanos > 0L && elapsedNowNanos >= elapsedLocNanos) {
+            return (elapsedNowNanos - elapsedLocNanos) / 1_000_000L
+        }
+        val now = clockMs()
+        return if (location.time > 0L && now >= location.time) {
+            now - location.time
+        } else {
+            Long.MAX_VALUE
+        }
+    }
+
+    private fun chooseBestLocation(candidates: List<Location>): Location? {
+        val acceptable = candidates.filter { locationAgeMs(it) <= ACCEPTABLE_LAST_LOCATION_MAX_AGE_MS }
+        if (acceptable.isEmpty()) return null
+        return acceptable.minWithOrNull { a, b ->
+            val ageA = locationAgeMs(a)
+            val ageB = locationAgeMs(b)
+            val aFresh = ageA <= FRESH_LAST_LOCATION_MAX_AGE_MS
+            val bFresh = ageB <= FRESH_LAST_LOCATION_MAX_AGE_MS
+            when {
+                aFresh && !bFresh && ageB > STALE_PENALTY_AGE_MS -> -1
+                bFresh && !aFresh && ageA > STALE_PENALTY_AGE_MS -> 1
+                else -> {
+                    val accA = if (a.hasAccuracy()) a.accuracy else 9_999f
+                    val accB = if (b.hasAccuracy()) b.accuracy else 9_999f
+                    val accCmp = accA.compareTo(accB)
+                    if (accCmp != 0) accCmp else ageA.compareTo(ageB)
+                }
+            }
         }
     }
 
@@ -910,12 +1142,18 @@ class NearbyLocatorService(
 
     companion object {
         private const val TAG = "NearbyLocatorService"
-        private const val LOCATION_TIMEOUT_MS = 2_500L
+        private const val LOCATION_TIMEOUT_MS = 4_000L
+        private const val WEATHER_LOCATION_TIMEOUT_MS = 6_000L
+        private const val NEARBY_LOCATION_TIMEOUT_MS = 9_000L
         const val DEFAULT_NEARBY_RADIUS_METERS = 5_000
         const val SEARCH_RADIUS_METERS = 12_000
         private const val MAX_PLACES_PER_CATEGORY = 6
         private const val MAX_RICH_PLACES = 40
-        private const val APPROXIMATE_ACCURACY_THRESHOLD_METERS = 100f
+        private const val GOOD_ACCURACY_METERS = 150f
+        private const val APPROXIMATE_ACCURACY_THRESHOLD_METERS = 500f
+        private const val FRESH_LAST_LOCATION_MAX_AGE_MS = 2 * 60 * 1000L
+        private const val STALE_PENALTY_AGE_MS = 5 * 60 * 1000L
+        private const val ACCEPTABLE_LAST_LOCATION_MAX_AGE_MS = 30 * 60 * 1000L
         private const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
         internal const val NOMINATIM_MIN_INTERVAL_MS = 1_100L
         internal const val CACHE_REUSE_RADIUS_KM = 2.0

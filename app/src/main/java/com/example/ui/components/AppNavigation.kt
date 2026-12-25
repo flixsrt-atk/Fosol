@@ -52,6 +52,7 @@ const val NAV_ROUTE_HISTORY = "history"
 const val NAV_ROUTE_FARMS_GUIDE = "farms_guide"
 const val NAV_ROUTE_FARMS_GUIDE_PATTERN = "$NAV_ROUTE_FARMS_GUIDE?scanId={scanId}&guideEntryId={guideEntryId}"
 const val NAV_ROUTE_NEARBY = "nearby"
+const val NAV_ROUTE_FEED = "agri_feed"
 
 data class NavTab(
     val route: String,

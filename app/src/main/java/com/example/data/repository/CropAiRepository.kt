@@ -105,6 +105,7 @@ private const val CHAT_PRIMARY_TIMEOUT_MS = 25_000L
 private const val CHAT_FALLBACK_TIMEOUT_MS = 35_000L
 private const val TRANSLATION_PRIMARY_TIMEOUT_MS = 15_000L
 private const val TRANSLATION_FALLBACK_TIMEOUT_MS = 22_000L
+private const val PLANT_CHECK_TIMEOUT_MS = 6_500L
 private const val AUTO_RETRY_BACKOFF_MS = 600L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|500|502|503|504)\\b")
@@ -127,10 +128,18 @@ class AuthExpiredException(
     cause: Throwable? = null
 ) : Exception(message, cause)
 
+data class PlantCheckResult(
+    val isPlant: Boolean,
+    val confidencePercent: Int = 100,
+    val detectedObject: String = "",
+    val usedOnlineCheck: Boolean = false
+)
+
 internal enum class StructuredTaskType {
     DIAGNOSIS,
     COMPARISON,
-    TRANSLATION
+    TRANSLATION,
+    PLANT_CHECK
 }
 
 internal interface AiExecutionClient {
@@ -232,7 +241,8 @@ internal suspend fun <T> executeWithExponentialBackoff(
 private class FirebaseAiExecutionClient(
     private val diagnosisSchema: Schema,
     private val comparisonSchema: Schema,
-    private val translationSchema: Schema
+    private val translationSchema: Schema,
+    private val plantCheckSchema: Schema
 ) : AiExecutionClient {
 
     private val firebaseAi: FirebaseAI by lazy {
@@ -260,15 +270,20 @@ private class FirebaseAiExecutionClient(
                 StructuredTaskType.DIAGNOSIS -> diagnosisSchema
                 StructuredTaskType.COMPARISON -> comparisonSchema
                 StructuredTaskType.TRANSLATION -> translationSchema
+                StructuredTaskType.PLANT_CHECK -> plantCheckSchema
             }
-            val temp = if (task == StructuredTaskType.TRANSLATION) 0.1f else 0.2f
+            val temp = when (task) {
+                StructuredTaskType.TRANSLATION, StructuredTaskType.PLANT_CHECK -> 0.1f
+                else -> 0.2f
+            }
+            val maxTokens = if (task == StructuredTaskType.PLANT_CHECK) 256 else 4096
             firebaseAi.generativeModel(
                 modelName = modelName,
                 generationConfig = generationConfig {
                     responseMimeType = "application/json"
                     responseSchema = schema
                     temperature = temp
-                    maxOutputTokens = 4096
+                    maxOutputTokens = maxTokens
                     thinkingConfig = thinkingConfig {
                         this.thinkingLevel = safeLevel
                     }
@@ -402,7 +417,8 @@ class CropAiRepository internal constructor(
         aiClientOverride ?: FirebaseAiExecutionClient(
             diagnosisSchema = diagnosisSchema,
             comparisonSchema = beforeAfterComparisonSchema,
-            translationSchema = translationSchema
+            translationSchema = translationSchema,
+            plantCheckSchema = plantCheckSchema
         )
     }
 
@@ -558,6 +574,78 @@ class CropAiRepository internal constructor(
             "recommendedProducts"
         )
     )
+
+    private val plantCheckSchema = Schema.obj(
+        properties = mapOf(
+            "isPlant" to Schema.boolean(
+                description = "True only if the photo clearly shows a real plant, crop, leaf, stem, root, seed, fruit, vegetable, flower, herb, or seedling (including diseased or harvested produce). False for people, animals, clothes (even green clothes), food plates/cooked meals, buildings, rooms, vehicles, screenshots/text, furniture, tools, or non-plant objects."
+            ),
+            "confidencePercent" to Schema.integer(
+                description = "Integer confidence between 0 and 100"
+            ),
+            "detectedObject" to Schema.string(
+                description = "Very short 1-3 word common name of what is mainly visible in the photo in the requested language"
+            )
+        ),
+        optionalProperties = listOf("detectedObject")
+    )
+
+    /**
+     * Lightweight, fast vision pre-check that runs immediately after capturing or selecting a photo
+     * to verify whether the image contains a real plant/crop before full diagnosis.
+     * Returns null on transient errors or timeouts so callers can fall back gracefully to on-device checks.
+     */
+    suspend fun checkIsPlant(
+        bitmap: Bitmap,
+        language: AppLanguage
+    ): PlantCheckResult? = withContext(Dispatchers.IO) {
+        try {
+            val scaledBitmap = scaleBitmapForAi(bitmap, maxDim = 384)
+            val langInstruction = if (language == AppLanguage.BANGLA) {
+                "Write detectedObject in simple Bangla (1-3 words)."
+            } else {
+                "Write detectedObject in simple English (1-3 words)."
+            }
+            val promptText = """
+                Decide quickly if this photo clearly contains a real plant, crop, leaf, stem, seed, root, fruit, vegetable, flower, herb, or seedling (including diseased, yellowing, dry, or harvested plants/produce).
+                Set isPlant = false for people/selfies, animals, clothes (even green fabric), walls, furniture, vehicles, electronics, screenshots, text/documents, cooked food plates, empty sky/floor, or other non-plant objects.
+                $langInstruction
+            """.trimIndent()
+            val requestContent = content {
+                image(scaledBitmap)
+                text(promptText)
+            }
+            val rc = remoteConfigProvider()
+            val rawJson = withTimeout(PLANT_CHECK_TIMEOUT_MS) {
+                aiClient.generateDirectJson(
+                    modelName = rc.aiFallbackModel,
+                    thinkingLevel = ThinkingLevel.MINIMAL,
+                    task = StructuredTaskType.PLANT_CHECK,
+                    prompt = requestContent
+                )
+            }
+            val json = JSONObject(extractJsonObjectText(rawJson))
+            val isPlant = json.optBoolean("isPlant", true)
+            val confidence = json.optInt("confidencePercent", 80).coerceIn(0, 100)
+            val detected = sanitizePromptInput(json.optString("detectedObject", ""), maxLength = 60)
+            PlantCheckResult(
+                isPlant = isPlant,
+                confidencePercent = confidence,
+                detectedObject = detected,
+                usedOnlineCheck = true
+            )
+        } catch (ce: CancellationException) {
+            if (ce is TimeoutCancellationException) {
+                Log.d(TAG, "Plant pre-check timed out; falling back to local check")
+                null
+            } else {
+                throw ce
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Plant pre-check skipped (${e.javaClass.simpleName}: ${e.message})")
+            null
+        }
+    }
 
     suspend fun diagnoseCropImage(
         bitmap: Bitmap,
@@ -928,9 +1016,9 @@ class CropAiRepository internal constructor(
             return Result.failure(
                 IllegalArgumentException(
                     if (language == AppLanguage.BANGLA) {
-                        "এটি কোনো গাছের ছবি নয়—তাই পুনরুদ্ধারের অনুমান করা হয়নি।"
+                        "এটি কোনো গাছের ছবি নয় - তাই পুনরুদ্ধারের অনুমান করা হয়নি।"
                     } else {
-                        "No plant detected—recovery estimation is only available for plants."
+                        "No plant detected - recovery estimation is only available for plants."
                     }
                 )
             )
@@ -1859,7 +1947,7 @@ class CropAiRepository internal constructor(
     }
 
     private fun buildCropContextDescription(cropType: CropType): String = when (cropType) {
-        CropType.AUTO -> "Unselected / AI Lens mode — identify any crop, fruit, vegetable, tree, herb, or flower directly from the photo"
+        CropType.AUTO -> "Unselected / AI Lens mode - identify any crop, fruit, vegetable, tree, herb, or flower directly from the photo"
         CropType.RICE -> "Rice / Paddy (ধান - Boro, Aman, or Aus leaf, stem, or panicle)"
         CropType.WHEAT -> "Wheat (গম - leaf, stem, or spike)"
         CropType.POTATO -> "Potato (আলু - foliage or tuber)"
@@ -1869,7 +1957,7 @@ class CropAiRepository internal constructor(
         CropType.MANGO -> "Mango & Litchi (আম ও লিচু - leaves, panicles/blossoms, or developing fruit)"
         CropType.BANANA -> "Banana & Papaya (কলা ও পেঁপে - leaf or fruit)"
         CropType.FLOWER -> "Flowers & Garden Plants (ফুল ও বাগানের গাছ - e.g., rose, hibiscus, marigold, bougainvillea, jasmine, orchid)"
-        CropType.OTHER -> "Other local crop or plant (ভুট্টা/ডাল/পান বা অন্যান্য — e.g., maize, lentil, pulse, betel leaf, or local fruit)"
+        CropType.OTHER -> "Other local crop or plant (ভুট্টা/ডাল/পান বা অন্যান্য - e.g., maize, lentil, pulse, betel leaf, or local fruit)"
     }
 
     private fun scaleBitmapForAi(source: Bitmap, maxDim: Int): Bitmap {

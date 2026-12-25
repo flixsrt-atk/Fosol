@@ -51,6 +51,7 @@ workTesting = "2.11.0"
 playAppUpdate = "2.1.0"
 benchmarkMacroJunit4 = "1.3.4"
 uiautomator = "2.3.0"
+mlkitImageLabeling = "17.0.9"
 
 
 [libraries]
@@ -119,6 +120,7 @@ play-app-update = { group = "com.google.android.play", name = "app-update", vers
 play-app-update-ktx = { group = "com.google.android.play", name = "app-update-ktx", version.ref = "playAppUpdate" }
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacroJunit4" }
 androidx-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
+mlkit-image-labeling = { group = "com.google.mlkit", name = "image-labeling", version.ref = "mlkitImageLabeling" }
 
 
 [plugins]

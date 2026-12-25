@@ -34,7 +34,6 @@ class Task6NavigationDrawerTest {
         var lang by mutableStateOf(AppLanguage.ENGLISH)
         var aboutClicks = 0
         var signOutClicks = 0
-        var deleteAccountClicks = 0
 
         composeRule.setContent {
             val strings = stringsFor(lang)
@@ -52,9 +51,6 @@ class Task6NavigationDrawerTest {
                     onOpenThemeAndColour = {},
                     onOpenLocalUnits = {},
                     onOpenTermsAndPrivacy = {},
-                    onOpenPrivacyPolicy = {},
-                    onOpenTermsOfUse = {},
-                    onOpenAccountDeletion = { deleteAccountClicks++ },
                     onOpenAbout = { aboutClicks++ },
                     onSignOutClick = { signOutClicks++ }
                 )
@@ -73,9 +69,6 @@ class Task6NavigationDrawerTest {
             add("menu_item_theme")
             add("drawer_language_row")
             add("menu_item_terms_and_privacy")
-            add("menu_item_privacy_policy")
-            add("menu_item_terms_of_use")
-            add("menu_item_account_data")
             add("menu_item_about")
             add("sign_out_button")
         }
@@ -98,8 +91,9 @@ class Task6NavigationDrawerTest {
         composeRule.waitForIdle()
         assertEquals(AppLanguage.BANGLA, lang)
 
-        composeRule.onNodeWithTag("menu_item_account_data").performScrollTo().performClick()
-        assertEquals(1, deleteAccountClicks)
+        composeRule.onNodeWithTag("menu_item_privacy_policy").assertDoesNotExist()
+        composeRule.onNodeWithTag("menu_item_terms_of_use").assertDoesNotExist()
+        composeRule.onNodeWithTag("menu_item_account_data").assertDoesNotExist()
 
         composeRule.onNodeWithTag("menu_item_about").performScrollTo().performClick()
         assertEquals(1, aboutClicks)

@@ -61,7 +61,7 @@ fun buildShareDiagnosisText(
             val details = listOfNotNull(
                 prod.title.takeIf { it.isNotBlank() },
                 prod.doseGuide.takeIf { it.isNotBlank() }
-            ).joinToString(" — ")
+            ).joinToString(" - ")
             if (details.isNotBlank()) appendLine("• $details")
         }
     }
@@ -300,14 +300,14 @@ object ShareReportBuilder {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, imageUri)
                 putExtra(Intent.EXTRA_TEXT, textSummary)
-                putExtra(Intent.EXTRA_SUBJECT, "${strings.appTitle} — ${scan.cropDisplayName}")
+                putExtra(Intent.EXTRA_SUBJECT, "${strings.appTitle} - ${scan.cropDisplayName}")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         } else {
             Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, textSummary)
-                putExtra(Intent.EXTRA_SUBJECT, "${strings.appTitle} — ${scan.cropDisplayName}")
+                putExtra(Intent.EXTRA_SUBJECT, "${strings.appTitle} - ${scan.cropDisplayName}")
             }
         }
         runCatching {

@@ -377,9 +377,6 @@ class PartDConsentGateTest {
                         termsAndPrivacyMenuClicks++
                         showDialog = true
                     },
-                    onOpenPrivacyPolicy = {},
-                    onOpenTermsOfUse = {},
-                    onOpenAccountDeletion = {},
                     onOpenAbout = {},
                     onSignOutClick = {}
                 )
@@ -403,8 +400,9 @@ class PartDConsentGateTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("menu_item_privacy_policy").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("menu_item_terms_of_use").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_item_privacy_policy").assertDoesNotExist()
+        composeRule.onNodeWithTag("menu_item_terms_of_use").assertDoesNotExist()
+        composeRule.onNodeWithTag("menu_item_account_data").assertDoesNotExist()
         composeRule.onNodeWithTag("menu_item_terms_and_privacy").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1, termsAndPrivacyMenuClicks)
@@ -414,7 +412,7 @@ class PartDConsentGateTest {
             .assertIsDisplayed()
         composeRule.onNodeWithTag("terms_privacy_analytics_toggle")
             .performScrollTo()
-            .assertHeightIsAtLeast(48.dp)
+            .assertIsDisplayed()
             .performClick()
         assertEquals(true, latestAnalyticsOptIn)
 

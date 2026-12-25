@@ -19,12 +19,16 @@ import com.example.data.legal.ConsentVersions
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.work.WorkManager
+import com.example.data.feed.AgriFeedRepository
+import com.example.data.feed.AgriFeedUiState
+import com.example.data.feed.FeedCategory
 import com.example.data.local.DiseaseGuideDao
 import com.example.data.local.FarmWeatherCacheDao
 import com.example.data.local.FarmWeatherCacheEntity
 import com.example.data.local.HealthyCroppingDatabase
 import com.example.data.local.NearbyAgroCacheEntity
 import com.example.data.local.toEntity
+import com.example.data.location.LocationIssueReason
 import com.example.data.location.LocationPrivacy
 import com.example.data.location.LocationSnapshot
 import com.example.data.location.NearbyContextReport
@@ -50,6 +54,8 @@ import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.data.offline.ImageQualityAnalyzer
 import com.example.data.offline.NetworkMonitor
 import com.example.data.offline.OfflineCropAnalyzer
+import com.example.data.offline.OfflinePlantDecision
+import com.example.data.offline.OfflinePlantDetector
 import com.example.data.offline.OfflinePreliminaryReport
 import com.example.data.offline.OfflineSymptomAnswers
 import com.example.data.offline.OfflineSyncScheduler
@@ -63,6 +69,7 @@ import com.example.data.offline.ScanPhotoDecodeResult
 import com.example.data.repository.CropAiRepository
 import com.example.data.repository.FarmAndScanRepository
 import com.example.data.repository.LanguageRepository
+import com.example.data.repository.PlantCheckResult
 import com.example.data.repository.ReminderRepository
 import com.example.data.repository.RemoteConfigRepository
 import com.example.data.repository.TreatmentPlanRepository
@@ -176,6 +183,9 @@ data class NearbyPlacesUiState(
     val fromOfflineCache: Boolean = false,
     val usingFallbackOffices: Boolean = false,
     val hasLocationPermission: Boolean = false,
+    val isSystemLocationEnabled: Boolean = true,
+    val isApproximatePermissionOnly: Boolean = false,
+    val locationIssue: LocationIssueReason = LocationIssueReason.NONE,
     val errorMessage: String? = null
 ) {
     val filteredPlaces: List<NearbyPlace>
@@ -504,15 +514,44 @@ class MainViewModel(
     val isTranslatingResult: StateFlow<Boolean> = _isTranslatingResult.asStateFlow()
 
     private val _nearbyUiState = MutableStateFlow(
-        NearbyPlacesUiState(
-            hasLocationPermission = nearbyLocator?.hasLocationPermission() ?: false,
-            isApproximateLocation = nearbyLocator?.isApproximateLocationOnly() ?: false
-        )
+        run {
+            val hasPerm = nearbyLocator?.hasLocationPermission() ?: false
+            val approxOnly = nearbyLocator?.isApproximateLocationOnly() ?: false
+            val sysLocOn = nearbyLocator?.isSystemLocationEnabled() ?: true
+            val initialIssue = when {
+                !hasPerm -> LocationIssueReason.PERMISSION_DENIED
+                !sysLocOn -> LocationIssueReason.SYSTEM_LOCATION_OFF
+                approxOnly -> LocationIssueReason.APPROXIMATE_PERMISSION_ONLY
+                else -> LocationIssueReason.NONE
+            }
+            NearbyPlacesUiState(
+                hasLocationPermission = hasPerm,
+                isSystemLocationEnabled = sysLocOn,
+                isApproximatePermissionOnly = approxOnly,
+                isApproximateLocation = approxOnly || !sysLocOn,
+                locationIssue = initialIssue
+            )
+        }
     )
     val nearbyUiState: StateFlow<NearbyPlacesUiState> = _nearbyUiState.asStateFlow()
 
     private val _weatherUiState = MutableStateFlow(WeatherUiState())
     val weatherUiState: StateFlow<WeatherUiState> = _weatherUiState.asStateFlow()
+
+    private val agriFeedRepository = AgriFeedRepository(context = appContext)
+    private val _agriFeedUiState = MutableStateFlow(AgriFeedUiState())
+    val agriFeedUiState: StateFlow<AgriFeedUiState> = _agriFeedUiState.asStateFlow()
+
+    private val fallbackNotificationsUnifiedEnabled = MutableStateFlow(false)
+    val notificationsUnifiedEnabled: StateFlow<Boolean> =
+        (languageRepository?.notificationsUnifiedEnabledFlow ?: fallbackNotificationsUnifiedEnabled)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = false
+            )
+
+    private var feedLoadJob: Job? = null
 
     private val _accountDeletionState = MutableStateFlow<AccountDeletionUiState>(AccountDeletionUiState.Idle)
     val accountDeletionState: StateFlow<AccountDeletionUiState> = _accountDeletionState.asStateFlow()
@@ -593,11 +632,29 @@ class MainViewModel(
                         val decoded = WeatherRepository.decodeReportJson(cachedJson, asCache = true)
                         if (decoded != null) {
                             _weatherUiState.value = _weatherUiState.value.copy(report = decoded)
+                            syncFeedRiskBanner(decoded, _currentLanguage.value)
                         }
                     }
                 }
             }
+            viewModelScope.launch {
+                langRepo.feedLikedIdsFlow.collect { liked ->
+                    _agriFeedUiState.value = _agriFeedUiState.value.copy(likedIds = liked)
+                }
+            }
+            viewModelScope.launch {
+                langRepo.feedBookmarkedIdsFlow.collect { saved ->
+                    _agriFeedUiState.value = _agriFeedUiState.value.copy(bookmarkedIds = saved)
+                }
+            }
+            viewModelScope.launch {
+                langRepo.feedSeenIdsFlow.collect { seen ->
+                    _agriFeedUiState.value = _agriFeedUiState.value.copy(seenIds = seen)
+                }
+            }
         }
+        // Preload cached or live Agri Feed headlines so the Home top-bar badge stays current.
+        loadAgriFeed(_currentLanguage.value, forceRefresh = false)
         // Dedicated serialized sync worker: never drops offline -> online recovery events or enters error spin loops.
         viewModelScope.launch {
             for (settleDelayMs in syncSignal) {
@@ -722,6 +779,7 @@ class MainViewModel(
                             report = report,
                             errorMessage = null
                         )
+                        syncFeedRiskBanner(report, language)
                         runCatching {
                             languageRepository?.saveCachedWeatherJson(
                                 WeatherRepository.encodeReportJson(report)
@@ -767,12 +825,45 @@ class MainViewModel(
         }
     }
 
-    fun refreshLocationPermissionFlag() {
-        val locator = nearbyLocator ?: return
-        _nearbyUiState.value = _nearbyUiState.value.copy(
-            hasLocationPermission = locator.hasLocationPermission(),
-            isApproximateLocation = locator.isApproximateLocationOnly()
+    /**
+     * Re-checks app location permission and system GPS state.
+     * Returns true when location capability just improved (permission granted,
+     * upgraded from approximate to precise, or system GPS turned back on).
+     */
+    fun refreshLocationPermissionFlag(): Boolean {
+        val locator = nearbyLocator ?: return false
+        val prev = _nearbyUiState.value
+        val hasPerm = locator.hasLocationPermission()
+        val hasFine = locator.hasFineLocationPermission()
+        val approxOnly = locator.isApproximateLocationOnly()
+        val sysLocOn = locator.isSystemLocationEnabled()
+
+        val gainedPermission = !prev.hasLocationPermission && hasPerm
+        val upgradedToFine = prev.isApproximatePermissionOnly && !approxOnly && hasFine
+        val turnedOnSystemGps = !prev.isSystemLocationEnabled && sysLocOn
+        val improved = gainedPermission || upgradedToFine || turnedOnSystemGps
+
+        val nextIssue = when {
+            !hasPerm -> LocationIssueReason.PERMISSION_DENIED
+            !sysLocOn -> LocationIssueReason.SYSTEM_LOCATION_OFF
+            approxOnly -> LocationIssueReason.APPROXIMATE_PERMISSION_ONLY
+            improved -> LocationIssueReason.NONE
+            else -> prev.locationIssue
+        }
+        val nextApprox = when {
+            approxOnly || !sysLocOn -> true
+            improved -> false
+            else -> prev.isApproximateLocation
+        }
+
+        _nearbyUiState.value = prev.copy(
+            hasLocationPermission = hasPerm,
+            isSystemLocationEnabled = sysLocOn,
+            isApproximatePermissionOnly = approxOnly,
+            isApproximateLocation = nextApprox,
+            locationIssue = nextIssue
         )
+        return improved
     }
 
     fun loadNearbyPlaces(
@@ -786,7 +877,10 @@ class MainViewModel(
         if (!forceRefresh &&
             curNearby.places.isNotEmpty() &&
             !curNearby.fromOfflineCache &&
-            !curNearby.usingFallbackOffices
+            !curNearby.usingFallbackOffices &&
+            !curNearby.isApproximateLocation &&
+            curNearby.isSystemLocationEnabled &&
+            !curNearby.isApproximatePermissionOnly
         ) {
             return
         }
@@ -835,6 +929,9 @@ class MainViewModel(
                     fromOfflineCache = result.fromOfflineCache,
                     usingFallbackOffices = result.usingFallbackOffices,
                     hasLocationPermission = locator.hasLocationPermission(),
+                    isSystemLocationEnabled = result.isSystemLocationEnabled,
+                    isApproximatePermissionOnly = result.isApproximatePermissionOnly,
+                    locationIssue = result.locationIssue,
                     errorMessage = null
                 )
             } catch (ce: CancellationException) {
@@ -3383,6 +3480,138 @@ class MainViewModel(
         }
     }
 
+    fun onUnifiedNotificationsGranted(language: AppLanguage = _currentLanguage.value) {
+        viewModelScope.launch {
+            if (languageRepository != null) {
+                languageRepository.setNotificationsUnifiedEnabled(true)
+            } else {
+                fallbackNotificationsUnifiedEnabled.value = true
+                fallbackNotificationRationaleShown.value = true
+            }
+            val ctx = appContext ?: return@launch
+            runCatching {
+                val helper = com.example.notifications.ScanNotificationHelper(ctx)
+                helper.ensureChannel(language)
+                com.example.data.weather.WeatherAlertWorker.enqueueDaily(ctx)
+            }
+            _weatherUiState.value.report?.let { report ->
+                maybeNotifyLiveWeatherRisk(report, language)
+            }
+        }
+    }
+
+    fun loadAgriFeed(language: AppLanguage = _currentLanguage.value, forceRefresh: Boolean = false) {
+        if (feedLoadJob?.isActive == true && !forceRefresh) return
+        feedLoadJob?.cancel()
+        feedLoadJob = viewModelScope.launch {
+            val current = _agriFeedUiState.value
+            _agriFeedUiState.value = current.copy(
+                isLoading = current.articles.isEmpty() && !forceRefresh,
+                isRefreshing = forceRefresh || current.articles.isNotEmpty(),
+                errorMessage = null
+            )
+            val result = agriFeedRepository.loadFeed(language = language, forceRefresh = forceRefresh)
+            val banner = AgriFeedRepository.buildRiskBannerFromWeather(_weatherUiState.value.report, language)
+            _agriFeedUiState.value = _agriFeedUiState.value.copy(
+                articles = result.articles,
+                riskBanner = banner,
+                isLoading = false,
+                isRefreshing = false,
+                isFromCache = result.fromCache,
+                lastUpdatedEpochMs = result.fetchedAtEpochMs,
+                errorMessage = result.errorMessage
+            )
+        }
+    }
+
+    fun selectFeedCategory(category: FeedCategory) {
+        _agriFeedUiState.value = _agriFeedUiState.value.copy(selectedCategory = category)
+    }
+
+    fun updateFeedSearchQuery(query: String) {
+        _agriFeedUiState.value = _agriFeedUiState.value.copy(searchQuery = query)
+    }
+
+    fun toggleFeedSavedFilter() {
+        _agriFeedUiState.value = _agriFeedUiState.value.copy(
+            savedOnly = !_agriFeedUiState.value.savedOnly
+        )
+    }
+
+    fun toggleFeedLike(articleId: String) {
+        viewModelScope.launch {
+            val repo = languageRepository
+            if (repo != null) {
+                repo.toggleFeedLike(articleId)
+            } else {
+                val cur = _agriFeedUiState.value.likedIds.toMutableSet()
+                if (!cur.add(articleId)) cur.remove(articleId)
+                _agriFeedUiState.value = _agriFeedUiState.value.copy(likedIds = cur)
+            }
+        }
+    }
+
+    fun toggleFeedBookmark(articleId: String) {
+        viewModelScope.launch {
+            val repo = languageRepository
+            if (repo != null) {
+                repo.toggleFeedBookmark(articleId)
+            } else {
+                val cur = _agriFeedUiState.value.bookmarkedIds.toMutableSet()
+                if (!cur.add(articleId)) cur.remove(articleId)
+                _agriFeedUiState.value = _agriFeedUiState.value.copy(bookmarkedIds = cur)
+            }
+        }
+    }
+
+    fun markAllFeedArticlesSeen() {
+        val ids = _agriFeedUiState.value.articles.map { it.id }
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val repo = languageRepository
+            if (repo != null) {
+                repo.markFeedArticlesSeen(ids)
+            } else {
+                _agriFeedUiState.value = _agriFeedUiState.value.copy(
+                    seenIds = _agriFeedUiState.value.seenIds + ids
+                )
+            }
+        }
+    }
+
+    private fun syncFeedRiskBanner(report: com.example.data.weather.WeatherReport, language: AppLanguage) {
+        val banner = AgriFeedRepository.buildRiskBannerFromWeather(report, language)
+        _agriFeedUiState.value = _agriFeedUiState.value.copy(riskBanner = banner)
+        if (banner != null) {
+            viewModelScope.launch {
+                maybeNotifyLiveWeatherRisk(report, language)
+            }
+        }
+    }
+
+    private suspend fun maybeNotifyLiveWeatherRisk(
+        report: com.example.data.weather.WeatherReport,
+        language: AppLanguage
+    ) {
+        val ctx = appContext ?: return
+        val banner = AgriFeedRepository.buildRiskBannerFromWeather(report, language) ?: return
+        val helper = com.example.notifications.ScanNotificationHelper(ctx)
+        if (!helper.hasNotificationPermission()) return
+        val dayKey = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        val alertKey = "$dayKey:${banner.id}"
+        val lastKey = languageRepository?.getLastFeedRiskAlertKey()
+        if (lastKey == alertKey) return
+        languageRepository?.setLastFeedRiskAlertKey(alertKey)
+        helper.notifyFeedRiskAlert(
+            alertId = banner.id,
+            title = banner.title,
+            body = "${banner.detail} • ${stringsFor(language).weatherAlertBodyHint}",
+            isHighRisk = banner.riskLevel == com.example.data.weather.WeatherRiskLevel.HIGH,
+            language = language
+        )
+    }
+
     fun observeCheckedActionSteps(scanId: String): StateFlow<Set<Int>> {
         val key = scanId.ifBlank { "_transient" }
         return checkedStepsFlows.getOrPut(key) {
@@ -3412,6 +3641,65 @@ class MainViewModel(
                 flow.value = cur
             }
         }
+    }
+
+    /**
+     * Checks immediately after camera capture OR gallery selection whether the image shows a plant.
+     * Runs 100% offline via bundled ML Kit Image Labeling + ImageQualityAnalyzer fallback:
+     * - Definite plants or definite non-plants return instantly (~100 ms) offline & online.
+     * - Ambiguous photos (e.g., green fabric, pale produce) escalate to fast online Gemini Flash-Lite
+     *   when connected, otherwise fall back cleanly to the local verdict.
+     */
+    suspend fun checkPhotoIsPlant(
+        bitmap: Bitmap,
+        language: AppLanguage = _currentLanguage.value
+    ): PlantCheckResult {
+        val rc = remoteConfigRepository.current()
+        val offlineResult = OfflinePlantDetector.detect(
+            bitmap = bitmap,
+            language = language,
+            qualityConfig = rc.toImageQualityConfig()
+        )
+
+        val isOnline = networkMonitor.refresh()
+        val confidentOfflineMl = offlineResult.usedMlKit && offlineResult.confidencePercent >= 72
+        when (offlineResult.decision) {
+            OfflinePlantDecision.DEFINITE_NOT_PLANT -> {
+                if (confidentOfflineMl || !isOnline) {
+                    return PlantCheckResult(
+                        isPlant = false,
+                        confidencePercent = offlineResult.confidencePercent,
+                        detectedObject = offlineResult.detectedObject,
+                        usedOnlineCheck = false
+                    )
+                }
+            }
+            OfflinePlantDecision.DEFINITE_PLANT -> {
+                if (confidentOfflineMl || !isOnline) {
+                    return PlantCheckResult(
+                        isPlant = true,
+                        confidencePercent = offlineResult.confidencePercent,
+                        detectedObject = offlineResult.detectedObject,
+                        usedOnlineCheck = false
+                    )
+                }
+            }
+            OfflinePlantDecision.UNCERTAIN -> Unit
+        }
+
+        if (isOnline) {
+            val aiResult = aiRepository.checkIsPlant(bitmap, language)
+            if (aiResult != null) {
+                return aiResult
+            }
+        }
+
+        return PlantCheckResult(
+            isPlant = offlineResult.decision != OfflinePlantDecision.DEFINITE_NOT_PLANT,
+            confidencePercent = offlineResult.confidencePercent,
+            detectedObject = offlineResult.detectedObject,
+            usedOnlineCheck = false
+        )
     }
 
     private companion object {

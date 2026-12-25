@@ -150,6 +150,11 @@ class LanguageRepository(private val context: Context) {
     private val consentTermsVersionKey = intPreferencesKey("consent_terms_version")
     private val consentAcceptedAtKey = longPreferencesKey("consent_accepted_at")
     private val consentAnalyticsKey = booleanPreferencesKey("consent_analytics")
+    private val notificationsUnifiedEnabledKey = booleanPreferencesKey("notifications_unified_enabled_v1")
+    private val lastFeedRiskAlertKey = stringPreferencesKey("last_feed_risk_alert_key_v1")
+    private val feedLikedIdsKey = stringSetPreferencesKey("feed_liked_ids_v1")
+    private val feedBookmarkedIdsKey = stringSetPreferencesKey("feed_bookmarked_ids_v1")
+    private val feedSeenIdsKey = stringSetPreferencesKey("feed_seen_ids_v1")
 
     private fun consentSyncedVersionKey(uid: String) = intPreferencesKey("consent_synced_version_v1_$uid")
     private fun mediaMigrationDoneKey(uid: String) = booleanPreferencesKey("media_migration_done_v1_$uid")
@@ -189,6 +194,22 @@ class LanguageRepository(private val context: Context) {
 
     val notificationRationaleShownFlow: Flow<Boolean> = context.languageDataStore.data.map { prefs ->
         prefs[notificationRationaleShownKey] ?: false
+    }
+
+    val notificationsUnifiedEnabledFlow: Flow<Boolean> = context.languageDataStore.data.map { prefs ->
+        prefs[notificationsUnifiedEnabledKey] ?: false
+    }
+
+    val feedLikedIdsFlow: Flow<Set<String>> = context.languageDataStore.data.map { prefs ->
+        prefs[feedLikedIdsKey].orEmpty()
+    }
+
+    val feedBookmarkedIdsFlow: Flow<Set<String>> = context.languageDataStore.data.map { prefs ->
+        prefs[feedBookmarkedIdsKey].orEmpty()
+    }
+
+    val feedSeenIdsFlow: Flow<Set<String>> = context.languageDataStore.data.map { prefs ->
+        prefs[feedSeenIdsKey].orEmpty()
     }
 
     fun checkedActionsForScanFlow(scanId: String): Flow<Set<Int>> {
@@ -273,6 +294,62 @@ class LanguageRepository(private val context: Context) {
     suspend fun markNotificationRationaleShown() {
         context.languageDataStore.edit { prefs ->
             prefs[notificationRationaleShownKey] = true
+        }
+    }
+
+    suspend fun setNotificationsUnifiedEnabled(enabled: Boolean) {
+        context.languageDataStore.edit { prefs ->
+            prefs[notificationsUnifiedEnabledKey] = enabled
+            if (enabled) {
+                prefs[notificationRationaleShownKey] = true
+            }
+        }
+    }
+
+    suspend fun getLastFeedRiskAlertKey(): String? =
+        context.languageDataStore.data
+            .map { prefs -> prefs[lastFeedRiskAlertKey] }
+            .firstOrNull()
+
+    suspend fun setLastFeedRiskAlertKey(key: String) {
+        context.languageDataStore.edit { prefs ->
+            prefs[lastFeedRiskAlertKey] = key
+        }
+    }
+
+    suspend fun toggleFeedLike(articleId: String) {
+        if (articleId.isBlank()) return
+        context.languageDataStore.edit { prefs ->
+            val current = prefs[feedLikedIdsKey].orEmpty().toMutableSet()
+            if (!current.add(articleId)) {
+                current.remove(articleId)
+            }
+            prefs[feedLikedIdsKey] = current
+        }
+    }
+
+    suspend fun toggleFeedBookmark(articleId: String) {
+        if (articleId.isBlank()) return
+        context.languageDataStore.edit { prefs ->
+            val current = prefs[feedBookmarkedIdsKey].orEmpty().toMutableSet()
+            if (!current.add(articleId)) {
+                current.remove(articleId)
+            }
+            prefs[feedBookmarkedIdsKey] = current
+        }
+    }
+
+    suspend fun markFeedArticlesSeen(articleIds: Collection<String>) {
+        if (articleIds.isEmpty()) return
+        context.languageDataStore.edit { prefs ->
+            val current = prefs[feedSeenIdsKey].orEmpty().toMutableSet()
+            current.addAll(articleIds)
+            // Cap stored seen IDs so preferences stay small over time.
+            prefs[feedSeenIdsKey] = if (current.size > 200) {
+                current.toList().takeLast(200).toSet()
+            } else {
+                current
+            }
         }
     }
 

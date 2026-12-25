@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.analytics.AnalyticsEvents
+import com.example.data.location.LocationIssueReason
 import com.example.data.location.NearbyLocatorService
 import com.example.data.model.NearbyPlace
 import com.example.data.model.PlaceType
@@ -131,6 +133,8 @@ fun NearbyScreen(
         onPermissionResult()
     }
 
+    var askedPreciseUpgradeOnce by remember { mutableStateOf(false) }
+
     fun launchOsLocationPermission() {
         runCatching {
             permissionLauncher.launch(
@@ -139,6 +143,25 @@ fun NearbyScreen(
                     Manifest.permission.ACCESS_COARSE_LOCATION
                 )
             )
+        }
+    }
+
+    val openLocationSettings = {
+        val locationIntent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val started = runCatching { context.startActivity(locationIntent); true }.getOrDefault(false)
+        if (!started) {
+            openAppLocationSettings(context)
+        }
+    }
+
+    val requestPrecisePermission = {
+        if (!askedPreciseUpgradeOnce) {
+            askedPreciseUpgradeOnce = true
+            launchOsLocationPermission()
+        } else {
+            openAppLocationSettings(context)
         }
     }
 
@@ -352,7 +375,16 @@ fun NearbyScreen(
             }
 
             if (isExpanded) {
-                NearbyStatusBanners(uiState = uiState, strings = strings)
+                NearbyStatusBanners(
+                    uiState = uiState,
+                    strings = strings,
+                    onOpenLocationSettings = openLocationSettings,
+                    onRequestPrecisePermission = requestPrecisePermission,
+                    onRefresh = {
+                        mapRefreshTrigger++
+                        onRefresh()
+                    }
+                )
 
                 NearbyFilterAndRadiusRows(
                     uiState = uiState,
@@ -529,7 +561,16 @@ fun NearbyScreen(
                                 }
                             }
 
-                            NearbyStatusBanners(uiState = uiState, strings = strings)
+                            NearbyStatusBanners(
+                                uiState = uiState,
+                                strings = strings,
+                                onOpenLocationSettings = openLocationSettings,
+                                onRequestPrecisePermission = requestPrecisePermission,
+                                onRefresh = {
+                                    mapRefreshTrigger++
+                                    onRefresh()
+                                }
+                            )
 
                             NearbyFilterAndRadiusRows(
                                 uiState = uiState,
@@ -689,15 +730,64 @@ fun NearbyScreen(
 @Composable
 private fun NearbyStatusBanners(
     uiState: NearbyPlacesUiState,
-    strings: UiStrings
+    strings: UiStrings,
+    onOpenLocationSettings: () -> Unit,
+    onRequestPrecisePermission: () -> Unit,
+    onRefresh: () -> Unit
 ) {
-    if (uiState.isApproximateLocation) {
+    val showLocationBanner = uiState.isApproximateLocation ||
+        (uiState.hasLocationPermission && !uiState.isSystemLocationEnabled) ||
+        uiState.isApproximatePermissionOnly
+
+    if (showLocationBanner) {
+        val (bannerText, actionLabel, actionTag, onAction, actionEnabled) = when {
+            uiState.locationIssue == LocationIssueReason.SYSTEM_LOCATION_OFF || !uiState.isSystemLocationEnabled -> {
+                BannerActionSpec(
+                    text = strings.nearbyGpsOffBanner,
+                    actionLabel = strings.nearbyTurnOnGpsBtn,
+                    actionTag = "nearby_location_settings_button",
+                    onAction = onOpenLocationSettings,
+                    enabled = true
+                )
+            }
+            uiState.locationIssue == LocationIssueReason.APPROXIMATE_PERMISSION_ONLY || uiState.isApproximatePermissionOnly -> {
+                BannerActionSpec(
+                    text = strings.nearbyApproxPermissionBanner,
+                    actionLabel = strings.nearbyAllowPreciseBtn,
+                    actionTag = "nearby_location_permission_upgrade_button",
+                    onAction = onRequestPrecisePermission,
+                    enabled = true
+                )
+            }
+            uiState.locationIssue == LocationIssueReason.WEAK_OR_UNAVAILABLE_SIGNAL -> {
+                BannerActionSpec(
+                    text = strings.nearbyWeakGpsSignalBanner,
+                    actionLabel = strings.nearbyRefreshGpsBtn,
+                    actionTag = "nearby_banner_refresh_button",
+                    onAction = onRefresh,
+                    enabled = !uiState.isLoading
+                )
+            }
+            else -> {
+                BannerActionSpec(
+                    text = strings.nearbyApproxLocationBanner,
+                    actionLabel = strings.nearbyRefreshGpsBtn,
+                    actionTag = "nearby_banner_refresh_button",
+                    onAction = onRefresh,
+                    enabled = !uiState.isLoading
+                )
+            }
+        }
         NearbyStatusBanner(
             icon = AppIcons.AlertTriangle,
-            text = strings.nearbyApproxLocationBanner,
+            text = bannerText,
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            tag = "nearby_approximate_banner"
+            tag = "nearby_approximate_banner",
+            actionLabel = actionLabel,
+            actionTag = actionTag,
+            onAction = onAction,
+            actionEnabled = actionEnabled
         )
     }
 
@@ -796,6 +886,14 @@ private fun NearbyFilterAndRadiusRows(
     }
 }
 
+private data class BannerActionSpec(
+    val text: String,
+    val actionLabel: String,
+    val actionTag: String,
+    val onAction: () -> Unit,
+    val enabled: Boolean
+)
+
 @Composable
 private fun NearbyStatusBanner(
     icon: ImageVector,
@@ -803,7 +901,11 @@ private fun NearbyStatusBanner(
     containerColor: Color,
     contentColor: Color,
     tag: String,
-    iconTint: Color = contentColor
+    iconTint: Color = contentColor,
+    actionLabel: String? = null,
+    actionTag: String? = null,
+    onAction: (() -> Unit)? = null,
+    actionEnabled: Boolean = true
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -813,7 +915,7 @@ private fun NearbyStatusBanner(
             .testTag(tag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(start = 12.dp, end = if (actionLabel != null) 4.dp else 12.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -827,11 +929,40 @@ private fun NearbyStatusBanner(
                 text = text,
                 style = MaterialTheme.typography.labelMedium,
                 color = contentColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 4.dp)
             )
+            if (actionLabel != null && onAction != null) {
+                TextButton(
+                    onClick = onAction,
+                    enabled = actionEnabled,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .let { mod -> if (actionTag != null) mod.testTag(actionTag) else mod }
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (actionEnabled) MaterialTheme.colorScheme.primary else contentColor.copy(alpha = 0.5f)
+                    )
+                }
+            }
         }
     }
+}
+
+private fun openAppLocationSettings(context: Context) {
+    val appSettingsIntent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        "package:${context.packageName}".toUri()
+    ).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(appSettingsIntent) }
 }
 
 @Composable
@@ -952,7 +1083,7 @@ private fun NearbyListContent(
         uiState.filteredPlaces.isEmpty() -> {
             AppEmptyOrErrorStateCard(
                 icon = AppIcons.MapPin,
-                message = "${strings.nearbyEmptyFilterTitle} — ${strings.nearbyEmptyFilterDesc}",
+                message = "${strings.nearbyEmptyFilterTitle} - ${strings.nearbyEmptyFilterDesc}",
                 actionLabel = localizeDigits(strings.nearbyResetFiltersBtn, language),
                 actionTag = "nearby_clear_filters_button",
                 onAction = onResetFilters,

@@ -170,6 +170,7 @@ import com.example.ui.components.LegalDocumentDialog
 import com.example.ui.components.LocalUnitsSettingsDialog
 import com.example.ui.components.NAV_ROUTE_FARMS_GUIDE
 import com.example.ui.components.NAV_ROUTE_FARMS_GUIDE_PATTERN
+import com.example.ui.components.NAV_ROUTE_FEED
 import com.example.ui.components.NAV_ROUTE_HISTORY
 import com.example.ui.components.NAV_ROUTE_HOME
 import com.example.ui.components.NAV_ROUTE_NEARBY
@@ -180,8 +181,12 @@ import com.example.ui.components.SetCareReminderDialog
 import com.example.ui.components.TermsAndPrivacyDialog
 import com.example.ui.components.ThemeAndColourScreen
 import com.example.ui.components.buildAppNavTabs
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.ui.screens.AboutScreen
+import com.example.ui.screens.AgriFeedScreen
 import com.example.ui.screens.FarmsAndGuideScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.HomeScreen
@@ -219,6 +224,7 @@ private const val ROUTE_HISTORY = NAV_ROUTE_HISTORY
 private const val ROUTE_FARMS_GUIDE = NAV_ROUTE_FARMS_GUIDE
 private const val ROUTE_FARMS_GUIDE_PATTERN = NAV_ROUTE_FARMS_GUIDE_PATTERN
 private const val ROUTE_NEARBY = NAV_ROUTE_NEARBY
+private const val ROUTE_FEED = NAV_ROUTE_FEED
 private const val ROUTE_THEME = "theme_and_colour"
 private const val ROUTE_ABOUT = "about"
 
@@ -234,6 +240,7 @@ class MainActivity : ComponentActivity() {
     private var openHistoryFlag by mutableStateOf(false)
     private var openScanId by mutableStateOf<String?>(null)
     private var followUpScanIdExtra by mutableStateOf<String?>(null)
+    private var openFeedFlag by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -256,12 +263,16 @@ class MainActivity : ComponentActivity() {
                 pendingOpenHistory = openHistoryFlag,
                 pendingOpenScanId = openScanId,
                 pendingFollowUpScanId = followUpScanIdExtra,
+                pendingOpenFeed = openFeedFlag,
                 onConsumeNotificationOpen = {
                     openHistoryFlag = false
                     openScanId = null
                 },
                 onConsumeFollowUpOpen = {
                     followUpScanIdExtra = null
+                },
+                onConsumeFeedOpen = {
+                    openFeedFlag = false
                 }
             )
         }
@@ -278,6 +289,10 @@ class MainActivity : ComponentActivity() {
 
     private fun consumeNotificationExtras(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(ScanNotificationHelper.EXTRA_OPEN_FEED, false)) {
+            openFeedFlag = true
+            return
+        }
         val followUpParentId = intent.getStringExtra(ScanNotificationHelper.EXTRA_FOLLOW_UP_PARENT_SCAN_ID)
         if (!followUpParentId.isNullOrBlank()) {
             followUpScanIdExtra = followUpParentId
@@ -309,8 +324,10 @@ fun HealthyCroppingRoot(
     pendingOpenHistory: Boolean = false,
     pendingOpenScanId: String? = null,
     pendingFollowUpScanId: String? = null,
+    pendingOpenFeed: Boolean = false,
     onConsumeNotificationOpen: () -> Unit = {},
-    onConsumeFollowUpOpen: () -> Unit = {}
+    onConsumeFollowUpOpen: () -> Unit = {},
+    onConsumeFeedOpen: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -418,8 +435,10 @@ fun HealthyCroppingRoot(
                         pendingOpenHistory = pendingOpenHistory,
                         pendingOpenScanId = pendingOpenScanId,
                         pendingFollowUpScanId = pendingFollowUpScanId,
+                        pendingOpenFeed = pendingOpenFeed,
                         onConsumeNotificationOpen = onConsumeNotificationOpen,
                         onConsumeFollowUpOpen = onConsumeFollowUpOpen,
+                        onConsumeFeedOpen = onConsumeFeedOpen,
                         onLanguageChange = { newLang ->
                             scope.launch { languageRepo.setLanguage(newLang) }
                         }
@@ -443,8 +462,10 @@ private fun PostConsentAppContent(
     pendingOpenHistory: Boolean,
     pendingOpenScanId: String?,
     pendingFollowUpScanId: String?,
+    pendingOpenFeed: Boolean,
     onConsumeNotificationOpen: () -> Unit,
     onConsumeFollowUpOpen: () -> Unit,
+    onConsumeFeedOpen: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit
 ) {
     val context = LocalContext.current
@@ -498,8 +519,10 @@ private fun PostConsentAppContent(
                 pendingOpenHistory = pendingOpenHistory,
                 pendingOpenScanId = pendingOpenScanId,
                 pendingFollowUpScanId = pendingFollowUpScanId,
+                pendingOpenFeed = pendingOpenFeed,
                 onConsumeNotificationOpen = onConsumeNotificationOpen,
                 onConsumeFollowUpOpen = onConsumeFollowUpOpen,
+                onConsumeFeedOpen = onConsumeFeedOpen,
                 onLanguageChange = onLanguageChange,
                 onSelectThemePreference = { newPref ->
                     scope.launch { languageRepo.setThemePreference(newPref) }
@@ -526,8 +549,10 @@ private fun AuthenticatedShell(
     pendingOpenHistory: Boolean,
     pendingOpenScanId: String?,
     pendingFollowUpScanId: String?,
+    pendingOpenFeed: Boolean,
     onConsumeNotificationOpen: () -> Unit,
     onConsumeFollowUpOpen: () -> Unit,
+    onConsumeFeedOpen: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onSelectThemePreference: (AppThemePreference) -> Unit,
     onSignOut: () -> Unit
@@ -595,12 +620,15 @@ private fun AuthenticatedShell(
     }
 
     var canScheduleExactAlarms by remember { mutableStateOf(viewModel.canScheduleExactAlarms()) }
+    var pendingNearbyLocationRefresh by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel, language) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 canScheduleExactAlarms = viewModel.canScheduleExactAlarms()
-                viewModel.refreshLocationPermissionFlag()
+                if (viewModel.refreshLocationPermissionFlag()) {
+                    pendingNearbyLocationRefresh = true
+                }
                 viewModel.refreshNetworkAndSync(language)
                 scope.launch(Dispatchers.IO) {
                     RemoteConfigRepository.shared().fetchAndActivateNonBlocking()
@@ -644,6 +672,10 @@ private fun AuthenticatedShell(
     val userPreferredCrops by viewModel.userPreferredCrops.collectAsStateWithLifecycle()
     val cameraRationaleShown by viewModel.cameraRationaleShown.collectAsStateWithLifecycle()
     val notificationRationaleShown by viewModel.notificationRationaleShown.collectAsStateWithLifecycle()
+    val agriFeedUiState by viewModel.agriFeedUiState.collectAsStateWithLifecycle()
+    var hasNotificationPermission by remember {
+        mutableStateOf(notificationHelper.hasNotificationPermission())
+    }
     val historyPageScans by viewModel.historyPageScans.collectAsStateWithLifecycle()
     val historyHasMore by viewModel.historyHasMore.collectAsStateWithLifecycle()
     val historyIsLoadingMore by viewModel.historyIsLoadingMore.collectAsStateWithLifecycle()
@@ -727,19 +759,30 @@ private fun AuthenticatedShell(
     var showNotificationRationaleDialog by remember { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        viewModel.markNotificationRationaleShown()
+    ) { granted ->
+        hasNotificationPermission = granted || notificationHelper.hasNotificationPermission()
+        if (hasNotificationPermission) {
+            viewModel.onUnifiedNotificationsGranted(language)
+        } else {
+            viewModel.markNotificationRationaleShown()
+        }
     }
 
-    fun maybePromptNotificationPermission() {
+    fun maybePromptNotificationPermission(forcePrompt: Boolean = false) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val hasNotif = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
-            if (!hasNotif && !notificationRationaleShown) {
+            hasNotificationPermission = hasNotif
+            if (hasNotif) {
+                viewModel.onUnifiedNotificationsGranted(language)
+            } else if (forcePrompt || !notificationRationaleShown) {
                 showNotificationRationaleDialog = true
             }
+        } else {
+            hasNotificationPermission = true
+            viewModel.onUnifiedNotificationsGranted(language)
         }
     }
 
@@ -914,6 +957,22 @@ private fun AuthenticatedShell(
         onConsumeFollowUpOpen()
     }
 
+    LaunchedEffect(pendingOpenFeed) {
+        if (pendingOpenFeed) {
+            if (currentRoute != ROUTE_FEED) {
+                navController.navigate(ROUTE_FEED) {
+                    launchSingleTop = true
+                }
+            }
+            viewModel.loadAgriFeed(language, forceRefresh = false)
+            onConsumeFeedOpen()
+        }
+    }
+
+    LaunchedEffect(language) {
+        viewModel.loadAgriFeed(language, forceRefresh = false)
+    }
+
     val privacyPolicyUrl = BuildConfig.PRIVACY_POLICY_URL
     val termsOfUseUrl = BuildConfig.TERMS_OF_USE_URL
     val isThemeFullScreen = currentRoute == ROUTE_THEME || currentRoute == ROUTE_ABOUT
@@ -955,18 +1014,6 @@ private fun AuthenticatedShell(
                     scope.launch { drawerState.close() }
                     showTermsAndPrivacyDialog = true
                 },
-                onOpenPrivacyPolicy = {
-                    scope.launch { drawerState.close() }
-                    activeLegalDoc = LegalDocType.PRIVACY_POLICY
-                },
-                onOpenTermsOfUse = {
-                    scope.launch { drawerState.close() }
-                    activeLegalDoc = LegalDocType.TERMS_OF_USE
-                },
-                onOpenAccountDeletion = {
-                    scope.launch { drawerState.close() }
-                    viewModel.openAccountDeletionDialog()
-                },
                 onOpenAbout = {
                     scope.launch { drawerState.close() }
                     if (currentRoute != ROUTE_ABOUT) {
@@ -1002,7 +1049,7 @@ private fun AuthenticatedShell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
-                if (!isThemeFullScreen) {
+                if (!isThemeFullScreen && currentRoute != ROUTE_FEED) {
                     Column {
                         TopAppBar(
                             navigationIcon = {
@@ -1032,9 +1079,16 @@ private fun AuthenticatedShell(
                             },
                             actions = {
                                 MainTopBarActions(
-                                    upcomingReminderCount = upcomingReminders.size,
+                                    unreadFeedCount = agriFeedUiState.unreadCount,
                                     strings = strings,
-                                    onOpenReminderHub = { showReminderHub = true }
+                                    onOpenFeed = {
+                                        if (currentRoute != ROUTE_FEED) {
+                                            navController.navigate(ROUTE_FEED) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                        viewModel.loadAgriFeed(language, forceRefresh = false)
+                                    }
                                 )
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
@@ -1342,7 +1396,8 @@ private fun AuthenticatedShell(
                                         imageSource = source
                                     )
                                 },
-                                onRetrySaveDiagnosis = { viewModel.retrySaveDiagnosis(language) }
+                                onRetrySaveDiagnosis = { viewModel.retrySaveDiagnosis(language) },
+                                onCheckIsPlant = { bmp -> viewModel.checkPhotoIsPlant(bmp, language) }
                             )
                         }
                         composable(ROUTE_HISTORY) {
@@ -1550,6 +1605,12 @@ private fun AuthenticatedShell(
                                 )
                             }
                         composable(ROUTE_NEARBY) {
+                            LaunchedEffect(pendingNearbyLocationRefresh) {
+                                if (pendingNearbyLocationRefresh) {
+                                    pendingNearbyLocationRefresh = false
+                                    viewModel.loadNearbyPlaces(language, forceRefresh = true)
+                                }
+                            }
                             NearbyScreen(
                                 uiState = nearbyUiState,
                                 strings = strings,
@@ -1559,6 +1620,7 @@ private fun AuthenticatedShell(
                                 onSelectRadiusKm = { km -> viewModel.setNearbyRadiusKm(km, language) },
                                 onSelectPlace = viewModel::selectNearbyPlace,
                                 onPermissionResult = {
+                                    pendingNearbyLocationRefresh = false
                                     viewModel.refreshLocationPermissionFlag()
                                     viewModel.loadNearbyPlaces(language, forceRefresh = true)
                                 },
@@ -1587,6 +1649,29 @@ private fun AuthenticatedShell(
                                     pendingOpenAddFarm = true
                                     navigateTab(ROUTE_FARMS_GUIDE)
                                 }
+                            )
+                        }
+                        composable(ROUTE_FEED) {
+                            AgriFeedScreen(
+                                uiState = agriFeedUiState,
+                                strings = strings,
+                                language = language,
+                                hasNotificationPermission = hasNotificationPermission,
+                                onBack = { navController.popBackStack() },
+                                onRefresh = {
+                                    viewModel.refreshWeather(language, forceRefresh = true)
+                                    viewModel.loadAgriFeed(language, forceRefresh = true)
+                                },
+                                onSelectCategory = viewModel::selectFeedCategory,
+                                onSearchQueryChange = viewModel::updateFeedSearchQuery,
+                                onToggleSavedOnly = viewModel::toggleFeedSavedFilter,
+                                onToggleLike = viewModel::toggleFeedLike,
+                                onToggleBookmark = viewModel::toggleFeedBookmark,
+                                onRequestUnifiedNotifications = {
+                                    maybePromptNotificationPermission(forcePrompt = true)
+                                },
+                                onMarkFeedSeen = viewModel::markAllFeedArticlesSeen,
+                                modifier = Modifier.statusBarsPadding()
                             )
                         }
                     }
@@ -1755,7 +1840,8 @@ private fun AuthenticatedShell(
                                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                         } else {
-                            viewModel.markNotificationRationaleShown()
+                            hasNotificationPermission = true
+                            viewModel.onUnifiedNotificationsGranted(language)
                         }
                     },
                     colors = appPrimaryButtonColors(),
@@ -1916,39 +2002,37 @@ private fun AuthenticatedShell(
 
 @Composable
 internal fun MainTopBarActions(
-    upcomingReminderCount: Int,
+    unreadFeedCount: Int,
     strings: UiStrings,
-    onOpenReminderHub: () -> Unit
+    onOpenFeed: () -> Unit
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
-            onClick = onOpenReminderHub,
-            modifier = Modifier
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .testTag("top_bar_reminders_button")
+    IconButton(
+        onClick = onOpenFeed,
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag("top_bar_feed_button")
+    ) {
+        Box(
+            modifier = Modifier.size(30.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier.size(28.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = AppIcons.Bell,
-                    contentDescription = strings.reminderHubIconDesc,
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-                if (upcomingReminderCount > 0) {
-                    Badge(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .testTag("top_bar_reminders_badge")
-                    ) {
-                        Text(
-                            text = if (upcomingReminderCount > 99) "99+" else "$upcomingReminderCount",
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
+            Icon(
+                imageVector = Icons.Outlined.Newspaper,
+                contentDescription = strings.feedOpenDesc,
+                tint = MaterialTheme.colorScheme.onSurface
+            )
+            if (unreadFeedCount > 0) {
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .testTag("top_bar_feed_badge")
+                ) {
+                    Text(
+                        text = if (unreadFeedCount > 99) "99+" else "$unreadFeedCount",
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
         }

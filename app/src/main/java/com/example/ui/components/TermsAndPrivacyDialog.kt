@@ -1,21 +1,25 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -37,16 +41,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.legal.ConsentState
 import com.example.i18n.AppLanguage
 import com.example.i18n.UiStrings
 import com.example.ui.theme.AppIcons
+import com.example.ui.theme.DangerButtonOnRed
+import com.example.ui.theme.DangerButtonRed
+import com.example.ui.theme.DangerCardDarkBg
+import com.example.ui.theme.DangerCardDarkBody
+import com.example.ui.theme.DangerCardDarkBorder
+import com.example.ui.theme.DangerCardDarkIcon
+import com.example.ui.theme.DangerCardDarkIconBg
+import com.example.ui.theme.DangerCardDarkTitle
+import com.example.ui.theme.DangerCardLightBg
+import com.example.ui.theme.DangerCardLightBody
+import com.example.ui.theme.DangerCardLightBorder
+import com.example.ui.theme.DangerCardLightIcon
+import com.example.ui.theme.DangerCardLightIconBg
+import com.example.ui.theme.DangerCardLightTitle
+import com.example.ui.theme.LocalUseDarkTheme
 import com.example.ui.theme.standardTonalSurfaceColor
 import java.text.DateFormat
 import java.util.Date
@@ -64,10 +81,18 @@ fun TermsAndPrivacyDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val isDark = LocalUseDarkTheme.current
+    val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+    val withdrawBg = if (isDark) DangerCardDarkBg else DangerCardLightBg
+    val withdrawBorder = if (isDark) DangerCardDarkBorder else DangerCardLightBorder
+    val withdrawIconBg = if (isDark) DangerCardDarkIconBg else DangerCardLightIconBg
+    val withdrawIconTint = if (isDark) DangerCardDarkIcon else DangerCardLightIcon
+    val withdrawTitleInk = if (isDark) DangerCardDarkTitle else DangerCardLightTitle
+    val withdrawBodyInk = if (isDark) DangerCardDarkBody else DangerCardLightBody
     var showFontLicenses by remember { mutableStateOf(false) }
     val formattedAcceptedDate = remember(consentState.acceptedAtEpochMs, language) {
         if (consentState.acceptedAtEpochMs <= 0L) {
-            "—"
+            " - "
         } else {
             val locale = if (language == AppLanguage.BANGLA) {
                 Locale.Builder().setLanguage("bn").setRegion("BD").build()
@@ -123,6 +148,7 @@ fun TermsAndPrivacyDialog(
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = standardTonalSurfaceColor(),
+                    border = cardBorder,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("terms_privacy_status_card")
@@ -149,8 +175,9 @@ fun TermsAndPrivacyDialog(
 
                 // Settings-style grouped rows: icon, title, one-line muted subtitle
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = standardTonalSurfaceColor(),
+                    border = cardBorder,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -190,27 +217,17 @@ fun TermsAndPrivacyDialog(
 
                 Text(
                     text = strings.termsPrivacyAnalyticsTitle,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                 )
 
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = standardTonalSurfaceColor(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = consentState.analyticsEnabled,
-                            role = Role.Switch,
-                            onValueChange = onToggleAnalytics
-                        )
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = strings.consentAnalyticsToggleLabel
-                        }
-                        .testTag("terms_privacy_analytics_toggle")
+                    border = cardBorder,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
@@ -221,7 +238,7 @@ fun TermsAndPrivacyDialog(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = strings.consentAnalyticsToggleLabel,
@@ -231,53 +248,94 @@ fun TermsAndPrivacyDialog(
                             Text(
                                 text = strings.consentAnalyticsToggleSub,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
                             checked = consentState.analyticsEnabled,
-                            onCheckedChange = null
+                            onCheckedChange = onToggleAnalytics,
+                            modifier = Modifier.testTag("terms_privacy_analytics_toggle")
                         )
                     }
                 }
 
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
+                    color = withdrawBg,
+                    border = BorderStroke(1.2.dp, withdrawBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("terms_privacy_withdraw_card")
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Text(
-                            text = strings.termsPrivacyWithdrawTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = strings.termsPrivacyWithdrawDesc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        FilledTonalButton(
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(withdrawIconBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.AlertTriangle,
+                                    contentDescription = null,
+                                    tint = withdrawIconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = strings.termsPrivacyWithdrawTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = withdrawTitleInk,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                                Text(
+                                    text = strings.termsPrivacyWithdrawDesc,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = withdrawBodyInk
+                                )
+                            }
+                        }
+                        Button(
                             onClick = onWithdrawConsent,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = DangerButtonRed,
+                                contentColor = DangerButtonOnRed
                             ),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                                 .testTag("terms_privacy_withdraw_button")
                         ) {
+                            Icon(
+                                imageVector = AppIcons.Trash,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = strings.termsPrivacyWithdrawBtn,
-                                fontWeight = FontWeight.SemiBold
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -285,13 +343,22 @@ fun TermsAndPrivacyDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            FilledTonalButton(
                 onClick = onDismiss,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ),
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("terms_privacy_close_button")
             ) {
-                Text(strings.legalCloseBtn)
+                Text(
+                    text = strings.legalCloseBtn,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     )

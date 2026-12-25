@@ -941,31 +941,31 @@ data class DiseaseGuideEntry(
         return if (language == AppLanguage.BANGLA) {
             when (visualProfile) {
                 VisualSymptomProfile.DARK_SPOTS ->
-                    if (sci.isNotBlank()) "সম্ভাব্য জীবাণু: $sci — আর্দ্র আবহাওয়া, বৃষ্টির ঝাপটা বা সংক্রমিত পাতা ও মাটি থেকে ছত্রাক/ব্যাকটেরিয়াজনিত দাগ ছড়াতে পারে।"
+                    if (sci.isNotBlank()) "সম্ভাব্য জীবাণু: $sci - আর্দ্র আবহাওয়া, বৃষ্টির ঝাপটা বা সংক্রমিত পাতা ও মাটি থেকে ছত্রাক/ব্যাকটেরিয়াজনিত দাগ ছড়াতে পারে।"
                     else "আর্দ্র আবহাওয়া, অতিরিক্ত নাইট্রোজেন ও জীবাণু সংক্রমণের কারণে পাতায় বা ফলে দাগ দেখা দিতে পারে।"
                 VisualSymptomProfile.YELLOWING ->
-                    if (sci.isNotBlank()) "সম্ভাব্য কারণ: $sci — পুষ্টির ঘাটতি, জলাবদ্ধতা বা পাতার রস শোষক জীবাণুর সংক্রমণে ক্লোরোফিল নষ্ট হয়ে পাতা হলুদ হয়।"
+                    if (sci.isNotBlank()) "সম্ভাব্য কারণ: $sci - পুষ্টির ঘাটতি, জলাবদ্ধতা বা পাতার রস শোষক জীবাণুর সংক্রমণে ক্লোরোফিল নষ্ট হয়ে পাতা হলুদ হয়।"
                     else "পুষ্টির ঘাটতি, অতিরিক্ত পানি জমা বা ব্যাকটেরিয়া/ভাইরাস সংক্রমণের কারণে পাতা হলুদ হতে পারে।"
                 VisualSymptomProfile.WHITE_MOLD ->
-                    if (sci.isNotBlank()) "সম্ভাব্য জীবাণু: $sci — কুয়াশা, ঘন ছায়া ও আর্দ্র বাতাসে $sci জাতীয় ছত্রাকের গুঁড়ো বা তুলার মতো আস্তরণ জন্মে।"
+                    if (sci.isNotBlank()) "সম্ভাব্য জীবাণু: $sci - কুয়াশা, ঘন ছায়া ও আর্দ্র বাতাসে $sci জাতীয় ছত্রাকের গুঁড়ো বা তুলার মতো আস্তরণ জন্মে।"
                     else "উচ্চ আর্দ্রতা, কম রোদ ও ছত্রাকের আক্রমণে পাতায় সাদা গুঁড়ো বা ছোপ জমে।"
                 VisualSymptomProfile.LEAF_CURL ->
-                    if (sci.isNotBlank()) "সম্ভাব্য জীবাণু: $sci — সাদা মাছি, থ্রিপস বা জাব পোকার মাধ্যমে ছড়ানো ভাইরাস ও রস শোষণের ফলে পাতা কুঁকড়ে যায়।"
+                    if (sci.isNotBlank()) "সম্ভাব্য জীবাণু: $sci - সাদা মাছি, থ্রিপস বা জাব পোকার মাধ্যমে ছড়ানো ভাইরাস ও রস শোষণের ফলে পাতা কুঁকড়ে যায়।"
                     else "সাদা মাছি ও থ্রিপসের আক্রমণ বা ভাইরাস সংক্রমণের কারণে কচি পাতা কুঁকড়ে যায়।"
             }
         } else {
             when (visualProfile) {
                 VisualSymptomProfile.DARK_SPOTS ->
-                    if (sci.isNotBlank()) "Likely pathogen: $sci — spreads through humid conditions, rain splash, infected seed, or crop debris."
+                    if (sci.isNotBlank()) "Likely pathogen: $sci - spreads through humid conditions, rain splash, infected seed, or crop debris."
                     else "Fungal or bacterial infection triggered by high humidity, rain splash, or excess nitrogen."
                 VisualSymptomProfile.YELLOWING ->
-                    if (sci.isNotBlank()) "Likely cause: $sci — chlorophyll breakdown from bacterial/viral stress, waterlogging, or nutrient deficiency."
+                    if (sci.isNotBlank()) "Likely cause: $sci - chlorophyll breakdown from bacterial/viral stress, waterlogging, or nutrient deficiency."
                     else "Nutrient imbalance, root waterlogging, or vascular/foliar infection."
                 VisualSymptomProfile.WHITE_MOLD ->
-                    if (sci.isNotBlank()) "Likely pathogen: $sci — thrives in cool, misty, humid air and dense shaded foliage."
+                    if (sci.isNotBlank()) "Likely pathogen: $sci - thrives in cool, misty, humid air and dense shaded foliage."
                     else "Fungal mildew or mealybug buildup promoted by poor airflow and high humidity."
                 VisualSymptomProfile.LEAF_CURL ->
-                    if (sci.isNotBlank()) "Likely cause: $sci — sap-sucking vectors (whiteflies/thrips/aphids) or viral infection distorting young shoots."
+                    if (sci.isNotBlank()) "Likely cause: $sci - sap-sucking vectors (whiteflies/thrips/aphids) or viral infection distorting young shoots."
                     else "Thrips/whitefly feeding damage or vector-borne viral leaf curl stress."
             }
         }

@@ -703,7 +703,7 @@ private fun HomeWeatherRiskDialog(
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
                                                 text = localizeDigits(
-                                                    "${WeatherRepository.formatRoundedTemp(day.tempMinC)}°–${WeatherRepository.formatRoundedTemp(day.tempMaxC)}°",
+                                                    "${WeatherRepository.formatRoundedTemp(day.tempMinC)}°-${WeatherRepository.formatRoundedTemp(day.tempMaxC)}°",
                                                     language
                                                 ),
                                                 style = MaterialTheme.typography.labelMedium.copy(

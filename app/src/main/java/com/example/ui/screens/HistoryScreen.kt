@@ -474,7 +474,7 @@ fun HistoryScreen(
                                 item {
                                     AppEmptyOrErrorStateCard(
                                         icon = AppIcons.Search,
-                                        message = "${strings.historyFilterEmptyTitle} — ${strings.historyFilterEmptySubtitle}",
+                                        message = "${strings.historyFilterEmptyTitle} - ${strings.historyFilterEmptySubtitle}",
                                         actionLabel = strings.historyClearFiltersBtn,
                                         actionTag = "history_clear_filters_button",
                                         onAction = {

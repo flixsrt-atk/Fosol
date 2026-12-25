@@ -18,12 +18,12 @@
     "controlEn": "Reduce excess urea, apply balanced potash, maintain standing water, and spray tricyclazole fungicide at early onset.",
     "immediateActionsBn": [
       "জমিতে ইউরিয়া উপরি প্রয়োগ সাময়িক বন্ধ রাখুন",
-      "জমিতে ২–৩ ইঞ্চি পানি ধরে রাখুন এবং বিঘাপ্রতি ৫ কেজি পটাশ দিন",
+      "জমিতে ২-৩ ইঞ্চি পানি ধরে রাখুন এবং বিঘাপ্রতি ৫ কেজি পটাশ দিন",
       "রোগের শুরুতে অনুমোদিত ট্রাইসাইক্লাজল বা অ্যাজক্সিস্ট্রবিন ছত্রাকনাশক স্প্রে করুন"
     ],
     "immediateActionsEn": [
       "Pause nitrogen (urea) top-dressing temporarily",
-      "Keep 2–3 inches of standing water and apply balanced potash",
+      "Keep 2-3 inches of standing water and apply balanced potash",
       "Spray recommended tricyclazole-based fungicide at early onset"
     ],
     "keywords": ["rice", "boro", "aman", "aus", "blast", "neck", "eye spot", "ধান", "ব্লাস্ট", "বোরো", "আমন", "আউশ", "চিটা"],
@@ -788,7 +788,7 @@
     "cropLabelBn": "অর্থকরী ফসল (আখ)",
     "cropLabelEn": "Cash Crops (Sugarcane)",
     "symptomsBn": "আখের ওপরের ৩য়-৪র্থ পাতা হলুদ হয়ে শুকিয়ে যায় এবং কাণ্ড চিরলে ভেতরে সাদা দাগসহ লাল পচন ও টক গন্ধ পাওয়া যায়।",
-    "symptomsEn": "Upper 3rd–4th sugarcane leaves yellow and dry out; split stalks reveal reddened pith with white cross-bands and sour odor.",
+    "symptomsEn": "Upper 3rd-4th sugarcane leaves yellow and dry out; split stalks reveal reddened pith with white cross-bands and sour odor.",
     "controlBn": "আক্রান্ত ঝাড় শিকড়সহ তুলে পুড়িয়ে ফেলুন, জলাবদ্ধতা দূর করুন ও পরের মৌসুমে রোগমুক্ত/শোধিত কাটিং ব্যবহার করুন।",
     "controlEn": "Uproot and burn affected clumps, drain standing water, avoid ratooning diseased plots, and plant heat-treated setts.",
     "immediateActionsBn": [
@@ -1004,7 +1004,7 @@
     "scientificName": "Abiotic Stress / Early Foliar Pathogen",
     "cropLabelBn": "যেকোনো গাছ",
     "cropLabelEn": "General Plant",
-    "symptomsBn": "পাতায় হালকা হলদে ভাব, কিনারা শুকানো বা ছিটছিটে দাগ — যা পানি/পুষ্টির ঘাটতি বা প্রাথমিক রোগের লক্ষণ হতে পারে।",
+    "symptomsBn": "পাতায় হালকা হলদে ভাব, কিনারা শুকানো বা ছিটছিটে দাগ - যা পানি/পুষ্টির ঘাটতি বা প্রাথমিক রোগের লক্ষণ হতে পারে।",
     "symptomsEn": "Mild leaf yellowing, edge scorching, or scattered spots suggesting nutrient imbalance, moisture stress, or early fungal onset.",
     "controlBn": "মাটির আর্দ্রতা পরীক্ষা করুন, পচা অংশ ছেঁটে দিন এবং পরিষ্কার দিনের আলোতে অনলাইন AI স্ক্যানের জন্য অপেক্ষা করুন।",
     "controlEn": "Check soil moisture, prune damaged leaves, apply balanced compost, and let online AI confirm the exact species once connected.",

@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -68,7 +69,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -92,6 +95,7 @@ import com.example.data.offline.OfflinePreliminaryReport
 import com.example.data.offline.OfflineSymptomAnswers
 import com.example.data.offline.ScanImageCodec
 import com.example.data.offline.ScanPhotoDecodeResult
+import com.example.data.repository.PlantCheckResult
 import com.example.data.repository.RemoteConfigRepository
 import com.example.data.units.LocalUnitSettings
 import com.example.i18n.AppLanguage
@@ -184,9 +188,11 @@ fun ScanScreen(
     onScanAnywayDuplicate: ((DuplicateScanPrompt) -> Unit)? = null,
     onDismissDuplicatePrompt: () -> Unit = {},
     onAnalyzePhotoWithSource: ((Bitmap, CropType, String?, String?, FarmRecord?, ScanImageSource) -> Unit)? = null,
-    onRetrySaveDiagnosis: (() -> Unit)? = null
+    onRetrySaveDiagnosis: (() -> Unit)? = null,
+    onCheckIsPlant: (suspend (Bitmap) -> PlantCheckResult)? = null
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
     val farms = (farmsState as? UiState.Success)?.data.orEmpty()
     val selectedFarm = farms.firstOrNull { it.id == selectedFarmId }
@@ -200,6 +206,9 @@ fun ScanScreen(
     var isDecodingPhoto by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var mediaMessage by remember { mutableStateOf<String?>(null) }
+    var plantCheckStatus by remember { mutableStateOf(PlantCheckStatus.Idle) }
+    var notPlantDetectedObject by remember { mutableStateOf<String?>(null) }
+    var plantCheckTrigger by remember { mutableIntStateOf(0) }
     var showCameraRationaleDialog by remember { mutableStateOf(false) }
     var showGuidedCamera by remember { mutableStateOf(false) }
     var showOptionalDetails by remember {
@@ -217,6 +226,19 @@ fun ScanScreen(
         }
     }
 
+    suspend fun deletePendingCameraFile(uri: Uri?) {
+        if (uri == null) return
+        withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.delete(uri, null, null) }
+            uri.lastPathSegment?.let { name ->
+                runCatching {
+                    val candidate = File(File(context.cacheDir, "scans"), name)
+                    if (candidate.exists()) candidate.delete()
+                }
+            }
+        }
+    }
+
     LaunchedEffect(capturedBitmap) {
         val bmp = capturedBitmap
         photoSharpnessScore = if (bmp == null) {
@@ -228,22 +250,38 @@ fun ScanScreen(
         }
     }
 
-    LaunchedEffect(diagnosisState) {
-        if (diagnosisState is DiagnosisUiState.Success && diagnosisState.scan.isNonPlant()) {
+    LaunchedEffect(capturedBitmap, plantCheckTrigger, onCheckIsPlant) {
+        val bmp = capturedBitmap ?: return@LaunchedEffect
+        val checker = onCheckIsPlant ?: return@LaunchedEffect
+        if (plantCheckTrigger <= 0) return@LaunchedEffect
+        if (diagnosisState is DiagnosisUiState.Success || diagnosisState is DiagnosisUiState.OfflineQueued) {
+            return@LaunchedEffect
+        }
+        plantCheckStatus = PlantCheckStatus.Checking
+        notPlantDetectedObject = null
+        val result = checker(bmp)
+        val isRejected = !result.isPlant && (!result.usedOnlineCheck || result.confidencePercent >= 65)
+        if (isRejected) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            notPlantDetectedObject = result.detectedObject.takeIf { it.isNotBlank() }
+            plantCheckStatus = PlantCheckStatus.NotPlant
             capturedBitmap = null
             val staleUri = pendingCameraUri
             pendingCameraUri = null
-            if (staleUri != null) {
-                withContext(Dispatchers.IO) {
-                    runCatching { context.contentResolver.delete(staleUri, null, null) }
-                    staleUri.lastPathSegment?.let { name ->
-                        runCatching {
-                            val candidate = File(File(context.cacheDir, "scans"), name)
-                            if (candidate.exists()) candidate.delete()
-                        }
-                    }
-                }
-            }
+            deletePendingCameraFile(staleUri)
+        } else {
+            plantCheckStatus = PlantCheckStatus.Verified
+        }
+    }
+
+    LaunchedEffect(diagnosisState) {
+        if (diagnosisState is DiagnosisUiState.Success && diagnosisState.scan.isNonPlant()) {
+            capturedBitmap = null
+            plantCheckStatus = PlantCheckStatus.NotPlant
+            notPlantDetectedObject = null
+            val staleUri = pendingCameraUri
+            pendingCameraUri = null
+            deletePendingCameraFile(staleUri)
         }
     }
 
@@ -256,6 +294,8 @@ fun ScanScreen(
     fun loadPhotoAsync(uri: Uri, source: ScanImageSource) {
         isDecodingPhoto = true
         mediaMessage = null
+        plantCheckStatus = PlantCheckStatus.Idle
+        notPlantDetectedObject = null
         coroutineScope.launch {
             val result = ScanImageCodec.decodeScanBitmapFromUri(context, uri, maxDimPx = 1200)
             isDecodingPhoto = false
@@ -264,6 +304,7 @@ fun ScanScreen(
                     capturedBitmap = result.bitmap
                     capturedImageSource = source
                     mediaMessage = null
+                    plantCheckTrigger++
                     onResetScan()
                 }
                 is ScanPhotoDecodeResult.Failure -> {
@@ -699,16 +740,185 @@ fun ScanScreen(
                                 CircularProgressIndicator()
                             }
                         } else if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = selectedCrop.label(strings),
-                                contentScale = ContentScale.Crop,
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(220.dp)
                                     .clip(RoundedCornerShape(18.dp))
-                                    .testTag("scan_photo_preview")
-                            )
+                            ) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = selectedCrop.label(strings),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("scan_photo_preview")
+                                )
+                                when (plantCheckStatus) {
+                                    PlantCheckStatus.Checking -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                            tonalElevation = 2.dp,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(10.dp)
+                                                .testTag("scan_plant_checking_badge")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(14.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = strings.scanCheckingPlantLabel,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+                                    PlantCheckStatus.Verified -> {
+                                        if (!hasReadyResult) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(10.dp)
+                                                    .testTag("scan_plant_detected_badge")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AppIcons.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Text(
+                                                        text = strings.scanPlantDetectedBadge,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    else -> Unit
+                                }
+                            }
+                        } else if (plantCheckStatus == PlantCheckStatus.NotPlant) {
+                            val detected = notPlantDetectedObject
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("scan_not_plant_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 18.dp, end = 14.dp, top = 18.dp, bottom = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.AlertTriangle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .size(28.dp)
+                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = if (!detected.isNullOrBlank()) {
+                                                    String.format(strings.scanNotPlantTitleDetectedFmt, detected)
+                                                } else {
+                                                    strings.scanNotPlantTitle
+                                                },
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                            Text(
+                                                text = strings.scanNotPlantDescGeneric,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.88f)
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                plantCheckStatus = PlantCheckStatus.Idle
+                                                notPlantDetectedObject = null
+                                            },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("scan_not_plant_dismiss_button")
+                                        ) {
+                                            Text(
+                                                text = strings.scanNotPlantDismissBtn,
+                                                color = MaterialTheme.colorScheme.error,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Button(
+                                            onClick = {
+                                                plantCheckStatus = PlantCheckStatus.Idle
+                                                notPlantDetectedObject = null
+                                                handleTakePhotoClick()
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.error,
+                                                contentColor = MaterialTheme.colorScheme.onError
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("scan_not_plant_try_again_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.Refresh,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = strings.scanNotPlantTryAgainBtn,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                             val bracketColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                             Box(
@@ -899,7 +1109,7 @@ fun ScanScreen(
                         val isPhotoBlurry = bmp != null &&
                             photoSharpnessScore != null &&
                             (photoSharpnessScore ?: 1.0) < blurMin
-                        if (isPhotoBlurry && !hasReadyResult) {
+                        if (isPhotoBlurry && !hasReadyResult && plantCheckStatus != PlantCheckStatus.Checking) {
                             Surface(
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 shape = RoundedCornerShape(14.dp),
@@ -936,9 +1146,10 @@ fun ScanScreen(
                         }
 
                         if (bmp != null && !hasReadyResult && diagnosisState !is DiagnosisUiState.Error) {
+                            val isCheckingPlant = plantCheckStatus == PlantCheckStatus.Checking
                             Button(
                                 onClick = { triggerAnalyze(bmp) },
-                                enabled = diagnosisState !is DiagnosisUiState.Analyzing,
+                                enabled = diagnosisState !is DiagnosisUiState.Analyzing && !isCheckingPlant,
                                 shape = RoundedCornerShape(50),
                                 colors = appPrimaryButtonColors(),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -947,15 +1158,23 @@ fun ScanScreen(
                                     .heightIn(min = 58.dp)
                                     .testTag("scan_analyze_button")
                             ) {
-                                if (diagnosisState is DiagnosisUiState.Analyzing) {
+                                if (diagnosisState is DiagnosisUiState.Analyzing || isCheckingPlant) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(22.dp),
-                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        color = if (isCheckingPlant) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        },
                                         strokeWidth = 2.5.dp
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
-                                        text = strings.scanAnalyzingTitle,
+                                        text = if (isCheckingPlant) {
+                                            strings.scanCheckingPlantLabel
+                                        } else {
+                                            strings.scanAnalyzingTitle
+                                        },
                                         style = MaterialTheme.typography.titleMedium
                                     )
                                 } else {
@@ -1686,6 +1905,13 @@ fun ScanScreen(
             onDismiss = { showGuidedCamera = false }
         )
     }
+}
+
+private enum class PlantCheckStatus {
+    Idle,
+    Checking,
+    Verified,
+    NotPlant
 }
 
 @Composable

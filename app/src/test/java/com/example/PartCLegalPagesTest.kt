@@ -190,13 +190,9 @@ class PartCLegalPagesTest {
         // Draft mode hides the external web link button while LEGAL_WEB_LINK_ENABLED is false
         composeRule.onNodeWithTag("legal_dialog_open_web_button").assertDoesNotExist()
 
-        // Switch to English inside the offline viewer
-        composeRule.onNodeWithTag("legal_lang_en_chip")
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Terms of Use", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Draft", substring = false).assertIsDisplayed()
+        // LegalDocumentDialog follows the universal app language with no local toggle chips
+        composeRule.onNodeWithTag("legal_lang_bn_chip").assertDoesNotExist()
+        composeRule.onNodeWithTag("legal_lang_en_chip").assertDoesNotExist()
 
         composeRule.onNodeWithTag("legal_dialog_close_button")
             .assertHeightIsAtLeast(48.dp)
@@ -234,7 +230,7 @@ class PartCLegalPagesTest {
     }
 
     @Test
-    fun `C4 AuthScreen exposes accessible offline Privacy Policy and Terms of Use links`() {
+    fun `C4 AuthScreen omits duplicate Privacy Policy and Terms of Use links`() {
         val bnStrings = stringsFor(AppLanguage.BANGLA)
         composeRule.setContent {
             HealthyCroppingTheme {
@@ -248,30 +244,15 @@ class PartCLegalPagesTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("auth_privacy_link_button")
-            .performScrollTo()
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("legal_document_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("legal_section_data_collected").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("legal_dialog_close_button").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("auth_terms_link_button")
-            .performScrollTo()
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("legal_document_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("legal_section_ai_disclaimer").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_legal_links_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("auth_privacy_link_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("auth_terms_link_button").assertDoesNotExist()
     }
 
     @Test
-    fun `C4 AppNavigationDrawerSheet opens Privacy Policy and Terms of Use items`() {
+    fun `C4 AppNavigationDrawerSheet exposes only Terms and Privacy and hides duplicate legal items`() {
         val enStrings = stringsFor(AppLanguage.ENGLISH)
-        var privacyClicks = 0
-        var termsClicks = 0
+        var termsAndPrivacyClicks = 0
 
         composeRule.setContent {
             HealthyCroppingTheme {
@@ -287,10 +268,7 @@ class PartCLegalPagesTest {
                     onOpenReminderHub = {},
                     onOpenThemeAndColour = {},
                     onOpenLocalUnits = {},
-                    onOpenTermsAndPrivacy = {},
-                    onOpenPrivacyPolicy = { privacyClicks++ },
-                    onOpenTermsOfUse = { termsClicks++ },
-                    onOpenAccountDeletion = {},
+                    onOpenTermsAndPrivacy = { termsAndPrivacyClicks++ },
                     onOpenAbout = {},
                     onSignOutClick = {}
                 )
@@ -298,12 +276,11 @@ class PartCLegalPagesTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("menu_item_privacy_policy").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_item_privacy_policy").assertDoesNotExist()
+        composeRule.onNodeWithTag("menu_item_terms_of_use").assertDoesNotExist()
+        composeRule.onNodeWithTag("menu_item_account_data").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("menu_item_terms_of_use").performScrollTo().performClick()
-
-        assertEquals(1, privacyClicks)
-        assertEquals(1, termsClicks)
+        composeRule.onNodeWithTag("menu_item_terms_and_privacy").performScrollTo().performClick()
+        assertEquals(1, termsAndPrivacyClicks)
     }
 }
