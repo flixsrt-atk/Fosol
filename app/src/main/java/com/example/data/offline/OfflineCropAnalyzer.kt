@@ -75,7 +75,8 @@ data class OfflinePreliminaryReport(
     val isBlurry: Boolean = false,
     val usedMlClassifier: Boolean = false,
     val mlTopPredictions: List<LiteRtPrediction> = emptyList(),
-    val qualityResult: QualityResult? = null
+    val qualityResult: QualityResult? = null,
+    val alwaysGenerateResult: Boolean = false
 ) {
     val lowLightWarning: Boolean
         get() = avgBrightnessPct < 24
@@ -110,7 +111,8 @@ class OfflineCropAnalyzer(
         selectedProfile: VisualSymptomProfile? = null,
         symptomAnswers: OfflineSymptomAnswers = OfflineSymptomAnswers(),
         blurMin: Double = 0.25,
-        qualityConfig: ImageQualityConfig = ImageQualityConfig()
+        qualityConfig: ImageQualityConfig = ImageQualityConfig(),
+        alwaysGenerateResult: Boolean = false
     ): OfflinePreliminaryReport = withContext(Dispatchers.Default) {
         val width = bitmap.width.coerceAtLeast(1)
         val height = bitmap.height.coerceAtLeast(1)
@@ -259,7 +261,9 @@ class OfflineCropAnalyzer(
             lowLight = brightnessPct < 24,
             looksHealthy = looksHealthy,
             answers = symptomAnswers,
-            hasExplicitProfileSelection = selectedProfile != null
+            hasExplicitProfileSelection = selectedProfile != null,
+            detectedSuggestion = detectedSuggestion,
+            alwaysGenerateResult = alwaysGenerateResult
         )
 
         val resolvedDetectedSuggestion = if (cropType == CropType.AUTO && mlOutput != null) {
@@ -303,7 +307,8 @@ class OfflineCropAnalyzer(
             isBlurry = blurryOrPoor,
             usedMlClassifier = mlBundle != null,
             mlTopPredictions = mlOutput?.top3.orEmpty(),
-            qualityResult = qualityResult
+            qualityResult = qualityResult,
+            alwaysGenerateResult = alwaysGenerateResult
         )
     }
 
@@ -389,7 +394,9 @@ class OfflineCropAnalyzer(
             lowLight = report.lowLightWarning,
             looksHealthy = report.looksHealthy,
             answers = report.symptomAnswers,
-            hasExplicitProfileSelection = true
+            hasExplicitProfileSelection = true,
+            detectedSuggestion = report.detectedCategorySuggestion,
+            alwaysGenerateResult = report.alwaysGenerateResult
         )
         return report.copy(
             activeProfile = profile,
@@ -417,7 +424,9 @@ class OfflineCropAnalyzer(
             lowLight = report.lowLightWarning,
             looksHealthy = report.looksHealthy,
             answers = answers,
-            hasExplicitProfileSelection = report.activeProfile != report.inferredProfile
+            hasExplicitProfileSelection = report.activeProfile != report.inferredProfile,
+            detectedSuggestion = report.detectedCategorySuggestion,
+            alwaysGenerateResult = report.alwaysGenerateResult
         )
         return report.copy(
             symptomAnswers = answers,
@@ -507,9 +516,11 @@ class OfflineCropAnalyzer(
         lowLight: Boolean,
         looksHealthy: Boolean,
         answers: OfflineSymptomAnswers,
-        hasExplicitProfileSelection: Boolean
+        hasExplicitProfileSelection: Boolean,
+        detectedSuggestion: CropType? = null,
+        alwaysGenerateResult: Boolean = false
     ): RankedDiagnosisBundle {
-        if (cropType == CropType.AUTO) {
+        if (cropType == CropType.AUTO && !alwaysGenerateResult) {
             val baseConfidence = if (looksHealthy) 76 else 42
             return RankedDiagnosisBundle(
                 singlePrimaryGuideList = emptyList(),
@@ -518,10 +529,56 @@ class OfflineCropAnalyzer(
             )
         }
 
+        val effectiveCrop = if (cropType == CropType.AUTO) {
+            detectedSuggestion?.takeIf { it != CropType.AUTO } ?: CropType.RICE
+        } else {
+            cropType
+        }
+
         // Strictly stay inside the chosen crop category so Rice and Wheat never cross-contaminate.
+        // When alwaysGenerateResult is true, fall back across the catalog so a result is always returned.
         val allEntries = DiseaseKnowledgeCatalog.loadEntries(context)
-        val pool = allEntries.filter { it.cropType == cropType }
+        val pool = allEntries.filter { it.cropType == effectiveCrop }.ifEmpty {
+            if (alwaysGenerateResult) {
+                allEntries.filter { it.cropType != CropType.AUTO }.ifEmpty { allEntries }
+            } else {
+                emptyList()
+            }
+        }
         if (pool.isEmpty()) {
+            if (alwaysGenerateResult) {
+                val safeConfidence = (if (looksHealthy) 72 else 42) - if (lowLight) 6 else 0
+                val fallbackConfidence = safeConfidence.coerceIn(25, 90)
+                val fallbackStatus = if (looksHealthy) HealthStatus.HEALTHY else HealthStatus.MILD
+                return RankedDiagnosisBundle(
+                    singlePrimaryGuideList = emptyList(),
+                    confidencePercent = fallbackConfidence,
+                    diagnosisResult = OfflineDiagnosisResult(
+                        detectedCrop = effectiveCrop,
+                        diseaseNameBn = if (looksHealthy) "সুস্থ ও স্বাভাবিক গাছ" else "প্রাথমিক পাতার দাগ / চাপ",
+                        diseaseNameEn = if (looksHealthy) "Healthy Plant" else "Early Leaf Stress",
+                        scientificName = "",
+                        confidencePercent = fallbackConfidence,
+                        healthStatus = fallbackStatus,
+                        possibleCauseBn = if (looksHealthy) {
+                            "গাছের পাতা সবুজ ও স্বাভাবিক দেখাচ্ছে।"
+                        } else {
+                            "আবহাওয়া, পুষ্টি ঘাটতি বা প্রাথমিক ফাঙ্গাল সংক্রমণের কারণে পাতায় পরিবর্তন দেখা যেতে পারে।"
+                        },
+                        possibleCauseEn = if (looksHealthy) {
+                            "Foliage appears green and normal."
+                        } else {
+                            "Weather, nutrient imbalance, or early fungal stress may cause visible leaf changes."
+                        },
+                        symptomsBn = "পাতার রঙ ও দাগ নিয়মিত পর্যবেক্ষণ করুন।",
+                        symptomsEn = "Monitor leaf color and spotting regularly.",
+                        immediateActionsBn = listOf("আক্রান্ত পাতা আলাদা করে পরিষ্কার রাখুন এবং পরিমিত সেচ দিন।"),
+                        immediateActionsEn = listOf("Isolate affected leaves, keep the area clean, and irrigate moderately."),
+                        preventionTipsBn = "নিয়মিত ক্ষেত পর্যবেক্ষণ করুন এবং পাতায় অতিরিক্ত আর্দ্রতা জমে থাকতে দেবেন না।",
+                        preventionTipsEn = "Inspect crops regularly and avoid prolonged leaf wetness."
+                    )
+                )
+            }
             return RankedDiagnosisBundle(
                 singlePrimaryGuideList = emptyList(),
                 confidencePercent = 38,
@@ -578,7 +635,7 @@ class OfflineCropAnalyzer(
 
         val diagnosis = if (resolvedStatus == HealthStatus.HEALTHY) {
             OfflineDiagnosisResult(
-                detectedCrop = cropType,
+                detectedCrop = effectiveCrop,
                 diseaseNameBn = "সুস্থ ও স্বাভাবিক গাছ (${topEntry.cropLabelBn})",
                 diseaseNameEn = "Healthy ${topEntry.cropLabelEn} Plant",
                 scientificName = "",
@@ -597,7 +654,7 @@ class OfflineCropAnalyzer(
             )
         } else {
             OfflineDiagnosisResult(
-                detectedCrop = cropType,
+                detectedCrop = effectiveCrop,
                 diseaseNameBn = topEntry.titleBn,
                 diseaseNameEn = topEntry.titleEn,
                 scientificName = topEntry.scientificName,

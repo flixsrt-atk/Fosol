@@ -1577,7 +1577,8 @@ fun ScanScreen(
                             onRetakePhotoClick = {
                                 capturedBitmap = null
                                 onResetScan()
-                            }
+                            },
+                            forceShowResult = diagnosisState.isAutoFallbackFromOnline
                         )
                     }
                     item {

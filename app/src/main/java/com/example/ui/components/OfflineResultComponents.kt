@@ -82,7 +82,8 @@ fun OfflinePreliminaryCard(
     onApplySuggestedCrop: (CropType) -> Unit = {},
     onSetCareReminder: (() -> Unit)? = null,
     onShareReportClick: ((String) -> Unit)? = null,
-    onRetakePhotoClick: (() -> Unit)? = null
+    onRetakePhotoClick: (() -> Unit)? = null,
+    forceShowResult: Boolean = false
 ) {
     val context = LocalContext.current
     val isBn = language == AppLanguage.BANGLA
@@ -122,7 +123,7 @@ fun OfflinePreliminaryCard(
             }
         }
 
-        if (report.requiresRetake) {
+        if (report.requiresRetake && !forceShowResult) {
             val issue = report.qualityResult?.toPrimaryImageIssue()
                 ?.takeIf { it != ImageIssue.NONE }
                 ?: ImageIssue.TOO_BLURRY
@@ -212,7 +213,7 @@ fun OfflinePreliminaryCard(
                             )
                         }
                     }
-                    if (!report.requiresRetake) {
+                    if (!report.requiresRetake || forceShowResult) {
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             shape = RoundedCornerShape(50),
@@ -244,7 +245,7 @@ fun OfflinePreliminaryCard(
                     }
                 }
 
-                if (report.looksHealthy && !report.requiresRetake) {
+                if (report.looksHealthy && (!report.requiresRetake || forceShowResult)) {
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         shape = RoundedCornerShape(16.dp),
@@ -271,7 +272,7 @@ fun OfflinePreliminaryCard(
                     }
                 }
 
-                if (report.lowLightWarning) {
+                if (report.lowLightWarning && !forceShowResult) {
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         shape = RoundedCornerShape(16.dp),
@@ -389,84 +390,86 @@ fun OfflinePreliminaryCard(
             }
         }
 
-        if (!report.requiresRetake) {
-            if (cropType == CropType.AUTO) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (!report.requiresRetake || forceShowResult) {
+            if (cropType == CropType.AUTO && !forceShowResult) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = AppIcons.Sparkles,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = strings.offlineAutoSwitchHint,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                    val suggested = report.detectedCategorySuggestion
-                    if (suggested != null) {
-                        Button(
-                            onClick = { onApplySuggestedCrop(suggested) },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = appPrimaryButtonColors(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("offline_apply_suggested_crop_button")
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "${String.format(strings.offlineAutoDetectedCropFmt, suggested.label(strings))} - ${strings.offlineDetectedCropApplyBtn}",
-                                style = MaterialTheme.typography.labelLarge
+                            Icon(
+                                imageVector = AppIcons.Sparkles,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp)
                             )
+                            Text(
+                                text = strings.offlineAutoSwitchHint,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        val suggested = report.detectedCategorySuggestion
+                        if (suggested != null) {
+                            Button(
+                                onClick = { onApplySuggestedCrop(suggested) },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = appPrimaryButtonColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("offline_apply_suggested_crop_button")
+                            ) {
+                                Text(
+                                    text = "${String.format(strings.offlineAutoDetectedCropFmt, suggested.label(strings))} - ${strings.offlineDetectedCropApplyBtn}",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
                 }
             }
-        } else {
-            if (report.isLowConfidence) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("offline_low_confidence_banner")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+
+            if (cropType != CropType.AUTO || forceShowResult) {
+                if (report.isLowConfidence && !forceShowResult) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("offline_low_confidence_banner")
                     ) {
-                        Icon(
-                            imageVector = AppIcons.AlertTriangle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = strings.offlineLowConfidenceBanner,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.AlertTriangle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = strings.offlineLowConfidenceBanner,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
                 }
-            }
 
-            val diagnosis = report.primaryDiagnosis
-            val primary = report.primaryMatch
+                val diagnosis = report.primaryDiagnosis
+                val primary = report.primaryMatch
             if (diagnosis != null || primary != null) {
                 val diseaseTitle = diagnosis?.let { if (isBn) it.diseaseNameBn else it.diseaseNameEn }
                     ?: primary!!.let { if (isBn) it.titleBn else it.titleEn }
@@ -684,7 +687,7 @@ fun OfflinePreliminaryCard(
         }
         }
 
-        if (!report.requiresRetake && onSetCareReminder != null) {
+        if ((!report.requiresRetake || forceShowResult) && onSetCareReminder != null) {
             FilledTonalButton(
                 onClick = onSetCareReminder,
                 colors = appTonalButtonColors(),

@@ -136,7 +136,8 @@ sealed interface DiagnosisUiState {
         val farmName: String?,
         val report: OfflinePreliminaryReport,
         val pendingItemId: String?,
-        val savedLocally: Boolean
+        val savedLocally: Boolean,
+        val isAutoFallbackFromOnline: Boolean = false
     ) : DiagnosisUiState
 
     data class Error(
@@ -2221,6 +2222,7 @@ class MainViewModel(
             } else {
                 fallbackDailyScanCount.value = fallbackDailyScanCount.value + 1
             }
+            var capturedLocationSnapshot: LocationSnapshot? = null
             try {
                 // Capture quick location snapshot (<=2.5s) & encode JPEG thumbnail concurrently.
                 val (locationSnapshot, encodedImage) = coroutineScope {
@@ -2236,6 +2238,7 @@ class MainViewModel(
                     }
                     locDeferred.await() to encodeDeferred.await()
                 }
+                capturedLocationSnapshot = locationSnapshot
 
                 if (!networkMonitor.refresh()) {
                     handleOfflinePreliminaryCheck(
@@ -2246,7 +2249,8 @@ class MainViewModel(
                         selectedFarm = selectedFarm,
                         locationSnapshot = locationSnapshot,
                         language = language,
-                        parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() }
+                        parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() },
+                        isAutoFallbackFromOnline = true
                     )
                     AnalyticsEvents.logScanCompleted(
                         trustLevel = "preliminary_offline",
@@ -2462,59 +2466,65 @@ class MainViewModel(
                         }
                     },
                     onFailure = { error ->
-                        val authExpired = CropAiRepository.isAuthExpiredError(error)
-                        val currentlyOnline = networkMonitor.refresh()
-                        if (!authExpired && (!currentlyOnline || aiRepository.isLikelyNetworkError(error))) {
-                            handleOfflinePreliminaryCheck(
-                                bitmap = bitmap,
-                                cropType = cropType,
-                                cropVariety = cleanVariety,
-                                farmerNotes = cleanNotes,
-                                selectedFarm = selectedFarm,
-                                locationSnapshot = locationSnapshot,
-                                language = language,
-                                parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() }
-                            )
-                            AnalyticsEvents.logScanCompleted(
-                                trustLevel = "preliminary_offline",
-                                online = false
-                            )
-                            _followUpParentScan.value = null
-                        } else {
-                            AnalyticsEvents.logScanFailed(
-                                reason = AnalyticsEvents.categorizeError(error),
-                                throwable = error
-                            )
-                            _diagnosisState.value = DiagnosisUiState.Error(
-                                message = aiRepository.resolveUserFacingErrorMessage(error, language),
-                                requiresReauth = authExpired
-                            )
-                        }
+                        Log.w(TAG, "Online crop analysis failed; falling back to offline mode automatically", error)
+                        ScanDiagnosticsTracker.recordError(
+                            throwable = error,
+                            online = networkMonitor.refresh(),
+                            imageSizeBytes = encodedImage?.length?.toLong() ?: 0L,
+                            source = effectiveImageSource,
+                            modelUsed = "offline_fallback",
+                            executionPath = com.example.data.firebase.AiExecutionPath.NOT_STARTED,
+                            limitedUseTokenUsed = true,
+                            localizedErrorShown = ""
+                        )
+                        handleOfflinePreliminaryCheck(
+                            bitmap = bitmap,
+                            cropType = cropType,
+                            cropVariety = cleanVariety,
+                            farmerNotes = cleanNotes,
+                            selectedFarm = selectedFarm,
+                            locationSnapshot = locationSnapshot,
+                            language = language,
+                            parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() },
+                            isAutoFallbackFromOnline = true
+                        )
+                        AnalyticsEvents.logScanCompleted(
+                            trustLevel = "preliminary_offline",
+                            online = false
+                        )
+                        _followUpParentScan.value = null
                     }
                 )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                Log.e(TAG, "Unexpected error during crop photo analysis", e)
-                AnalyticsEvents.logScanFailed(
-                    reason = AnalyticsEvents.categorizeError(e),
-                    throwable = e
-                )
-                val friendlyMsg = aiRepository.resolveUserFacingErrorMessage(e, language)
+                Log.w(TAG, "Unexpected error during online crop analysis; falling back to offline mode", e)
                 ScanDiagnosticsTracker.recordError(
                     throwable = e,
                     online = networkMonitor.refresh(),
                     imageSizeBytes = 0L,
                     source = effectiveImageSource,
-                    modelUsed = "none",
+                    modelUsed = "offline_fallback",
                     executionPath = com.example.data.firebase.AiExecutionPath.NOT_STARTED,
                     limitedUseTokenUsed = true,
-                    localizedErrorShown = friendlyMsg
+                    localizedErrorShown = ""
                 )
-                _diagnosisState.value = DiagnosisUiState.Error(
-                    message = friendlyMsg,
-                    requiresReauth = CropAiRepository.isAuthExpiredError(e)
+                handleOfflinePreliminaryCheck(
+                    bitmap = bitmap,
+                    cropType = cropType,
+                    cropVariety = cleanVariety,
+                    farmerNotes = cleanNotes,
+                    selectedFarm = selectedFarm,
+                    locationSnapshot = capturedLocationSnapshot,
+                    language = language,
+                    parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() },
+                    isAutoFallbackFromOnline = true
                 )
+                AnalyticsEvents.logScanCompleted(
+                    trustLevel = "preliminary_offline",
+                    online = false
+                )
+                _followUpParentScan.value = null
             }
         }
     }
@@ -2653,7 +2663,8 @@ class MainViewModel(
         selectedFarm: FarmRecord?,
         locationSnapshot: LocationSnapshot?,
         language: AppLanguage,
-        parentScanId: String? = null
+        parentScanId: String? = null,
+        isAutoFallbackFromOnline: Boolean = false
     ) {
         lastOfflineBitmap = bitmap
         val rcSnapshot = remoteConfigRepository.current()
@@ -2663,7 +2674,8 @@ class MainViewModel(
             cropVariety = cropVariety,
             farmerNotes = farmerNotes,
             blurMin = rcSnapshot.blurMin,
-            qualityConfig = rcSnapshot.toImageQualityConfig()
+            qualityConfig = rcSnapshot.toImageQualityConfig(),
+            alwaysGenerateResult = true
         )
         val queuedItem = runCatching {
             pendingQueue.enqueue(
@@ -2691,7 +2703,8 @@ class MainViewModel(
             farmName = selectedFarm?.name?.takeIf { it.isNotBlank() },
             report = report,
             pendingItemId = queuedItem?.id,
-            savedLocally = queuedItem != null
+            savedLocally = queuedItem != null,
+            isAutoFallbackFromOnline = isAutoFallbackFromOnline
         )
     }
 
@@ -2720,7 +2733,8 @@ class MainViewModel(
                 farmerNotes = current.report.farmerNotes,
                 symptomAnswers = current.report.symptomAnswers,
                 blurMin = rcSnapshot.blurMin,
-                qualityConfig = rcSnapshot.toImageQualityConfig()
+                qualityConfig = rcSnapshot.toImageQualityConfig(),
+                alwaysGenerateResult = current.isAutoFallbackFromOnline || current.report.alwaysGenerateResult
             )
             _diagnosisState.value = current.copy(
                 cropType = suggestedCrop,
