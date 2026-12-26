@@ -54,6 +54,7 @@ import com.example.data.offline.DiseaseKnowledgeCatalog
 import com.example.data.offline.ImageQualityAnalyzer
 import com.example.data.offline.NetworkMonitor
 import com.example.data.offline.OfflineCropAnalyzer
+import com.example.data.offline.OfflineDiagnosisDemoMapper
 import com.example.data.offline.OfflinePlantDecision
 import com.example.data.offline.OfflinePlantDetector
 import com.example.data.offline.OfflinePreliminaryReport
@@ -237,7 +238,8 @@ class MainViewModel(
     private val remoteConfigRepository: RemoteConfigRepository = RemoteConfigRepository.shared(),
     private val weatherRepository: WeatherRepository? = WeatherRepository(),
     private val treatmentPlanRepository: TreatmentPlanRepository? = null,
-    private val farmWeatherCacheDao: FarmWeatherCacheDao? = null
+    private val farmWeatherCacheDao: FarmWeatherCacheDao? = null,
+    private val forceOfflineCropDiagnosisDemo: Boolean = false
 ) : ViewModel() {
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
@@ -2222,6 +2224,19 @@ class MainViewModel(
             } else {
                 fallbackDailyScanCount.value = fallbackDailyScanCount.value + 1
             }
+            if (forceOfflineCropDiagnosisDemo) {
+                runOfflineDemoCropDiagnosis(
+                    bitmap = bitmap,
+                    cropType = cropType,
+                    cropVariety = cleanVariety,
+                    farmerNotes = cleanNotes,
+                    selectedFarm = selectedFarm,
+                    language = language,
+                    photoHash = photoHash,
+                    parentScanId = activeParentScan?.id?.takeIf { it.isNotBlank() }
+                )
+                return@launch
+            }
             var capturedLocationSnapshot: LocationSnapshot? = null
             try {
                 // Capture quick location snapshot (<=2.5s) & encode JPEG thumbnail concurrently.
@@ -2653,6 +2668,78 @@ class MainViewModel(
             }
         }
         return bestMatch
+    }
+
+    private suspend fun runOfflineDemoCropDiagnosis(
+        bitmap: Bitmap,
+        cropType: CropType,
+        cropVariety: String?,
+        farmerNotes: String?,
+        selectedFarm: FarmRecord?,
+        language: AppLanguage,
+        photoHash: String?,
+        parentScanId: String?
+    ) {
+        val rcSnapshot = remoteConfigRepository.current()
+        val (report, thumbBase64) = coroutineScope {
+            val reportDeferred = async {
+                offlineAnalyzer.analyze(
+                    bitmap = bitmap,
+                    cropType = cropType,
+                    cropVariety = cropVariety,
+                    farmerNotes = farmerNotes,
+                    blurMin = rcSnapshot.blurMin,
+                    qualityConfig = rcSnapshot.toImageQualityConfig(),
+                    alwaysGenerateResult = true
+                )
+            }
+            val thumbDeferred = async(Dispatchers.Default) {
+                runCatching { ScanImageCodec.encodeThumbnailBase64(bitmap) }.getOrNull()
+            }
+            reportDeferred.await() to thumbDeferred.await()
+        }
+
+        val bundle = OfflineDiagnosisDemoMapper.buildDemoScan(
+            report = report,
+            requestedCrop = cropType,
+            cropVariety = cropVariety,
+            farmerNotes = farmerNotes,
+            selectedFarm = selectedFarm,
+            language = language,
+            userId = currentUserId,
+            photoHash = photoHash,
+            thumbBase64 = thumbBase64,
+            parentScanId = parentScanId
+        )
+
+        val scan = bundle.scan
+        ScanImageCodec.putCachedBitmapForScan(scan.id, bitmap)
+        val cacheKey = scanCacheKey(scan)
+        originalScanByKey[cacheKey] = scan to bundle.agronomistNote
+        translationCache["$cacheKey:${bundle.alternateLanguage.code}"] = bundle.alternateTranslation
+        pendingRetrySavePayload = null
+        _followUpParentScan.value = null
+        _diagnosisState.value = DiagnosisUiState.Success(
+            scan = scan,
+            savedToHistory = false,
+            agronomistNote = bundle.agronomistNote,
+            saveErrorMessage = null,
+            isRetryingSave = false
+        )
+        if (!isUserOnScanScreen) {
+            notificationHelper?.notifyBackgroundScanCompleted(
+                scan = scan,
+                language = _currentLanguage.value
+            )
+        }
+        AnalyticsEvents.logScanCompleted(
+            trustLevel = scan.trustLevel,
+            online = false
+        )
+        val activeLang = _currentLanguage.value
+        if (activeLang != language) {
+            setLanguage(activeLang)
+        }
     }
 
     private suspend fun handleOfflinePreliminaryCheck(

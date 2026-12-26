@@ -608,7 +608,8 @@ private fun AuthenticatedShell(
                     languageRepository = languageRepo,
                     weatherRepository = com.example.data.weather.WeatherRepository.create(app),
                     treatmentPlanRepository = planRepo,
-                    farmWeatherCacheDao = roomDb.farmWeatherCacheDao()
+                    farmWeatherCacheDao = roomDb.farmWeatherCacheDao(),
+                    forceOfflineCropDiagnosisDemo = true
                 )
             }
         }
